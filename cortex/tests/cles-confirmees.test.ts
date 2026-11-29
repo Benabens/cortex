@@ -233,7 +233,7 @@ test("consigne d'énoncés auto-suffisants : présente avec l'interrupteur, prom
 });
 
 test("faits du cours relus avant d'être des clés : réécrit exact, écarté, ou chiffre absent du passage écarté sans modèle", async () => {
-  const { checkFacts } = await import("../lib/qcm-facts");
+  const { checkFacts } = await import("../lib/fact-check");
   const fact = (statement: string, passage: string) => ({ id: statement.slice(0, 8), notion: "SVM", statement, passage });
   const svm = fact("Le terme ‖w‖²/(2C) est l'inverse de la marge du SVM.", "The term corresponds to the inverse of the margin. Margin 2/‖w‖.");
   const hinge = fact("La perte charnière est nulle pour un point bien classé hors de la marge.", "The hinge loss is zero for samples correctly classified outside the margin.");
@@ -249,9 +249,10 @@ test("faits du cours relus avant d'être des clés : réécrit exact, écarté, 
   };
   const { runWithCourse } = await import("../db/client");
   const out = await runWithCourse("ml", () => checkFacts([svm, hinge, kernel, lda], new Map([["SVM", ""]]), "français"));
-  assert.equal(out.length, 2);
-  assert.match(out[0].statement, /inverse du carré de la marge/);
-  assert.notEqual(out[0].id, svm.id, "un fait réécrit a un nouvel identifiant");
-  assert.equal(out[1], hinge);
+  assert.equal(out.length, 4, "une réponse par fait, dans l'ordre");
+  assert.match(out[0]?.statement ?? "", /inverse du carré de la marge/);
+  assert.deepEqual(out[1], { statement: hinge.statement });
+  assert.equal(out[2], null, "écarté par le contrôle");
+  assert.equal(out[3], null, "chiffre absent du passage : écarté sans modèle");
   assert.equal(prompts.filter((p) => /deviendra la bonne réponse/.test(p)).length, 1, "un seul appel pour le groupe");
 });
