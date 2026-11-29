@@ -1,4 +1,5 @@
 import { currentCourse } from "@/db/client";
+import { reportDegraded } from "@/lib/failure-report";
 import { nowStr, q } from "@/db/q";
 import { DEFAULT_COURSE, getCourse } from "@/lib/courses";
 import { annaleExercisePoints, exercisePoints } from "@/lib/exam-points";
@@ -20,7 +21,9 @@ import path from "node:path";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { excludedSourceIds } from "@/lib/source-scope";
 import { examSummaryLabel } from "@/lib/exam-summary";
+import { currentLocale } from "@/lib/i18n/current";
 import { examKindLabel } from "@/lib/exam-template";
+import { repairExerciseClosers } from "@/lib/tex-closers";
 
 const EXAM_DIR = () => examsDir();
 
@@ -300,7 +303,9 @@ export async function listExams() {
     `SELECT e.id, e.created_at, e.status, e.html_path, e.format_template, ${verifyCol} verify_summary,
             (SELECT count(*) FROM exam_questions q WHERE q.exam_id = e.id)
               + (SELECT count(*) FROM qcm_items i WHERE i.exam_id = e.id)
-              + (SELECT count(*) FROM exam_blocks b WHERE b.exam_id = e.id) nq
+              + (SELECT count(*) FROM exam_blocks b WHERE b.exam_id = e.id) nq,
+            (SELECT count(*) FROM exam_questions q WHERE q.exam_id = e.id) nwritten,
+            (SELECT count(*) FROM exam_questions q WHERE q.exam_id = e.id AND q.verified = 1) nverified
      FROM exams e WHERE e.format_template IS NULL OR e.format_template != 'exercise'
      ORDER BY e.created_at DESC, e.id DESC`
   );
@@ -321,7 +326,8 @@ export async function listExams() {
       status: r.status,
       kind: qcm ? "qcm" as const : r.format_template === "blocks" ? "blocks" as const : "written" as const,
       questionCount: Number(r.nq ?? 0),
-      verifySummary: examSummaryLabel(r.verify_summary ?? null),
+      // Examen écrit : le compte vient de ses exercices, pas du rapport du moteur (lib/exam-summary).
+      verifySummary: examSummaryLabel(r.verify_summary ?? null, currentLocale(), { verified: Number(r.nverified ?? 0), total: Number(r.nwritten ?? 0) }),
       // Page en ligne, TOUJOURS ouvrable (examen 4 de CS-290 : sans PDF, la carte n'ouvrait rien).
       onlineUrl: online ? `/mock/${r.id}${courseQ()}` : url,
       url,
@@ -565,7 +571,7 @@ export async function generateTargetedExercise(
   const prompt = buildTargetedPrompt(ctx, { target, note: norm.note, imageRel });
 
   step(imageRel ? "Lecture de l'image + génération (LLM)…" : "Génération de l'exercice (LLM)…", 30);
-  const text = await completeText({ prompt, model: "opus", effort: hardTaskEffort(), timeoutMs: 480_000 });
+  const text = await completeText({ prompt, model: "opus", effort: hardTaskEffort("generateTargetedExercise"), timeoutMs: 480_000 });
   let q = extractJson<ExamQuestion>(text);
   step("Vérification à l'aveugle + durcissement…", 70);
   let report: VerifyReport | undefined;
@@ -642,9 +648,9 @@ export async function regenerateExercise(q: ExamQuestion, diagnostic: string): P
   // Le délai de la conception d'un exercice : à 420 s, 2 régénérations sur 3 expiraient au banc du
   // 16/11 (ex9 ; la réussie a pris 305 s), et l'exercice gardait son corrigé jugé faux.
   // Sortie mesurée au banc (17/11) : 30 k tokens en moyenne, jamais sous la limite par défaut de 16 000.
-  const text = await completeText({ prompt, model: "opus", effort: hardTaskEffort(), timeoutMs: exerciseTimeoutMs(), maxTokens: EXAM_OUTPUT_MAX_TOKENS });
+  const text = await completeText({ prompt, model: "opus", effort: hardTaskEffort("regenerateExercise"), timeoutMs: exerciseTimeoutMs(), maxTokens: EXAM_OUTPUT_MAX_TOKENS });
   const r = extractJson<ExamQuestion>(text);
-  return { ...r, category: q.category, points: q.points };
+  return repairExerciseClosers({ ...r, category: q.category, points: q.points });
 }
 
 const BATCH_SCHEMA = {
@@ -704,7 +710,7 @@ async function generateBatch(ctx: Ctx, slots: Slot[], opts: { retryTruncated?: b
   // Réponse illisible → redemandée avec l'erreur (completeJson) ; sortie structurée si le fournisseur l'offre.
   const r = await completeJson<{ questions: ExamQuestion[] }>({
     prompt: buildBatchPrompt(ctx, slots as any),
-    model: "opus", effort: hardTaskEffort(),
+    model: "opus", effort: hardTaskEffort("generateBatch"),
     timeoutMs: exerciseTimeoutMs(),
     json: { schema: BATCH_SCHEMA },
     // Prod du 13/11 (job 2) : la réflexion d'un lot de 2 exercices remplissait les 16 000 tokens
@@ -715,7 +721,9 @@ async function generateBatch(ctx: Ctx, slots: Slot[], opts: { retryTruncated?: b
   }, { check: (v) => (Array.isArray(v?.questions) ? null : "le champ « questions » (tableau) manque"), retryTruncated: opts.retryTruncated });
   const qs = Array.isArray(r.questions) ? r.questions : [];
   // réaligne catégorie/points sur les slots imposés
-  return qs.slice(0, slots.length).map((q, i) => ({ ...q, category: slots[i].category, points: slots[i].points }));
+  // Accolades fermées en markdown réparées AVANT la vérification (lib/tex-closers) : sinon un
+  // exercice juste est jugé faux pour son LaTeX et régénéré en entier.
+  return qs.slice(0, slots.length).map((q, i) => repairExerciseClosers({ ...q, category: slots[i].category, points: slots[i].points }));
 }
 
 /**
@@ -820,7 +828,9 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
   /** Slots restés sans exercice, par lot (comblés en fin de génération). */
   const missingByLot: Slot[][] = [];
   let lastError: unknown = null;
+  // Exercices rédigés, puis vérifiés, tous lots confondus : l'étape les compte (lib/job-stage).
   let qDone = 0;
+  let qChecked = 0;
   const qTotal = slots.length;
 
   // checkpoint : lots déjà générés lors d'un run précédent interrompu.
@@ -876,7 +886,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
           step(`Lot ${lotIdx + 1} · Q${k + 1} : architecte échoué (${(e as Error).message.slice(0, 80)}) → repli one-shot`, 0);
         }
         qDone++;
-        step(`Architecte : ${qDone}/${qTotal} questions construites`, 10 + Math.round((qDone / qTotal) * 30));
+        step(`Architecte : ${qDone}/${qTotal} exercices construits`, 10 + Math.round((qDone / qTotal) * 30));
       }
     };
     await Promise.all([worker(), worker()]);
@@ -914,15 +924,15 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
           throw new Error("timeout simulé (test de résilience)");
         let qs: ExamQuestion[];
         if (saved[i]?.length === bslots.length) {
-          step(`Lot ${i + 1}/${nBatches} repris du checkpoint`, 20);
           qs = saved[i]!;
           qDone += bslots.length;
+          step(`${qDone}/${qTotal} exercices repris du checkpoint (lot ${i + 1}/${nBatches})`, 20);
         } else if (useArchitect) {
           step(`Lot ${i + 1}/${nBatches} : ARCHITECTE par question (piège → rédaction → audit adversarial)…`, 8 + i * 2);
           qs = await architectBatch(bslots, i);
           saved[i] = qs;
           await saveCkpt(i);
-          step(`Lot ${i + 1}/${nBatches} construit par l'architecte ✓ (${Math.round((Date.now() - t0) / 1000)}s)`, 40);
+          step(`${qDone}/${qTotal} exercices construits par l'architecte ✓ (lot ${i + 1}/${nBatches}, ${Math.round((Date.now() - t0) / 1000)}s)`, 40);
         } else {
           // cours sans architecte : voie one-shot, RÉSILIENTE — le lot, puis chaque exercice manquant seul.
           step(`Lot ${i + 1}/${nBatches} : génération de ${bslots.length} exercices…`, 8 + i * 2);
@@ -939,16 +949,20 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
             saved[i] = qs;
             await saveCkpt(i);
           }
-          step(`Lot ${i + 1}/${nBatches} généré ✓ (${Math.round((Date.now() - t0) / 1000)}s)`, 30);
+          qDone += qs.length;
+          step(`${qDone}/${qTotal} exercices rédigés ✓ (lot ${i + 1}/${nBatches}, ${Math.round((Date.now() - t0) / 1000)}s)`, 30);
         }
         if (!qs.length) return { questions: [], report: null as VerifyReport | null };
         if (!doVerify) return { questions: qs, report: null as VerifyReport | null };
-        step(`Lot ${i + 1}/${nBatches} : vérification à l'aveugle + durcissement…`, 45);
+        step(`Lot ${i + 1}/${nBatches} : vérification à l'aveugle + durcissement (${qChecked}/${qTotal} exercices vérifiés)…`, 45);
         try {
           const v = await verifyAndHarden({ title: "", questions: qs }, regenerateExercise, 2, (m) => step(`Lot ${i + 1} · ${m}`, 0), { dropUnfixed: true });
-          step(`Lot ${i + 1}/${nBatches} vérifié ✓ (${Math.round((Date.now() - t0) / 1000)}s)`, 70);
+          // Retirés compris : ils sont passés par la vérification, le compte finit au total.
+          qChecked += qs.length;
+          step(`${qChecked}/${qTotal} exercices vérifiés ✓ (lot ${i + 1}/${nBatches}, ${Math.round((Date.now() - t0) / 1000)}s)`, 70);
           return { questions: v.spec.questions, report: v.report as VerifyReport | null };
         } catch (e) {
+          reportDegraded("exam_verify", e);
           step(`Lot ${i + 1}, vérif interrompue : ${(e as Error).message}`, 70);
           return { questions: qs, report: null as VerifyReport | null };
         }
@@ -995,7 +1009,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
             const v = await verifyAndHarden({ title: "", questions: extra }, regenerateExercise, 2, (m) => step(`Comblement ${k + 1} · ${m}`, 0), { dropUnfixed: true });
             questions = v.spec.questions;
             report = v.report as VerifyReport | null;
-          } catch (e) { step(`Comblement ${k + 1}, vérif interrompue : ${(e as Error).message}`, 0); }
+          } catch (e) { reportDegraded("exam_verify", e); step(`Comblement ${k + 1}, vérif interrompue : ${(e as Error).message}`, 0); }
         }
         settled.push({ questions, report });
       } catch (e) {
