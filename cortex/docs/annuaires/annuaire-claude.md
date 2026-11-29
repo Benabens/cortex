@@ -8,9 +8,10 @@ Prêt à copier dans le portail de soumission. Rédigé le 16/11/2026 d'après :
 
 Les champs de l'annuaire sont en anglais (public international) ; les consignes sont en français.
 
-> **État (17/11/2026) : soumis**, sous le nom **« Cortex Exam »** (slug `cortex-exam`) : le nom « Cortex » était
-> déjà pris par une autre fiche de l'annuaire. En attente de la revue. Le même nom affiché est repris pour ChatGPT
-> (`annuaire-chatgpt.md`).
+> **État (27/11/2026) : publié**, sous le nom **« Cortex Exam »** (slug `cortex-exam`) : le nom « Cortex » était
+> déjà pris par une autre fiche de l'annuaire. Badge **Community**. Fiche : https://claude.ai/directory/connectors/cortex-exam
+> (lien ajouté en tête de l'installation sur `/mcp`, `/mcp-fr` et de `/compte/assistants`, PR « annuaires-liens »,
+> 29/11/2026). Le même nom affiché est repris pour ChatGPT (`annuaire-chatgpt.md`).
 
 ---
 
@@ -204,5 +205,6 @@ crédits (≈ 34 $ au plus).
 
 1. ~~Choisir la raison sociale à afficher~~ : « Benjamin Abensur EI (Benabens) » ; support : `support@cortexexam.com`.
 2. ~~Choisir le mot de passe du compte démo et l'adresse `REVIEW_LOGIN_EMAIL` (§ 4)~~ : compte démo actif (17/11).
-3. ~~Soumettre dans https://claude.ai/directory/manage~~ : **soumis le 17/11/2026** sous « Cortex Exam » (slug `cortex-exam`).
+3. ~~Soumettre dans https://claude.ai/directory/manage~~ : soumis le 17/11/2026, **publié le 27/11/2026** sous
+   « Cortex Exam » (slug `cortex-exam`, badge Community).
 4. Répondre au relecteur si une escalade « Verified » arrive.

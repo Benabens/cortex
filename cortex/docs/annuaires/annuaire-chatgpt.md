@@ -107,7 +107,9 @@ paquet ni dans le dépôt.
 
 ## 6. Ce que l'éditeur doit faire lui-même
 
-État au 17/11/2026 : fiche Claude soumise sous « Cortex Exam » ; paquet ChatGPT prêt sauf la vidéo.
+État au 27/11/2026 : **publié** sous « Cortex Exam » 1.2.0 (id `asdk_app_6afc9440175c819188601425ad740f98`), fiche
+publique https://chatgpt.com/plugins/plugin_asdk_app_6afc9440175c819188601425ad740f98 (lien ajouté en tête de
+l'installation sur `/mcp`, `/mcp-fr` et de `/compte/assistants`, PR « annuaires-liens », 29/11/2026).
 
 1. Faire vérifier l'organisation OpenAI (individuelle ou entreprise, au nom de l'éditeur) ; soumettre depuis le
    compte propriétaire ou un membre avec « Apps Management Write ».
