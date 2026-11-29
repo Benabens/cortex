@@ -12,6 +12,15 @@
  *    comparaison, égalités recalculées, hypothèses manquantes, réparation avant régénération, clé
  *    fausse retirée ; audit QCM « expert hors du cours » avec énoncé réparé. COUPÉE par défaut :
  *    gain non démontré au banc (CS-202 7/8 puis 4/8 contre 6/8) ; « 1 » l'active.
+ *  - CORTEX_KEYS_CONFIRMED : clés confirmées ou retirées (chantier du 29/11). L'examen passe par la
+ *    nouvelle chaîne, et une réparation (corrigé ou énoncé réécrit) n'est gardée que si une deuxième
+ *    résolution à l'aveugle de l'exercice réparé trouve les mêmes réponses ; sinon l'exercice est
+ *    régénéré, puis retiré (son slot est recomblé, ou remboursé). Aucune clé non confirmée ne part :
+ *    ni « gardé (faible) », ni « non vérifié », ni question ouverte d'un QCM sans vérification.
+ *    S'y ajoutent la consigne d'énoncés auto-suffisants à la rédaction et le contrôle des faits du
+ *    cours avant qu'ils deviennent des clés de QCM. COUPÉE par défaut ; « 1 » l'active.
+ *  - CORTEX_SELF_CONTAINED : la seule consigne d'énoncés auto-suffisants, pour la mesurer à part
+ *    au banc. Absente : suit CORTEX_KEYS_CONFIRMED ; « 1 » ou « 0 » la force.
  */
 
 /** Relecture de check_answer : active sauf CORTEX_CHECK_REVIEW=0. */
@@ -27,4 +36,15 @@ export function drillReviewEnabled(): boolean {
 /** Nouvelle vérification des examens et des QCM : seulement avec CORTEX_VERIFY_V2=1. */
 export function verifyV2Enabled(): boolean {
   return process.env.CORTEX_VERIFY_V2 === "1";
+}
+
+/** Clés confirmées ou retirées (examen, QCM) : seulement avec CORTEX_KEYS_CONFIRMED=1. */
+export function keysConfirmedEnabled(): boolean {
+  return process.env.CORTEX_KEYS_CONFIRMED === "1";
+}
+
+/** Consigne d'énoncés auto-suffisants : CORTEX_SELF_CONTAINED si posée, sinon comme CORTEX_KEYS_CONFIRMED. */
+export function selfContainedEnabled(): boolean {
+  const v = process.env.CORTEX_SELF_CONTAINED;
+  return v === "1" || v === "0" ? v === "1" : keysConfirmedEnabled();
 }

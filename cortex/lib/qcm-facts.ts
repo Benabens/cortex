@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
 import { currentCourse } from "@/db/client";
 import { q } from "@/db/q";
-import { LONG_OUTPUT_MAX_TOKENS, completeJson, llmFailureReason } from "@/lib/llm";
+import { LONG_OUTPUT_MAX_TOKENS, completeJson, hardTaskEffort, llmFailureReason } from "@/lib/llm";
 import { examLanguageFor } from "@/lib/exam-format";
 import { languageName } from "@/lib/profiles/generic-directives";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
-import { COURSE_MATTER_RULE, corpusWindows, coursePassages, isExamLogistics } from "@/lib/course-grounding";
+import { COURSE_MATTER_RULE, corpusWindows, coursePassages, factNumbers, isExamLogistics } from "@/lib/course-grounding";
+import { keysConfirmedEnabled } from "@/lib/verif-switches";
 import { commonStemRoots, contentRoots, notionBase, overlapRatio, sameNotionQuestion, sameSourceFact } from "@/lib/qcm-checks";
 import { normalize } from "@/lib/text";
 import type { StepCb } from "@/lib/exam";
@@ -275,7 +276,82 @@ async function extractGroup(group: string[], others: string[], k: number, lang: 
     perNotion.set(raw.notion, n + 1);
     facts.push({ id: factId(statement), notion: b.label, statement, passage: passage.slice(0, 600) });
   }
-  return facts;
+  if (!keysConfirmedEnabled() || !facts.length) return facts;
+  const extracts = new Map(withText.map((b) => [b.label, b.passages.map((p) => p.text).join("\n")]));
+  return checkFacts(facts, extracts, lang);
+}
+
+const FACT_CHECK_SCHEMA = {
+  type: "object",
+  properties: {
+    checks: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          index: { type: "integer", description: "Le numéro (F…) du fait contrôlé." },
+          verdict: { type: "string", description: "keep | fix | drop" },
+          statement: { type: "string", description: "Si fix : le fait réécrit, EXACT, en une phrase autonome de 30 mots au plus, qui ne dit rien que le passage n'établisse. Vide sinon." },
+          why: { type: "string", description: "Court : ce qui est inexact ou non établi. Vide si keep." },
+        },
+        required: ["index", "verdict", "statement", "why"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["checks"],
+  additionalProperties: false,
+} as const;
+
+/**
+ * FAITS CONTRÔLÉS AVANT D'ÊTRE DES CLÉS (CORTEX_KEYS_CONFIRMED=1). Banc QCM ML du 24-25/11 (Opus 5.5) :
+ * deux questions sur 23 revenaient fausses à chaque passage parce que le fait lui-même l'était —
+ * « ‖w‖²/(2C) est l'inverse de la marge » (raccourci d'une diapositive : la marge vaut 2/‖w‖, le terme
+ * varie comme l'inverse de son CARRÉ), et des chiffres de LDA recopiés de travers. Le correcteur à
+ * l'aveugle résout « avec les définitions du cours » et retrouvait la même clé fausse. Ici, chaque
+ * fait est relu par un expert de la matière contre son passage : gardé, réécrit exact, ou écarté.
+ * Un nombre du fait absent de son passage et des extraits l'écarte sans modèle. Contrôle en échec :
+ * une erreur (le groupe est ignoré, ses faits ne sont pas gardés en base), jamais un fait non relu.
+ */
+export async function checkFacts(facts: CourseFact[], extracts: Map<string, string>, lang: string): Promise<CourseFact[]> {
+  const numbered = facts.filter((f) => {
+    const source = `${f.passage}\n${extracts.get(f.notion) ?? ""}`;
+    return factNumbers(f.statement).every((n) => new RegExp(`(?<![\\d.,])${n}(?![\\d])`).test(source));
+  });
+  if (!numbered.length) return [];
+  const prompt = [
+    `Tu es un expert de la matière de ce cours. Chaque FAIT ci-dessous (F1, F2…) deviendra la bonne réponse d'une question à choix d'examen : une clé fausse ou discutable pénalise l'étudiant qui connaît la matière. Contrôle chaque fait contre son PASSAGE du cours et contre ta connaissance de la matière.`,
+    `VERDICT :`,
+    `  - keep : le fait dit EXACTEMENT ce que le passage établit, et il est exact pour un spécialiste (exposants, constantes, proportionnalités, signes, conditions de validité, chiffres).`,
+    `  - fix : le passage établit bien la chose, mais le fait la déforme (exposant ou facteur perdu, proportionnalité inventée, condition oubliée, chiffre changé, deux notions confondues), OU le passage lui-même n'est qu'un raccourci approximatif (« correspond à l'inverse de la marge » quand la marge vaut 2/‖w‖) : statement = le fait réécrit EXACT, sans rien ajouter que le passage n'établisse.`,
+    `  - drop : le passage n'établit pas le fait ; ou il n'est vrai que sous une condition ou une convention que le cours ne donne pas (données particulières, départage, notation) ; ou il est contesté. Dans le doute : drop.`,
+    `  - LANGUE de statement : ${lang}.`,
+    "",
+    DATA_RULE,
+    ...numbered.map((f, i) => [
+      `F${i + 1}. Notion : ${sanitizeCorpus(f.notion).slice(0, 120)}`,
+      `   Fait : ${sanitizeCorpus(f.statement)}`,
+      dataBlock(`PASSAGE DU COURS — F${i + 1}`, [{ src: "passage", text: f.passage }]),
+    ].join("\n")),
+    "",
+    `Réponds UNIQUEMENT avec {"checks":[{"index":1,"verdict":"keep","statement":"","why":""}]}, un objet par fait.`,
+  ].join("\n");
+  const out = await completeJson<{ checks: { index: number; verdict: string; statement: string; why: string }[] }>(
+    { prompt, model: "opus", effort: hardTaskEffort("checkFacts"), maxTokens: LONG_OUTPUT_MAX_TOKENS, timeoutMs: 600_000, json: { schema: FACT_CHECK_SCHEMA } },
+    { check: (v) => (Array.isArray(v?.checks) ? null : "le champ « checks » (tableau) manque") },
+  );
+  const byIndex = new Map(out.checks.filter((c) => Number.isInteger(c?.index)).map((c) => [c.index, c]));
+  const kept: CourseFact[] = [];
+  numbered.forEach((f, i) => {
+    const c = byIndex.get(i + 1);
+    const verdict = typeof c?.verdict === "string" ? c.verdict.trim().toLowerCase() : "";
+    if (verdict === "keep") { kept.push(f); return; }
+    if (verdict !== "fix") return; // drop, ou fait sans verdict : écarté
+    const statement = typeof c?.statement === "string" ? c.statement.replace(/\s+/g, " ").trim() : "";
+    if (contentRoots(statement).size < 3 || statement.length > 400 || isExamLogistics(statement)) return;
+    kept.push({ ...f, id: factId(statement), statement });
+  });
+  return kept;
 }
 
 /** Groupes de notions d'un appel : de l'ordre de 24 faits par appel, entre 3 et 8 notions. */
@@ -291,7 +367,8 @@ async function factsFingerprint(labels: string[]): Promise<string> {
   const c = await q.get<{ n: number | string; len: number | string; mx: number | string }>(
     `SELECT count(*) AS n, coalesce(sum(length(text)), 0) AS len, coalesce(max(id), 0) AS mx FROM items`,
   ).catch(() => null);
-  const key = { v: FACTS_VERSION, notions: [...new Set(labels.map(notionBase))].sort(), corpus: [Number(c?.n ?? 0), Number(c?.len ?? 0), Number(c?.mx ?? 0)] };
+  // Faits contrôlés (CORTEX_KEYS_CONFIRMED=1) : des faits gardés sans contrôle ne servent pas.
+  const key = { v: FACTS_VERSION, ...(keysConfirmedEnabled() ? { checked: 1 } : {}), notions: [...new Set(labels.map(notionBase))].sort(), corpus: [Number(c?.n ?? 0), Number(c?.len ?? 0), Number(c?.mx ?? 0)] };
   return crypto.createHash("sha1").update(JSON.stringify(key)).digest("hex").slice(0, 16);
 }
 

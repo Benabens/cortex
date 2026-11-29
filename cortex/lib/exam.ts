@@ -24,6 +24,7 @@ import { examSummaryLabel } from "@/lib/exam-summary";
 import { currentLocale } from "@/lib/i18n/current";
 import { examKindLabel } from "@/lib/exam-template";
 import { repairExerciseClosers } from "@/lib/tex-closers";
+import { selfContainedLines } from "@/lib/self-contained";
 
 const EXAM_DIR = () => examsDir();
 
@@ -238,6 +239,7 @@ export async function buildPrompt(ctx: Ctx): Promise<string> {
     `Concepts à ne pas oublier (révision espacée) : ${ctx.due.join(" · ") || "(aucun)"}.`,
     ``,
     p.latexContract(),
+    ...selfContainedLines("exercise"),
     ``,
     `Pour chaque exercice : category, concept (titre court), points, statement_tex, solution_tex (corrigé détaillé : valeurs, raisonnement, points par sous-question). Rédige en français ; le vocabulaire technique reste en anglais comme dans les vrais examens. Réponds uniquement avec l'objet JSON.`,
   ].join("\n");
@@ -500,6 +502,7 @@ export function buildTargetedPrompt(
     ...(corpus.length ? [``, DATA_RULE, ...corpus] : []),
     ``,
     p.latexContract(),
+    ...selfContainedLines("exercise"),
     ``,
     `Réponds UNIQUEMENT avec l'objet JSON {category, concept, statement_tex, solution_tex, points}. Aucun outil au-delà de Read, aucun fichier.`,
     JSON.stringify(ONE_EX_SCHEMA, null, 2),
@@ -641,6 +644,7 @@ export async function regenerateExercise(q: ExamQuestion, diagnostic: string): P
     ...p.regenLead(q.category, q.concept, q.points, diagnostic, p.refImageFor(q.category, q.concept)),
     ``,
     p.latexContract(),
+    ...selfContainedLines("exercise"),
     ``,
     `Réponds UNIQUEMENT avec l'objet JSON {category, concept, statement_tex, solution_tex, points}. statement_tex/solution_tex en LaTeX. Aucun fichier.`,
     JSON.stringify(ONE_EX_SCHEMA, null, 2),
@@ -689,6 +693,7 @@ export function buildBatchPrompt(ctx: Ctx, slots: { category: string; points: nu
     `Concepts à couvrir si naturel : ${ctx.due.slice(0, 5).join(" · ")}${ctx.weaknesses.length ? " · faiblesses: " + ctx.weaknesses.map((w) => w.topic).join(" · ") : ""}`,
     ``,
     p.latexContract(),
+    ...selfContainedLines("exercise"),
     ``,
     `Réponds UNIQUEMENT avec l'objet JSON {"questions":[{category,concept,statement_tex,solution_tex,points}, …]} — ${slots.length} exercices, dans l'ordre des slots. Aucun outil, aucun fichier, aucune prose.`,
     JSON.stringify(BATCH_SCHEMA, null, 2),
