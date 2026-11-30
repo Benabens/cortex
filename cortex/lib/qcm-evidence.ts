@@ -12,6 +12,7 @@
  * Le contrôle déterministe des notions de la clé (absentCourseTerms) reste en amont, inchangé.
  */
 import { corpusWindows, evidencePassages } from "@/lib/course-grounding";
+import { reportSourceFailure } from "@/lib/failure-report";
 import { hardTaskEffort, completeJson } from "@/lib/llm";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { FORMULA_RULE } from "@/lib/tex-rich";
@@ -98,13 +99,13 @@ export async function secondLookOffCourse(flags: OffCourseFlag[]): Promise<Secon
   const evidence = await Promise.all(flags.map(async (f) => {
     const named = [...new Set([...f.terms, ...quoted(f.reason)])];
     const [fts, scan] = await Promise.all([
-      evidencePassages([...new Set([...named, f.reason])], { perQuery: 3, cap: 2000, budget: 10_000 }).catch(() => []),
-      corpusWindows(named, { perQuery: 2, cap: 1800, budget: 6_000 }).catch(() => []),
+      evidencePassages([...new Set([...named, f.reason])], { perQuery: 3, cap: 2000, budget: 10_000 }).catch((e) => { reportSourceFailure("second_look_passages", e); return []; }),
+      corpusWindows(named, { perQuery: 2, cap: 1800, budget: 6_000 }).catch((e) => { reportSourceFailure("second_look_passages", e); return []; }),
     ]);
     const notion = merge(fts, scan);
     if (!notion.length) return notion;
     const key = (f.correct ?? []).map((k) => f.options[k] ?? "").filter(Boolean);
-    return merge(notion, await corpusWindows([...key, `${f.stem} ${key.join(" ")}`], { perQuery: 2, cap: 1800, budget: 4_000 }).catch(() => []));
+    return merge(notion, await corpusWindows([...key, `${f.stem} ${key.join(" ")}`], { perQuery: 2, cap: 1800, budget: 4_000 }).catch((e) => { reportSourceFailure("second_look_passages", e); return []; }));
   }));
   const verdicts: SecondLookVerdict[] = flags.map((f, i) => ({ reason: f.reason, explanationOnly: false, passages: evidence[i] }));
   const open = flags.map((f, i) => ({ f, i })).filter((x) => evidence[x.i].length);

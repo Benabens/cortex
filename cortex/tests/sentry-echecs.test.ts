@@ -351,6 +351,91 @@ test("étape de contrôle sautée en cours de job (relecture en échec) : UN ave
   for (const step of ["qcm_final_review", "qcm_distractors", "exam_verify", "check_second_review"]) assert.match(src, new RegExp(`reportDegraded\\("${step}"`));
 });
 
+/** Table du cours « algo » mise de côté le temps de `fn` : la requête qui la lit échoue pour de vrai. */
+async function withoutTable<T>(table: string, fn: () => Promise<T>): Promise<T> {
+  const { q } = await import("../db/q");
+  await q.run(`ALTER TABLE ${table} RENAME TO ${table}_cache_test`);
+  try { return await fn(); } finally { await q.run(`ALTER TABLE ${table}_cache_test RENAME TO ${table}`); }
+}
+
+const EXTRAIT = "Extrait fictif : le lemme de Zorglub sur les arbres bleus";
+
+test("extraits de cours : recherche plein texte en panne → UN avertissement sources_failed, jamais le texte cherché, bridé par heure", async () => {
+  await asStudent(async () => {
+    const { rankedHits } = await import("../lib/search");
+    // La recherche joint ses résultats aux sources : sans elles, la requête échoue pour de vrai.
+    await withoutTable("sources", async () => {
+      assert.deepEqual(await rankedHits(EXTRAIT), [], "l'appelant reçoit toujours une liste vide");
+      await rankedHits(`${EXTRAIT} encore`);
+    });
+  });
+  assert.equal(captured.length, 1, "une panne qui se répète à chaque requête ne fait qu'un événement par heure");
+  const [c] = captured;
+  assert.equal(c.level, "warning");
+  assert.equal(c.tags.failure, "sources_failed");
+  assert.equal(c.tags.area, "sources");
+  assert.equal(c.tags.error_code, "search_query");
+  assert.deepEqual(c.fingerprint, ["cortex", "sources_failed", "-", "search_query"]);
+  assertNoPersonalData(c, "Zorglub", "arbres bleus", "Extrait fictif");
+});
+
+test("extraits de cours : corpus illisible pour le contrôle des termes → sources_failed (corpus_terms), sans rejeter la question", async () => {
+  await asStudent(async () => {
+    const { absentCourseTerms } = await import("../lib/course-grounding");
+    await withoutTable("items", async () => {
+      assert.deepEqual(await absentCourseTerms(["Zorglub"]), [], "jamais de rejet faute de pouvoir vérifier (comportement inchangé)");
+    });
+  });
+  assert.equal(captured.length, 1, JSON.stringify(captured.map((c) => c.tags)));
+  assert.equal(captured[0].tags.failure, "sources_failed");
+  assert.equal(captured[0].tags.error_code, "corpus_terms");
+  assertNoPersonalData(captured[0], "Zorglub");
+});
+
+test("format d'examen : supports illisibles pour la détection → UN avertissement format_failed (format_titles)", async () => {
+  await asStudent(async () => {
+    const { courseMaterialTitles } = await import("../lib/exam-format");
+    await withoutTable("sources", async () => {
+      assert.deepEqual(await courseMaterialTitles(), []);
+    });
+  });
+  assert.equal(captured.length, 1, JSON.stringify(captured.map((c) => c.tags)));
+  const [c] = captured;
+  assert.equal(c.tags.failure, "format_failed");
+  assert.equal(c.tags.area, "format");
+  assert.equal(c.tags.error_code, "format_titles");
+});
+
+test("format d'examen : lecture du format par le modèle en échec → format_failed, cause = code du modèle, jamais l'extrait", async () => {
+  const { reportFormatFailure } = await import("../lib/failure-report");
+  const { LlmError } = await import("../lib/llm/types");
+  await asStudent(async () => reportFormatFailure("format_detect", new LlmError(`délai dépassé : ${EXTRAIT}`, "TIMEOUT", true)));
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].tags.error_code, "format_detect");
+  assert.equal(captured[0].tags.cause, "timeout");
+  assertNoPersonalData(captured[0], "Zorglub", "Extrait fictif");
+  // Une annulation n'est pas une panne.
+  reportFormatFailure("format_detect", new LlmError("annulé", "ABORTED"));
+  assert.equal(captured.length, 1);
+  const src = fs.readFileSync(path.join(process.cwd(), "lib/format.ts"), "utf8");
+  assert.match(src, /reportFormatFailure\("format_detect"/);
+});
+
+test("format_required (format inconnu, génération refusée) : UN avertissement par refus, d'où qu'il vienne, sans bridage", async () => {
+  const { reportFormatRequired } = await import("../lib/failure-report");
+  await asStudent(async () => { reportFormatRequired("web"); reportFormatRequired("mcp"); });
+  assert.equal(captured.length, 2, "chaque étudiant bloqué compte");
+  assert.equal(captured[0].tags.failure, "format_failed");
+  assert.equal(captured[0].tags.error_code, "format_required");
+  assert.equal(captured[0].tags.origin, "web");
+  assert.equal(captured[1].tags.origin, "mcp");
+  assert.deepEqual(captured[0].fingerprint, captured[1].fingerprint, "un seul groupe Sentry");
+  // Les deux portes du refus : la route web (lib/generation) et le connecteur.
+  const src = ["lib/generation.ts", "lib/mcp/tools/generate-mock-exam.ts"].map((f) => fs.readFileSync(path.join(process.cwd(), f), "utf8")).join("\n");
+  assert.match(src, /reportFormatRequired\("web"\)/);
+  assert.match(src, /reportFormatRequired\("mcp"\)/);
+});
+
 test("hors contexte de cours (webhook de paiement) : course_kind « unknown », pas le cours par défaut", async () => {
   const { reportFailure } = await import("../lib/failure-report");
   const saved = process.env.CORTEX_COURSE;

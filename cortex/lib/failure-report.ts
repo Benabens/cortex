@@ -4,7 +4,7 @@ import { currentUser } from "@/db/context";
 import { tryGetCourse } from "@/lib/courses";
 import { currentJob } from "@/lib/billing/usage-context";
 import type { IngestReport } from "@/lib/ingest-report";
-import { captureError, markReported } from "@/lib/observability";
+import { alertDue, captureError, markReported } from "@/lib/observability";
 
 /**
  * ÉCHEC QUI TOUCHE UN ÉTUDIANT → SENTRY, avec un vocabulaire fixe (décision du 25/11/2026 : Ben
@@ -34,7 +34,11 @@ export type FailureKind =
   /** Appel au modèle en échec après les relances, hors job (aide synchrone, connecteur). */
   | "llm_failed"
   /** Étape de contrôle sautée en cours de job (relecture, vérification) : livré, mais moins vérifié. */
-  | "generation_degraded";
+  | "generation_degraded"
+  /** Extraits de cours indisponibles (recherche, lecture du corpus, OCR) : l'étudiant reçoit moins de matière, ou moins contrôlée. */
+  | "sources_failed"
+  /** Format d'examen non lu (détection, lecture des supports), ou génération refusée faute de format (format_required). */
+  | "format_failed";
 
 export type FailureReport = {
   failure: FailureKind;
@@ -57,6 +61,7 @@ export type CourseKind = "curated" | "generic" | "unknown";
 const AREA: Record<FailureKind, string> = {
   job_failed: "jobs", job_abandoned: "jobs", exam_incomplete: "jobs", pdf_failed: "pdf", answer_key_pdf_failed: "pdf",
   refund_failed: "billing", ingest_files_failed: "ingest", llm_failed: "llm", generation_degraded: "jobs",
+  sources_failed: "sources", format_failed: "format",
 };
 
 /**
@@ -139,6 +144,45 @@ export function reportIngestProblems(report: IngestReport | null | undefined, jo
 /** PDF du corrigé non compilé (exam-latex, qcm-latex) : l'examen est livré, le corrigé PDF manque. */
 export function reportAnswerKeyPdfFailure(): void {
   reportFailure({ failure: "answer_key_pdf_failed", level: "warning", code: "answer_key_pdf" });
+}
+
+/** Code d'une exception (LlmError, erreur de base : SQLSTATE, SQLITE_ERROR…), jamais son message. */
+function causeOf(exception: unknown): string {
+  const code = (exception as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : "unknown";
+}
+
+/**
+ * Panne d'un site qui se répète à chaque requête (recherche d'extraits, lecture du corpus) : un
+ * événement par heure, par site et par cause, dans ce process. `step` : nom de site fixe.
+ */
+function reportSiteFailure(failure: "sources_failed" | "format_failed", step: string, exception?: unknown): void {
+  const cause = causeOf(exception);
+  // Job annulé par l'étudiant : l'appel en vol s'arrête, ce n'est pas une panne.
+  if (cause === "ABORTED") return;
+  if (!alertDue(`failure:${failure}:${step}:${cause}`)) return;
+  reportFailure({ failure, level: "warning", code: step, extra: { cause }, exception });
+}
+
+/**
+ * Extraits de cours indisponibles : recherche plein texte, lecture du corpus, OCR d'une page.
+ * L'appelant garde son repli (liste vide) ; Sentry n'apprend que le site et le code de l'erreur.
+ */
+export function reportSourceFailure(step: string, exception?: unknown): void {
+  reportSiteFailure("sources_failed", step, exception);
+}
+
+/** Format d'examen non lu : supports illisibles, lecture des indices par le modèle en échec. */
+export function reportFormatFailure(step: string, exception?: unknown): void {
+  reportSiteFailure("format_failed", step, exception);
+}
+
+/**
+ * Génération refusée faute de format connu (format_required) : une réponse prévue, mais un
+ * étudiant bloqué. Un événement par refus (Sentry compte les étudiants touchés), d'où qu'il vienne.
+ */
+export function reportFormatRequired(origin: "web" | "mcp"): void {
+  reportFailure({ failure: "format_failed", level: "warning", code: "format_required", extra: { origin } });
 }
 
 /**

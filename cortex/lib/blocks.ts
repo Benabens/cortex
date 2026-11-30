@@ -1,4 +1,5 @@
 import { currentCourse } from "@/db/client";
+import { reportSourceFailure } from "@/lib/failure-report";
 import { nowStr, q } from "@/db/q";
 import { examSummaryLabel } from "@/lib/exam-summary";
 import { getCourse } from "@/lib/courses";
@@ -549,7 +550,7 @@ async function slotPassages(slot: BlockSlot): Promise<{ src: string; text: strin
   const rest = slot.query.filter((x) => x !== slot.section);
   const terms = rest.length ? rest : slot.query;
   const subjects = terms.flatMap((x) => x.split(/[,;](?![^(]*\))\s*/)).map((x) => x.trim()).filter((x) => x.length >= 3);
-  return evidencePassages([...new Set([...subjects, ...slot.notions])], { perQuery: 2, cap: 900, budget: 9_000 }).catch(() => []);
+  return evidencePassages([...new Set([...subjects, ...slot.notions])], { perQuery: 2, cap: 900, budget: 9_000 }).catch((e) => { reportSourceFailure("block_passages", e); return []; });
 }
 
 async function buildBlock(slot: BlockSlot, i: number, n: number, plan: BlockPlan, ctx: BlockCtx, step: StepCb, work: PhaseProgress, firstGuidance: string | null = null): Promise<{ block: ExamBlock | null; why: string; cause: ShortfallCause }> {

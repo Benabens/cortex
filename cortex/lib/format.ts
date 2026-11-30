@@ -1,4 +1,5 @@
 import { q } from "@/db/q";
+import { reportFormatFailure } from "@/lib/failure-report";
 import { completeText, extractJson } from "@/lib/llm";
 import { courseRefImages, courseRefPdfs } from "@/lib/course-vision";
 import { surveyAnnalePdfs } from "@/lib/exam-layout-survey";
@@ -298,6 +299,8 @@ async function detectWithoutAnnales(step: (m: string, p: number) => void): Promi
   try {
     raw = extractJson<Record<string, unknown>>(await completeText({ prompt, model: "sonnet", timeoutMs: 300_000, json: { schema: NO_ANNALES_SCHEMA as unknown as object } }));
   } catch (e) {
+    // Panne du modèle, pas « les sources ne disent rien » : même repli, mais signalé.
+    reportFormatFailure("format_detect", e);
     await saveProfile(unknown);
     step(`Lecture des indices de format impossible (${(e as Error).message.slice(0, 60)}) : format inconnu, à déclarer.`, 100);
     return unknown;

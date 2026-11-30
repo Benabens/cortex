@@ -1,4 +1,5 @@
 import { q } from "@/db/q";
+import { reportSourceFailure } from "@/lib/failure-report";
 import { EXAM_SOURCE_TYPES } from "@/lib/exam-format";
 import { courseMatter, excludedSourceIds, isExcludedMaterial } from "@/lib/source-scope";
 import { readColumns } from "@/lib/slide-columns";
@@ -117,7 +118,11 @@ async function corpusTexts(): Promise<string[] | null> {
   let rows: { sid: number | null; text: string | null }[] = [];
   try {
     rows = await q.all<{ sid: number | null; text: string | null }>(`SELECT s.id sid, i.text FROM items i LEFT JOIN sources s ON s.id = i.source_id WHERE s.type IS NULL OR s.type <> 'exam_info'`);
-  } catch { return null; }
+  } catch (e) {
+    // Contrôle des termes et des chiffres sauté : le dire, il laisse passer une invention.
+    reportSourceFailure("corpus_terms", e);
+    return null;
+  }
   // Ni archive ni source hors programme ni diapo des enseignants : rien de cela ne fait un terme du cours.
   const excluded = await excludedSourceIds();
   let total = 0;
@@ -352,7 +357,7 @@ export async function corpusWindows(queries: string[], opts: { perQuery?: number
   let rows: { id: number; sid: number; type: string; title: string; text: string | null }[] = [];
   try {
     rows = await q.all(`SELECT i.id, s.id sid, s.type, s.title, i.text FROM items i JOIN sources s ON s.id = i.source_id`);
-  } catch { return []; }
+  } catch (e) { reportSourceFailure("corpus_windows", e); return []; }
   const excluded = await excludedSourceIds();
   const docs: { id: number; src: string; text: string; folded: string }[] = [];
   let total = 0;

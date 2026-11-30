@@ -1,4 +1,5 @@
 import { currentCourse } from "@/db/client";
+import { reportSourceFailure } from "@/lib/failure-report";
 import { currentUser } from "@/db/context";
 import { q } from "@/db/q";
 import { boundedEdit, normalize, tokenize } from "@/lib/text";
@@ -279,7 +280,9 @@ export async function rankedHits(raw: string, limit = 60, mode: "and" | "or" = "
       // exécuté à l'appel → lié à la connexion du cours courant (façade `q`)
       return await q.all<SearchHit>(SEARCH_SQL, ftsQuery, limit);
     }
-  } catch {
+  } catch (e) {
+    // Liste vide pour l'appelant, mais une panne de l'index ne se confond plus avec « rien trouvé ».
+    reportSourceFailure("search_query", e);
     return [];
   }
 }

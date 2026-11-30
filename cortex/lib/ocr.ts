@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { reportSourceFailure } from "@/lib/failure-report";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -191,7 +192,9 @@ function ocrPage(eng: Engine, file: string, index: number, dpi: number, language
       killSignal: "SIGKILL",
       maxBuffer: 8 * 1024 * 1024,
     });
-  } catch {
+  } catch (e) {
+    // Page sans texte pour l'étudiant ; panne de tesseract ou de pdftoppm, ou page trop lourde (délai).
+    reportSourceFailure("ocr_page", e);
     return null;
   } finally {
     fs.rmSync(image, { force: true });

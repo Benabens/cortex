@@ -1,4 +1,5 @@
 import { apiError } from "@/lib/i18n/api-error";
+import { reportFormatRequired } from "@/lib/failure-report";
 import { planMockExam, resolveExamFormat } from "@/lib/exam-format";
 import { ReservationRefused, activeJob, createJobExclusive, startWorker } from "@/lib/jobs";
 import { preflightGeneration } from "@/lib/preflight";
@@ -25,7 +26,10 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
 
   // Même aiguillage que les examens blancs (lib/exam-format) : format inconnu → on le dit, on n'invente pas.
   const plan = planMockExam(await resolveExamFormat(), {});
-  if (plan.generator === "none") return apiError(req, "course_exam_format_missing", 409);
+  if (plan.generator === "none") {
+    reportFormatRequired("web");
+    return apiError(req, "course_exam_format_missing", 409);
+  }
   const qcm = plan.generator === "qcm";
   const jobType = qcm ? "qcm" : "exercise";
   // un job de ce type en cours ? on le réutilise (un seul actif à la fois).
