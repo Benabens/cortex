@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { authGet } from "@/db/auth-store";
 import { getT } from "@/lib/i18n/server";
 import { mcpUrl } from "@/lib/mcp/identity";
+import { firstNameOf } from "@/lib/onboarding/first-name";
 import { CHATGPT_PLUGINS_URL, CLAUDE_CONNECTORS_URL } from "@/lib/mcp/install-guide";
 import { issuerFor } from "@/lib/oauth/config";
 import { requestOrigin } from "@/lib/request-origin";
@@ -15,12 +16,11 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("metadata") };
 }
 
-/** Prénom : premier mot du nom donné par Google ; rien sans nom (lien magique). */
+/** Prénom : premier mot du nom donné par Google, capitalisé ; rien sans nom (lien magique). */
 async function firstName(userId: string | null): Promise<string | null> {
   if (!userId) return null;
   const row = await authGet<{ name: string | null }>(`SELECT name FROM users WHERE id = ?`, userId).catch(() => undefined);
-  const first = row?.name?.trim().split(/\s+/)[0] ?? "";
-  return first ? first.slice(0, 40) : null;
+  return firstNameOf(row?.name);
 }
 
 /**
