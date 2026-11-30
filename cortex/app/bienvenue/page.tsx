@@ -5,7 +5,6 @@ import { getT } from "@/lib/i18n/server";
 import { mcpUrl } from "@/lib/mcp/identity";
 import { CHATGPT_PLUGINS_URL, CLAUDE_CONNECTORS_URL } from "@/lib/mcp/install-guide";
 import { issuerFor } from "@/lib/oauth/config";
-import { INTRO_ECRAN2, introVariant } from "@/lib/onboarding/intro-config";
 import { requestOrigin } from "@/lib/request-origin";
 import { IntroFlow } from "./IntroFlow";
 
@@ -29,8 +28,7 @@ async function firstName(userId: string | null): Promise<string | null> {
  * un compte connecté : l'accueil y renvoie un compte neuf une fois (lib/onboarding/intro),
  * « Revoir l'intro » et `?intro=1` y mènent à volonté.
  */
-export default async function BienvenuePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const params = await searchParams;
+export default async function BienvenuePage() {
   const userId = (await headers()).get("x-cortex-user");
   const issuer = issuerFor(new Request(await requestOrigin()));
   return (
@@ -38,7 +36,6 @@ export default async function BienvenuePage({ searchParams }: { searchParams: Pr
       name={await firstName(userId)}
       mcpUrl={issuer ? mcpUrl(issuer) : null}
       links={{ claude: CLAUDE_CONNECTORS_URL, chatgpt: CHATGPT_PLUGINS_URL }}
-      ecran2={introVariant(params.e2, INTRO_ECRAN2)}
     />
   );
 }

@@ -6,7 +6,6 @@ import { ArrowRight } from "lucide-react";
 import { useTranslations } from "use-intl/react";
 import { CortexMark, MARK_NODE } from "@/components/shell/CortexMark";
 import { Wordmark } from "@/components/shell/Logo";
-import type { IntroEcran2 } from "@/lib/onboarding/intro-config";
 import s from "./intro.module.css";
 
 type Screen = "welcome" | "choose" | "connect";
@@ -27,22 +26,22 @@ async function record(event: "shown" | "completed" | "skipped", path?: Path): Pr
   } catch { /* l'intro ne doit jamais coincer l'étudiant */ }
 }
 
-export function IntroFlow({ name, mcpUrl, links, ecran2 }: {
+export function IntroFlow({ name, mcpUrl, links }: {
   name: string | null;
   mcpUrl: string | null;
   links: Record<Assistant, string>;
-  ecran2: IntroEcran2;
 }) {
   const t = useTranslations("intro");
   const router = useRouter();
   const [screen, setScreen] = useState<Screen>("welcome");
+  const [assistant, setAssistant] = useState<Assistant>("claude");
   const [leaving, setLeaving] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const shown = useRef(false);
   const firstScreen = useRef(true);
 
   // Sans connecteur (MCP coupé sur l'instance), il n'y a pas de choix à proposer : l'app directement.
-  const total = !mcpUrl ? 1 : ecran2 === "c" ? 2 : 3;
+  const total = mcpUrl ? 3 : 1;
   const current = screen === "welcome" ? 1 : screen === "choose" ? 2 : 3;
 
   useEffect(() => {
@@ -81,7 +80,12 @@ export function IntroFlow({ name, mcpUrl, links, ecran2 }: {
 
   const next = () => {
     if (!mcpUrl) startInApp();
-    else setScreen(ecran2 === "c" ? "connect" : "choose");
+    else setScreen("choose");
+  };
+
+  const connectTo = (a: Assistant) => {
+    setAssistant(a);
+    setScreen("connect");
   };
 
   const top = (
@@ -122,48 +126,15 @@ export function IntroFlow({ name, mcpUrl, links, ecran2 }: {
         </div>
       </section>
     );
-  } else if (screen === "choose" && ecran2 === "a") {
+  } else if (screen === "choose") {
     body = (
-      <section className={`${s.screen} ${s.e2}`} aria-labelledby="intro-title">
-        {top}
-        <h2 id="intro-title" ref={headingRef} tabIndex={-1} className={s.heading}>{t("chooseTitle")}{stepLabel}</h2>
-        <p className={s.sub}>{t("chooseSub")}</p>
-        <div className={s.row}>
-          <div className={`${s.opt} ${s.main}`}>
-            <span className={s.pill}>{t("fastest")}</span>
-            <h3>{t("mcpTitle")}</h3>
-            <p>{t("mcpBody")}</p>
-            <ChatExample />
-            <button type="button" className={s.btn} onClick={() => setScreen("connect")}>
-              {t("mcpCta")}
-              <ArrowRight className="size-4" strokeWidth={2.5} aria-hidden="true" />
-            </button>
-          </div>
-          <div className={`${s.opt} ${s.side}`}>
-            <div>
-              <h3>{t("appTitle")}</h3>
-              <p>{t("appBody")}</p>
-            </div>
-            <button type="button" className={s.btn2} onClick={startInApp} disabled={leaving}>{t("appCta")}</button>
-          </div>
-        </div>
-      </section>
-    );
-  } else if (screen === "choose" && ecran2 === "b") {
-    body = (
-      <section className={`${s.screen} ${s.e2}`} aria-labelledby="intro-title">
-        {top}
-        <h2 id="intro-title" ref={headingRef} tabIndex={-1} className={s.heading}>{t("assistantTitle")}{stepLabel}</h2>
-        <p className={s.sub}>{t("mcpBody")}</p>
-        <div className={`${s.opt} ${s.main} ${s.single}`}>
-          <ChatExample />
-          <button type="button" className={s.btn} onClick={() => setScreen("connect")}>
-            {t("mcpCta")}
-            <ArrowRight className="size-4" strokeWidth={2.5} aria-hidden="true" />
-          </button>
-        </div>
-        <div className={s.alt}>{orApp("orApp")}</div>
-      </section>
+      <DemoScreen
+        top={top}
+        heading={<h2 id="intro-title" ref={headingRef} tabIndex={-1} className={`${s.heading} ${s.lbl}`}>{t("demoLabel")}{stepLabel}</h2>}
+        onPick={connectTo}
+        orApp={orApp("orApp")}
+        leaving={leaving}
+      />
     );
   } else {
     body = (
@@ -172,6 +143,7 @@ export function IntroFlow({ name, mcpUrl, links, ecran2 }: {
         <h2 id="intro-title" ref={headingRef} tabIndex={-1} className={s.heading}>{t("connectTitle")}{stepLabel}</h2>
         <p className={s.sub}>{t("connectSub")}</p>
         <ConnectCard
+          initial={assistant}
           url={mcpUrl ?? ""}
           links={links}
           leaving={leaving}
@@ -189,23 +161,114 @@ export function IntroFlow({ name, mcpUrl, links, ecran2 }: {
   );
 }
 
-/** Montre au lieu d'expliquer : une demande, l'appel à Cortex, la réponse. */
-function ChatExample() {
+type DemoPhase = "typing" | "reading" | "ready" | "done";
+
+/**
+ * Montre au lieu d'expliquer : la demande se tape, Cortex lit les annales, l'examen est prêt,
+ * puis les deux boutons. Vue une fois par compte : un clic ou une touche (sauf Échap, qui
+ * passe l'intro) la termine d'un coup ; moins de mouvement = état final d'emblée. Les
+ * boutons restent inertes (ni focus ni lecteur d'écran) tant qu'ils ne sont pas visibles ;
+ * le lecteur d'écran lit la démo d'une traite (texte masqué) au lieu de lettre par lettre.
+ */
+function DemoScreen({ top, heading, onPick, orApp, leaving }: {
+  top: ReactNode;
+  heading: ReactNode;
+  onPick: (a: Assistant) => void;
+  orApp: ReactNode;
+  leaving: boolean;
+}) {
   const t = useTranslations("intro");
+  const prompt = t("demoPrompt");
+  const [typed, setTyped] = useState(0);
+  const [phase, setPhase] = useState<DemoPhase>("typing");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusFirst = useRef(false);
+  const firstCta = useRef<HTMLButtonElement>(null);
+
+  const finish = useCallback((withFocus: boolean) => {
+    if (timer.current) clearTimeout(timer.current);
+    focusFirst.current = withFocus;
+    setTyped(prompt.length);
+    setPhase("done");
+  }, [prompt.length]);
+
+  useEffect(() => {
+    const later = (fn: () => void, ms: number) => { timer.current = setTimeout(fn, ms); };
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      later(() => finish(false), 0);
+      return () => { if (timer.current) clearTimeout(timer.current); };
+    }
+    let i = 0;
+    const type = () => {
+      i += 1;
+      setTyped(i);
+      if (i < prompt.length) later(type, 32 + Math.random() * 40);
+      else later(() => {
+        setPhase("reading");
+        later(() => {
+          setPhase("ready");
+          later(() => setPhase("done"), 500);
+        }, 1600);
+      }, 350);
+    };
+    later(type, 500);
+    return () => { if (timer.current) clearTimeout(timer.current); };
+  }, [prompt.length, finish]);
+
+  // Une touche termine la démo et met le focus sur le premier bouton (Tab ne saute pas les boutons).
+  useEffect(() => {
+    if (phase === "done") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (["Shift", "Meta", "Control", "Alt"].includes(e.key)) return;
+      e.preventDefault();
+      finish(true);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [phase, finish]);
+
+  useEffect(() => {
+    if (phase === "done" && focusFirst.current) firstCta.current?.focus();
+  }, [phase]);
+
+  const done = phase === "done";
+  const answered = phase === "ready" || done;
   return (
-    <figure className={s.chat} aria-label={t("chatLabel")} style={{ marginInline: 0 }}>
-      <div className={s.me}>{t("chatMe")}</div>
-      <div className={s.tool}>
-        <CortexMark size={14} />
-        {t("chatTool")}
+    <section
+      className={`${s.screen} ${s.e2} ${s.demo}`}
+      aria-labelledby="intro-title"
+      onPointerDown={done ? undefined : () => finish(false)}
+    >
+      {top}
+      <div className={s.stage} data-done={done ? "" : undefined}>
+        {heading}
+        <p className={s.srOnly}>{t("demoSr", { prompt })}</p>
+        <p className={s.prompt} aria-hidden="true">
+          {prompt.slice(0, typed)}
+          {!answered && <span className={s.cur} />}
+        </p>
+        <div className={`${s.res} ${phase !== "typing" ? s.on : ""}`} aria-hidden="true">
+          <CortexMark size={22} spinning={phase === "reading"} />
+          <span>{answered ? t.rich("demoReady", { b: (c) => <b>{c}</b> }) : t("demoReading")}</span>
+        </div>
+        <div className={s.ctas} inert={!done}>
+          <button ref={firstCta} type="button" className={s.btn} onClick={() => onPick("claude")} disabled={leaving}>
+            {t("connectClaude")}
+          </button>
+          <button type="button" className={s.btn2} onClick={() => onPick("chatgpt")} disabled={leaving}>
+            {t("connectChatgpt")}
+          </button>
+        </div>
+        <div className={s.who} inert={!done}>{orApp}</div>
       </div>
-      <div className={s.ai}>{t("chatAi")}</div>
-    </figure>
+    </section>
   );
 }
 
 /** Écran du connecteur : l'adresse à copier, trois étapes par assistant, et « C'est fait » qui vérifie. */
-function ConnectCard({ url, links, leaving, onConnected, orApp }: {
+function ConnectCard({ initial, url, links, leaving, onConnected, orApp }: {
+  initial: Assistant;
   url: string;
   links: Record<Assistant, string>;
   leaving: boolean;
@@ -213,7 +276,7 @@ function ConnectCard({ url, links, leaving, onConnected, orApp }: {
   orApp: ReactNode;
 }) {
   const t = useTranslations("intro");
-  const [assistant, setAssistant] = useState<Assistant>("claude");
+  const [assistant, setAssistant] = useState<Assistant>(initial);
   const [copyState, setCopyState] = useState<"idle" | "done" | "manual">("idle");
   const [check, setCheck] = useState<"idle" | "checking" | "missing" | "failed">("idle");
   const tabRefs = useRef<Record<Assistant, HTMLButtonElement | null>>({ claude: null, chatgpt: null });

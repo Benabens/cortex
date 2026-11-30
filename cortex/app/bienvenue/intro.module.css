@@ -217,17 +217,6 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
   min-width: 0;
 }
-.opt h3 { margin: 0 0 6px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
-.opt p { margin: 0; color: var(--ink2); font-size: 14.5px; }
-.pill {
-  display: inline-block;
-  font-size: 12px;
-  color: var(--acchi);
-  border: 1px solid color-mix(in oklch, var(--acc) 55%, transparent);
-  border-radius: 999px;
-  padding: 2px 9px;
-  margin-bottom: 12px;
-}
 .main { border-color: var(--lines); }
 .opt .btn { margin-top: 20px; }
 .btn2 {
@@ -245,34 +234,6 @@
   align-self: flex-start;
   transition: background-color 150ms ease-out;
 }
-/* mini conversation (montre au lieu d'expliquer) */
-.chat {
-  margin: 18px 0 2px;
-  background: #0d0e11;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 14px;
-  display: grid;
-  gap: 10px;
-  font-size: 13.5px;
-  min-width: 0;
-}
-.chat > * { min-width: 0; }
-.me { justify-self: end; background: var(--s3); border-radius: 12px 12px 4px 12px; padding: 8px 12px; max-width: 85%; overflow-wrap: anywhere; }
-.ai { color: var(--ink2); max-width: 92%; }
-.tool {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-  color: var(--ink3);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 6px 9px;
-  width: max-content;
-  max-width: 100%;
-}
-.tool svg { flex: none; }
 .alt { margin-top: 22px; color: var(--ink3); font-size: 14px; }
 .linkBtn, .alt a {
   background: none;
@@ -285,20 +246,55 @@
   text-decoration-color: rgba(255, 255, 255, 0.25);
   text-underline-offset: 3px;
 }
-/* A : deux cartes, Claude/ChatGPT en grand */
-.row {
-  display: grid;
-  grid-template-columns: 1.6fr 1fr;
-  gap: 16px;
-  width: min(980px, 100%);
-  align-items: stretch;
+/* Écran 2 : la démo qui se joue (une fois par compte ; un clic ou une touche la termine). */
+.stage { width: min(760px, 100%); display: flex; flex-direction: column; align-items: center; text-align: center; }
+.e2 .lbl { font: 400 13px var(--sans); letter-spacing: 0; color: var(--ink4); margin: 0 0 18px; }
+.prompt {
+  font: 500 clamp(26px, 3.2vw, 44px)/1.2 var(--brand);
+  letter-spacing: -0.015em;
+  min-height: 2.5em;
+  color: var(--ink1);
+  margin: 0;
 }
-.row > * { min-width: 0; }
-.side { display: flex; flex-direction: column; justify-content: space-between; }
-/* B : une seule voie, l'app en lien */
-.single { width: min(600px, 100%); }
-.single .chat { margin-top: 0; }
-/* C et écran 3 : connexion directe */
+.cur {
+  display: inline-block;
+  width: 0.06em;
+  height: 0.9em;
+  background: var(--ink2);
+  margin-left: 4px;
+  vertical-align: -0.1em;
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+.res {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 26px;
+  color: var(--ink2);
+  font-size: 16px;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.6s var(--ease), transform 0.6s var(--ease);
+}
+.res b { color: var(--ink1); font-weight: 600; }
+.res.on { opacity: 1; transform: none; }
+.ctas {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 40px;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.7s var(--ease), transform 0.7s var(--ease);
+}
+.ctas .btn, .ctas .btn2 { margin: 0; height: 46px; align-self: auto; }
+.who { margin-top: 14px; font-size: 13.5px; color: var(--ink4); opacity: 0; transition: opacity 0.7s var(--ease) 0.2s; }
+.who .alt { margin: 0; font-size: inherit; color: inherit; }
+.who .linkBtn { color: var(--ink3); }
+.stage[data-done] .ctas, .stage[data-done] .who { opacity: 1; transform: none; }
+/* Écran 3 : connexion */
 .connect { width: min(640px, 100%); }
 .url {
   display: flex;
@@ -348,12 +344,13 @@
 @media (max-width: 700px) {
   .e2 { justify-content: flex-start; padding: 72px 16px 24px; }
   .sub { margin-bottom: 20px; }
-  .row { grid-template-columns: 1fr; }
   .opt { padding: 18px; }
-  .chat { font-size: 12.5px; }
-  .tool { width: auto; }
-  .me { max-width: 92%; }
   .tab { min-height: 44px; padding: 6px 18px; }
+  .demo { justify-content: center; padding-bottom: 72px; }
+  .prompt { font-size: 26px; }
+  .res { text-align: left; }
+  .ctas { flex-direction: column; align-items: stretch; width: 100%; }
+  .ctas .btn, .ctas .btn2 { justify-content: center; }
   .copy { height: 44px; }
 }
 
@@ -364,6 +361,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .wbody > *, .e2 { animation-name: fade; animation-duration: 0.4s; }
-  .ring, .bmark circle { animation: none; }
+  .ring, .bmark circle, .cur { animation: none; }
   .bmark circle { animation: none !important; }
 }
