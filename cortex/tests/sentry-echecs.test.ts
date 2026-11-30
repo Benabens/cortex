@@ -184,8 +184,69 @@ test("examen livré incomplet : UN événement exam_incomplete (avertissement), 
     assert.equal(captured[0].level, "warning");
     assert.equal(captured[0].tags.failure, "exam_incomplete");
     assert.equal(captured[0].tags.credits_back, "yes");
-    assert.deepEqual(captured[0].fingerprint, ["cortex", "exam_incomplete", "qcm", "exam_incomplete"]);
+    assert.deepEqual(captured[0].fingerprint, ["cortex", "exam_incomplete", "qcm", "unknown"], "sans cause connue : le groupe « unknown »");
   });
+});
+
+test("examen incomplet : la cause du manque étiquette l'événement, le regroupe, et suit le job jusqu'au bilan", async () => {
+  billing();
+  await asStudent(async () => {
+    const jobs = await import("../lib/jobs");
+    const id = await reservedJob(STUDENT, "exam");
+    const s = await jobs.settleShortfallDetail({ id, type: "exam" }, 7, 10, { cause: "llm_timeout" });
+    assert.equal(captured.length, 1);
+    const [c] = captured;
+    assert.equal(c.level, "warning");
+    assert.equal(c.tags.cause, "llm_timeout");
+    assert.equal(c.tags.job_type, "exam");
+    assert.equal(c.tags.course_kind, "curated", "« algo », semé par défaut, a un profil");
+    assert.equal(c.tags.missing, "2-3", "3 manquants : un ordre de grandeur, pas le nombre exact");
+    assert.deepEqual(c.fingerprint, ["cortex", "exam_incomplete", "exam", "llm_timeout"], "un groupe Sentry par cause");
+    // La cause suit le job : c'est elle que le bilan ops compte (step_json).
+    assert.deepEqual(jobs.doneStep(s).stepInfo, { key: "doneIncomplete", missing: 3, requested: 10, backCenti: s!.backCenti, cause: "llm_timeout" });
+  });
+});
+
+test("examen incomplet : manque bucketisé (1, 2-3, 4-9, 10+), cause inconnue sans cause", async () => {
+  billing();
+  await asStudent(async () => {
+    const jobs = await import("../lib/jobs");
+    for (const [produced, requested] of [[9, 10], [6, 10], [1, 10], [0, 40]]) {
+      const id = await reservedJob(STUDENT, "qcm");
+      await jobs.settleShortfallDetail({ id, type: "qcm" }, produced, requested);
+    }
+    assert.deepEqual(captured.map((c) => c.tags.missing), ["1", "4-9", "4-9", "10plus"]);
+    assert.ok(captured.every((c) => c.tags.cause === "unknown"));
+  });
+});
+
+test("cause d'un manque tirée d'une exception : le code seul, jamais le message (extrait de cours fictif)", async () => {
+  const { shortfallCauseOf } = await import("../lib/shortfall-cause");
+  const { LlmError } = await import("../lib/llm");
+  const EXTRAIT = "Extrait fictif : le théorème de Zorglub sur les graphes bleus";
+  const err = (code: string) => new LlmError(`${EXTRAIT} — réponse du modèle`, code);
+  assert.equal(shortfallCauseOf(err("TIMEOUT")), "llm_timeout");
+  assert.equal(shortfallCauseOf(err("BAD_OUTPUT")), "llm_bad_output");
+  assert.equal(shortfallCauseOf(err("TRUNCATED")), "llm_bad_output");
+  assert.equal(shortfallCauseOf(err("REFUSAL")), "llm_refusal");
+  assert.equal(shortfallCauseOf(err("OVERLOADED")), "llm_provider_unreachable");
+  assert.equal(shortfallCauseOf(err("SPEND_CAP")), "spend_cap");
+  assert.equal(shortfallCauseOf(err("AUTH")), "llm_unexpected");
+  assert.equal(shortfallCauseOf(new Error(EXTRAIT)), "unknown");
+  assert.equal(shortfallCauseOf(undefined), "unknown");
+
+  billing();
+  await asStudent(async () => {
+    const jobs = await import("../lib/jobs");
+    const id = await reservedJob(STUDENT, "qcm");
+    await jobs.settleShortfallDetail({ id, type: "qcm" }, 8, 10, { cause: shortfallCauseOf(err("TIMEOUT")) });
+    // Un appelant qui passerait du texte au lieu d'une cause : réduit à « unknown », pas transmis.
+    const id2 = await reservedJob(STUDENT, "qcm");
+    await jobs.settleShortfallDetail({ id: id2, type: "qcm" }, 8, 10, { cause: EXTRAIT as never });
+  });
+  assert.equal(captured.length, 2);
+  assert.equal(captured[1].tags.cause, "unknown");
+  for (const c of captured) assertNoPersonalData(c, "Zorglub", "graphes bleus", "Extrait fictif");
 });
 
 test("remboursement dû qui lève (base indisponible) : UN événement refund_failed, et l'appelant reçoit 0 comme avant", async () => {
