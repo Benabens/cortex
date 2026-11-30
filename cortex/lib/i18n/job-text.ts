@@ -25,7 +25,8 @@ export type JobError = UserError & { creditsBackCenti?: number };
 export type JobStepInfo =
   | StageInfo
   | { key: "done" }
-  | { key: "doneIncomplete"; missing: number; requested: number; backCenti?: number }
+  /** `cause` : la panne qui a empêché de combler (lib/shortfall-cause), pour le bilan d'exploitation. */
+  | { key: "doneIncomplete"; missing: number; requested: number; backCenti?: number; cause?: string }
   | { key: "resumed"; attempt: number; max: number }
   | { key: "waiting"; position: number; ingest: boolean; assist?: boolean; own?: boolean };
 

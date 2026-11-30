@@ -53,7 +53,9 @@ type JobSpec = {
   /** Fin du job, en minutes avant l'horloge. */
   endedMinAgo: number; minutes: number;
   /** Crédits débités (centièmes) et coût du modèle ($). */
-  billedCenti?: number; costUsd?: number; errorCode?: string; incomplete?: boolean; base?: Date;
+  billedCenti?: number; costUsd?: number; errorCode?: string; base?: Date;
+  /** Examen livré incomplet : true (étape d'avant la cause), ou la cause du manque (lib/shortfall-cause). */
+  incomplete?: boolean | string;
 };
 
 /** Pose un job dans la base de son cours, son débit au registre et ses appels au modèle (llm_usage). */
@@ -72,7 +74,7 @@ async function job(s: JobSpec): Promise<number> {
       `INSERT INTO jobs (type, target, status, current_step, progress, error_json, step_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
       s.type, null, s.status, "Étape secrète du cours", s.status === "done" ? 100 : 40,
       s.errorCode ? JSON.stringify({ code: s.errorCode }) : null,
-      s.incomplete ? JSON.stringify({ key: "doneIncomplete", missing: 2, requested: 10, backCenti: 360 }) : null,
+      s.incomplete ? JSON.stringify({ key: "doneIncomplete", missing: 2, requested: 10, backCenti: 360, ...(typeof s.incomplete === "string" ? { cause: s.incomplete } : {}) }) : null,
       start, end,
     );
   }));
@@ -205,6 +207,42 @@ test("seuil réglable : OPS_ALERT_FAIL_MIN_JOBS=3 fait partir l'alerte du même 
   }
 });
 
+test("examens livrés incomplets > 10 % sur au moins 5 examens → alerte, avec les causes du manque", async () => {
+  await calmDay();
+  await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "done", endedMinAgo: 40, minutes: 10, incomplete: "llm_timeout" });
+  const r = await run(TUESDAY);
+  assert.equal(r.status, "sent", JSON.stringify(r));
+  assert.equal(sent[0].subject, "Cortex — 1 alerte");
+  assert.match(sent[0].text, /Examens incomplets : 1 sur 9 examens livrés \(11 %\) — causes : llm_timeout × 1\./);
+});
+
+test("examens incomplets : sous 5 examens livrés, pas d'alerte ; un échec n'est pas un examen livré", async () => {
+  await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "done", endedMinAgo: 60, minutes: 10 });
+  await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "done", endedMinAgo: 70, minutes: 10 });
+  await job({ owner: BOB, course: "proba-fictif", type: "exam", status: "done", endedMinAgo: 80, minutes: 10 });
+  await job({ owner: BOB, course: "proba-fictif", type: "exam", status: "done", endedMinAgo: 90, minutes: 10, incomplete: "verification_failed" });
+  // Une ingestion livrée n'est pas un examen : elle ne fait pas monter le dénominateur.
+  for (let i = 0; i < 3; i++) await job({ owner: BOB, course: "proba-fictif", type: "ingest", status: "done", endedMinAgo: 100 + i, minutes: 1 });
+  assert.equal((await run(TUESDAY)).status, "quiet");
+});
+
+test("examen annulé par l'étudiant après livraison : pas un examen incomplet pour le bilan", async () => {
+  await calmDay();
+  await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "done", endedMinAgo: 40, minutes: 10, incomplete: "canceled" });
+  assert.equal((await run(TUESDAY)).status, "quiet");
+});
+
+test("seuil réglable : OPS_ALERT_INCOMPLETE_RATE=0.5 laisse passer 1 examen incomplet sur 9", async () => {
+  process.env.OPS_ALERT_INCOMPLETE_RATE = "0.5";
+  try {
+    await calmDay();
+    await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "done", endedMinAgo: 40, minutes: 10, incomplete: "llm_timeout" });
+    assert.equal((await run(TUESDAY)).status, "quiet");
+  } finally {
+    delete process.env.OPS_ALERT_INCOMPLETE_RATE;
+  }
+});
+
 test("au moins un remboursement automatique en 24 h → alerte", async () => {
   await calmDay();
   await refund(ALICE, "job:x:y:1", 1800, 120);
@@ -319,7 +357,7 @@ test("lundi : le bilan de la semaine part toujours, avec volumes, échecs, coût
   // Semaine du 16 au 23/11 : jobs livrés, un échec chez Bob, un examen incomplet chez Alice, des drills à perte.
   // Rien dans les dernières 24 h : le bilan seul, sans alerte du jour.
   for (let i = 0; i < 4; i++) await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "done", endedMinAgo: 60 * 24 * (i + 1) + 60, minutes: 10 + i, billedCenti: 1800, costUsd: 2 + i, base: MONDAY });
-  const incomplete = await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "done", endedMinAgo: 60 * 30, minutes: 12, billedCenti: 1800, costUsd: 3, incomplete: true, base: MONDAY });
+  const incomplete = await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "done", endedMinAgo: 60 * 30, minutes: 12, billedCenti: 1800, costUsd: 3, incomplete: "spend_cap", base: MONDAY });
   await refund(ALICE, `job:${ALICE}:reseaux-fictif:${incomplete}`, 360, 60 * 30, MONDAY);
   await job({ owner: BOB, course: "proba-fictif", type: "exam", status: "done", endedMinAgo: 60 * 50, minutes: 20, billedCenti: 3000, costUsd: 5, base: MONDAY });
   await job({ owner: BOB, course: "proba-fictif", type: "exam", status: "error", endedMinAgo: 60 * 70, minutes: 8, costUsd: 1.5, errorCode: "job_failed", base: MONDAY });
@@ -342,6 +380,8 @@ test("lundi : le bilan de la semaine part toujours, avec volumes, échecs, coût
   assert.match(text, /qcm\s.*médiane 12 min\s+p95 13 min/);
   // Étudiants touchés : Bob (échec) et Alice (examen incomplet)
   assert.match(text, /Étudiants touchés par une erreur : 2/);
+  // Examens incomplets de la semaine, par cause
+  assert.match(text, /Examens incomplets : 1 sur 6 examens livrés \(spend_cap × 1\)/);
   // Pistes d'optimisation, par règles
   assert.match(text, /drill : coût moyen 0,62 \$ pour 0,5 crédit ≈ 0,32 \$ facturé, marge négative/);
   assert.match(text, /Bilan des 7 derniers jours \(16\.11 09:30 → 23\.11 09:30\)/);
@@ -367,9 +407,12 @@ test("aucune donnée personnelle : ni e-mail d'étudiant, ni nom ou identifiant 
   await calmDay(MONDAY);
   await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "error", endedMinAgo: 30, minutes: 5, errorCode: "job_failed", base: MONDAY });
   await refund(ALICE, `job:${ALICE}:reseaux-fictif:1`, 1800, 20, MONDAY);
+  // Une cause qui ne serait pas un code (texte de cours écrit dans step_json) ne part pas telle quelle.
+  await job({ owner: BOB, course: "proba-fictif", type: "exam", status: "done", endedMinAgo: 40, minutes: 10, incomplete: "Extrait secret : la loi de Bernoulli", base: MONDAY });
   await run(MONDAY);
   const wire = JSON.stringify(sent);
-  for (const s of [ALICE, BOB, "alice", "bob", "reseaux-fictif", "proba-fictif", "Cours secret", "Étape secrète"]) {
+  assert.match(wire, /Examens incomplets/);
+  for (const s of [ALICE, BOB, "alice", "bob", "reseaux-fictif", "proba-fictif", "Cours secret", "Étape secrète", "Extrait secret", "Bernoulli"]) {
     assert.ok(!wire.includes(s), `« ${s} » dans le mail`);
   }
 });

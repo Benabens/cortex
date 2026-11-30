@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { reportFormatRequired } from "@/lib/failure-report";
 import { getPlanChapters, type PlanChapter } from "@/lib/course-plan";
 import { FIELD_LIMITS } from "@/lib/field-limits";
 import { BLOCKS_MAX, EXERCISES_MAX as WRITTEN_MAX, QCM_MAX as MCQ_MAX, resolveExamFormat } from "@/lib/exam-format";
@@ -90,6 +91,7 @@ export default defineTool({
       // Le worker et le pré-check relisent la demande dans la cible du job (sinon ils reviendraient au format du cours).
       const { format, plan, jobType, target, count } = await mockExamJob({ count: args.exercise_count, focus: focus ?? undefined, asked });
       if (plan.generator === "none") {
+        reportFormatRequired("mcp");
         throw new ToolError("format_required", "The course materials do not specify the exam format. Ask the student whether it uses multiple-choice questions, exercises, an essay, or an oral exam, then record it with set_exam_format (kind, question_count, duration_min, language), or pass “format” for this exam only.");
       }
       if (plan.generator === "exercises" && (args.exercise_count ?? 0) > WRITTEN_MAX) {

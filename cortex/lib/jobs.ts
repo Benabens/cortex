@@ -16,6 +16,7 @@ import type { JobError, JobStepInfo } from "@/lib/i18n/job-text";
 import { stageTracker, type StageInfo } from "@/lib/job-stage";
 import { UserFacingError, userError, type UserError } from "@/lib/i18n/user-error";
 import { reportFailure, jobFailureLevel } from "@/lib/failure-report";
+import { asShortfallCause, missingBucket, type ShortfallCause } from "@/lib/shortfall-cause";
 
 /**
  * Jobs de génération en ARRIÈRE-PLAN, découplés de la requête HTTP.
@@ -841,11 +842,15 @@ export async function settleShortfall(job: Pick<Job, "id" | "type">, produced: n
 }
 
 /** Manque d'un examen livré : la phrase française, et ce qu'elle dit sans langue (lib/i18n/job-text). */
-export type Shortfall = { text: string; missing: number; requested: number; backCenti: number };
+export type Shortfall = { text: string; missing: number; requested: number; backCenti: number; cause: ShortfallCause };
 
-/** settleShortfall, avec le manque et les crédits rendus en nombres. */
-export async function settleShortfallDetail(job: Pick<Job, "id" | "type">, produced: number, requested: number, opts: { report?: boolean } = {}): Promise<Shortfall | null> {
+/**
+ * settleShortfall, avec le manque et les crédits rendus en nombres. `cause` : la panne qui a
+ * empêché de combler (lib/shortfall-cause), portée par l'événement Sentry et par l'étape du job.
+ */
+export async function settleShortfallDetail(job: Pick<Job, "id" | "type">, produced: number, requested: number, opts: { report?: boolean; cause?: ShortfallCause } = {}): Promise<Shortfall | null> {
   const missing = Math.max(0, requested - produced);
+  const cause = asShortfallCause(opts.cause);
   if (!missing || requested <= 0) return null;
   const what = missing === 1
     ? `1 question sur ${requested} n'a pas pu être générée`
@@ -865,9 +870,15 @@ export async function settleShortfallDetail(job: Pick<Job, "id" | "type">, produ
     reportFailure({ failure: "refund_failed", level: "error", code: "refund_shortfall", jobType: job.type });
   }
   await logJob(job.id, `⚠ ${notice}.`).catch(() => {});
-  // Le nombre de questions reste au journal : dans l'empreinte, il éclaterait le regroupement.
-  if (opts.report !== false) reportFailure({ failure: "exam_incomplete", level: "warning", code: "exam_incomplete", jobType: job.type, extra: { credits_back: backCenti > 0 ? "yes" : "no" } });
-  return { text: notice, missing, requested, backCenti };
+  // Un groupe Sentry par cause ; le manque en ordre de grandeur, en étiquette seulement (dans
+  // l'empreinte, il éclaterait le regroupement), le nombre exact au journal.
+  if (opts.report !== false) {
+    reportFailure({
+      failure: "exam_incomplete", level: "warning", code: cause, jobType: job.type,
+      extra: { cause, missing: missingBucket(missing), credits_back: backCenti > 0 ? "yes" : "no" },
+    });
+  }
+  return { text: notice, missing, requested, backCenti, cause };
 }
 
 /**
@@ -929,7 +940,7 @@ export async function recordPdfFailure(jobId: number, jobType: string, texError:
 /** Fin d'un examen : l'étape française d'origine et sa forme sans langue (manque éventuel). */
 export function doneStep(shortfall: Shortfall | null, prefix = "Terminé"): { currentStep: string; stepInfo: JobStepInfo } {
   return shortfall
-    ? { currentStep: `${prefix} ⚠ ${shortfall.text}`, stepInfo: { key: "doneIncomplete", missing: shortfall.missing, requested: shortfall.requested, backCenti: shortfall.backCenti } }
+    ? { currentStep: `${prefix} ⚠ ${shortfall.text}`, stepInfo: { key: "doneIncomplete", missing: shortfall.missing, requested: shortfall.requested, backCenti: shortfall.backCenti, cause: shortfall.cause } }
     : { currentStep: `${prefix} ✓`, stepInfo: { key: "done" } };
 }
 
@@ -961,7 +972,7 @@ export async function cancelJob(id: number): Promise<Job | null> {
     const delivered = await qcmDelivery(id);
     if (delivered && delivered.produced > 0) {
       await closeQcmExam(job, delivered);
-      const shortfall = await settleShortfallDetail(job, delivered.produced, delivered.requested, { report: false }); // annulé par l'étudiant : pas une panne
+      const shortfall = await settleShortfallDetail(job, delivered.produced, delivered.requested, { report: false, cause: "canceled" }); // annulé par l'étudiant : pas une panne
       await setJob(id, { status: "done", progress: 100, ...doneStep(shortfall) });
       await logJob(id, `Annulé après livraison : ${delivered.produced}/${delivered.requested} questions déjà visibles conservées, worker tué.`);
       return await getJob(id);

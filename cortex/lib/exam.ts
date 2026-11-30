@@ -6,6 +6,7 @@ import { annaleExercisePoints, exercisePoints } from "@/lib/exam-points";
 import type { Archetype } from "@/lib/archetypes";
 import { profile, type Slot } from "@/lib/course-profile";
 import { EXAM_OUTPUT_MAX_TOKENS, HARD_STOP_CODES, hardTaskEffort, completeJson, completeText, completeVia, extractJson, llmErrorCode } from "@/lib/llm";
+import { generationShortfallCause, type ShortfallCause } from "@/lib/shortfall-cause";
 import { search } from "@/lib/search";
 import { difficultyBlockForExam } from "@/lib/difficulty";
 import { buildExamArtifact, buildExerciseArtifact } from "@/lib/exam-latex";
@@ -764,7 +765,7 @@ async function generateSlots(ctx: Ctx, slots: Slot[]): Promise<{ qs: (ExamQuesti
  */
 export type StepCb = (step: string, progress: number) => void;
 
-export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?: number; focus?: string; onStep?: StepCb; jobId?: number } = {}): Promise<{ id: number; url: string; texError?: string; produced: number; requested: number }> {
+export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?: number; focus?: string; onStep?: StepCb; jobId?: number } = {}): Promise<{ id: number; url: string; texError?: string; produced: number; requested: number; shortfallCause?: ShortfallCause }> {
   const t0 = Date.now();
   // progression MONOTONE : les lots/vérifs parallèles rapportent dans le désordre → max courant.
   const raw = opts.onStep ?? (() => {});
@@ -833,6 +834,8 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
   /** Slots restés sans exercice, par lot (comblés en fin de génération). */
   const missingByLot: Slot[][] = [];
   let lastError: unknown = null;
+  // Exercices retirés par la vérification (clé fausse sans réparation) : cause d'un manque sans erreur du modèle.
+  let verifyDropped = 0;
   // Exercices rédigés, puis vérifiés, tous lots confondus : l'étape les compte (lib/job-stage).
   let qDone = 0;
   let qChecked = 0;
@@ -871,6 +874,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
     const archs = profile().archetypes;
     const out: (ExamQuestion | null)[] = new Array(bslots.length).fill(null);
     const failed: number[] = [];
+    let archError: unknown = null;
     let idx = 0;
     const worker = async () => {
       while (idx < bslots.length) {
@@ -887,7 +891,8 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
           auditAll[`lot${lotIdx + 1}-q${k + 1}-${a.id}`] = r.auditLog;
         } catch (e) {
           failed.push(k);
-          lastError = e;
+          // Cause du manque seulement si le repli ne comble pas (plus bas) : une erreur rattrapée n'en est pas une.
+          archError = e;
           step(`Lot ${lotIdx + 1} · Q${k + 1} : architecte échoué (${(e as Error).message.slice(0, 80)}) → repli one-shot`, 0);
         }
         qDone++;
@@ -900,7 +905,9 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
       try {
         const fqs = await generateBatch(ctx, failed.map((k) => bslots[k]) as any);
         failed.forEach((k, j) => { if (fqs[j]) out[k] = fqs[j]; });
+        if (failed.some((k) => !out[k])) lastError = archError;
       } catch (e) {
+        lastError = e;
         step(`Lot ${lotIdx + 1} · repli one-shot échoué (${(e as Error).message.slice(0, 80)}) → questions manquantes ignorées`, 0);
       }
     }
@@ -964,6 +971,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
           const v = await verifyAndHarden({ title: "", questions: qs }, regenerateExercise, 2, (m) => step(`Lot ${i + 1} · ${m}`, 0), { dropUnfixed: true });
           // Retirés compris : ils sont passés par la vérification, le compte finit au total.
           qChecked += qs.length;
+          verifyDropped += Math.max(0, qs.length - v.spec.questions.length);
           step(`${qChecked}/${qTotal} exercices vérifiés ✓ (lot ${i + 1}/${nBatches}, ${Math.round((Date.now() - t0) / 1000)}s)`, 70);
           return { questions: v.spec.questions, report: v.report as VerifyReport | null };
         } catch (e) {
@@ -1012,12 +1020,14 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
         if (doVerify) {
           try {
             const v = await verifyAndHarden({ title: "", questions: extra }, regenerateExercise, 2, (m) => step(`Comblement ${k + 1} · ${m}`, 0), { dropUnfixed: true });
+            verifyDropped += Math.max(0, extra.length - v.spec.questions.length);
             questions = v.spec.questions;
             report = v.report as VerifyReport | null;
           } catch (e) { reportDegraded("exam_verify", e); step(`Comblement ${k + 1}, vérif interrompue : ${(e as Error).message}`, 0); }
         }
         settled.push({ questions, report });
       } catch (e) {
+        lastError = e;
         step(`Comblement ${k + 1} échoué (${(e as Error).message.slice(0, 80)})`, 0);
       }
     }));
@@ -1072,7 +1082,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
   }
   if (out.texError) step(`⚠ Compilation LaTeX échouée → repli HTML lisible (${out.texError.slice(0, 180)})`, 97);
   step(`Terminé ✓ (${Math.round((Date.now() - t0) / 1000)}s)`, 100);
-  return { ...out, produced: allQuestions.length, requested: qTotal };
+  return { ...out, produced: allQuestions.length, requested: qTotal, ...(missing > 0 ? { shortfallCause: generationShortfallCause(lastError, verifyDropped) } : {}) };
 }
 
 /** Prompt pour le provider CLI (headless) : le brief complet + sortie JSON stricte. */

@@ -51,6 +51,7 @@ before(async () => {
     req.on("end", () => {
       const content = (JSON.parse(body).messages as { content: unknown }[]).map((m) => typeof m.content === "string" ? m.content : JSON.stringify(m.content)).join("\n");
       let text = "{}";
+      let cut = false;
       if (/"verdicts"/.test(content)) {
         judged.push(content);
         // Juge à l'aveugle : retrouve la bonne option (« Right: »), prédit la sortie du code.
@@ -88,7 +89,10 @@ before(async () => {
         const theme = /^THÈME : (.+)$/m.exec(content)?.[1] ?? "";
         const key = Object.keys(script).find((k) => theme.includes(k)) ?? "";
         const queue = script[key] ?? [];
-        text = JSON.stringify(queue.length > 1 ? queue.shift() : queue[0] ?? block("default", [scq("d"), short("d"), code("[1, 2]")]));
+        const next = queue.length > 1 ? queue.shift() : queue[0] ?? block("default", [scq("d"), short("d"), code("[1, 2]")]);
+        // « CUT » : réponse coupée par la limite de longueur (finish_reason « length »).
+        if (next === "CUT") cut = true;
+        text = next === "CUT" ? "{" : JSON.stringify(next);
       } else if (/BARÈME IMPOSÉ/.test(content)) {
         prompts.push(content);
         text = JSON.stringify({ verdict: "partial", feedback: "Explique l'amplification.", correct_solution: "…", criteria: [
@@ -97,7 +101,7 @@ before(async () => {
         ] });
       }
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ choices: [{ message: { content: text }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 10 } }));
+      res.end(JSON.stringify({ choices: [{ message: { content: text }, finish_reason: cut ? "length" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 10 } }));
     });
   });
   await new Promise<void>((r) => llm.listen(0, "127.0.0.1", r));
@@ -261,6 +265,32 @@ test("C — un bloc toujours rejeté : l'examen sort avec les autres, le manque 
   const r = await runWithCourse(id, () => generateMockExam({ onStep: (s) => { steps.push(s); } }));
   assert.deepEqual([r.produced, r.requested], [2, 3], steps.join("\n"));
   assert.ok(steps.some((s) => /2\/3 questions composées/.test(s)), steps.join("\n"));
+  assert.equal(r.shortfallCause, "verification_failed", "le manque vient des contrôles, pas d'une panne du modèle");
+});
+
+test("C — une question composée dont la réponse est toujours coupée : le manque porte la cause llm_bad_output", async () => {
+  const id = await compositeCourse(3);
+  script = {
+    "Ethical theories": [block("A", [scq("A"), short("A"), code("[1, 2]")])],
+    "Keyword filtering": ["CUT"],
+    "Feedback loops": [block("C", [scq("C"), short("C"), code("[1, 2]")])],
+  };
+  const { runWithCourse } = await import("../db/client");
+  const { generateMockExam } = await import("../lib/mock-exam");
+  const steps: string[] = [];
+  const r = await runWithCourse(id, () => generateMockExam({ onStep: (s) => { steps.push(s); } }));
+  assert.deepEqual([r.produced, r.requested], [2, 3], steps.join("\n"));
+  assert.equal(r.shortfallCause, "llm_bad_output", steps.join("\n"));
+});
+
+test("C — examen complet : aucune cause de manque", async () => {
+  const id = await compositeCourse(2);
+  script = {};
+  const { runWithCourse } = await import("../db/client");
+  const { generateMockExam } = await import("../lib/mock-exam");
+  const r = await runWithCourse(id, () => generateMockExam({}));
+  assert.equal(r.produced, r.requested);
+  assert.equal(r.shortfallCause, undefined);
 });
 
 test("C — une sous-question se signale comme une question : contre-exemple des prochaines générations", async () => {
