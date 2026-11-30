@@ -68,6 +68,10 @@ export function digestThresholds() {
     dbLimitMb: num("OPS_DB_LIMIT_MB", 0),
     /** Fraction de OPS_DB_LIMIT_MB qui déclenche l'alerte. */
     dbRatio: num("OPS_ALERT_DB_RATIO", 0.8),
+    /** Part des examens livrés incomplets (fraction) au-delà de laquelle on alerte… */
+    incompleteRate: num("OPS_ALERT_INCOMPLETE_RATE", 0.1),
+    /** …sur au moins ce nombre d'examens livrés. */
+    incompleteMinJobs: num("OPS_ALERT_INCOMPLETE_MIN_JOBS", 5),
   };
 }
 
@@ -97,22 +101,42 @@ export function isoWeek(day: string): number {
 const stamp = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 const parseStamp = (s: string | Date) => (s instanceof Date ? s.getTime() : Date.parse(`${String(s).replace(" ", "T")}Z`));
 
-type JobRow = { owner: string; type: string; status: string; created: number; updated: number; alive: number; code: string | null; ref: string | null };
-type RawJob = { type: string; status: string; created_at: string; updated_at: string; heartbeat_at: string | null; error_json: string | null; credit_ref: string | null };
+type JobRow = {
+  owner: string; type: string; status: string; created: number; updated: number; alive: number; code: string | null; ref: string | null;
+  /** Examen livré incomplet : la cause du manque (lib/jobs doneStep), null sinon. */
+  shortfall: string | null;
+};
+type RawJob = { type: string; status: string; created_at: string; updated_at: string; heartbeat_at: string | null; error_json: string | null; step_json: string | null; credit_ref: string | null };
 
-const JOB_COLUMNS = `type, status, created_at, updated_at, heartbeat_at, error_json, credit_ref`;
+const JOB_COLUMNS = `type, status, created_at, updated_at, heartbeat_at, error_json, step_json, credit_ref`;
 /** États où un worker travaille (lib/jobs ACTIVE_STATES, la file en moins). */
 const WORKING = new Set(["running", "verifying", "compiling"]);
 /** Jobs qui génèrent pour l'étudiant (le taux d'échec ne compte qu'eux, pas ingestion ni préparation). */
 const GENERATIONS = new Set(["exam", "exercise", "lab-exercise", "qcm", "drill", "check"]);
+/** Examens blancs : les seuls jobs qui peuvent être livrés incomplets. */
+const EXAMS = new Set(["exam", "qcm"]);
+
+/** Un code lu en base part dans le mail tel quel seulement s'il a la forme d'un code. */
+const safeCode = (c: unknown) => (typeof c === "string" && /^[a-z0-9_]{1,48}$/.test(c) ? c : "invalid");
 
 function errorCode(json: string | null): string | null {
   if (!json) return null;
   try {
-    const c = (JSON.parse(json) as { code?: unknown }).code;
-    return typeof c === "string" && /^[a-z0-9_]{1,48}$/.test(c) ? c : "invalid";
+    return safeCode((JSON.parse(json) as { code?: unknown }).code);
   } catch {
     return "invalid";
+  }
+}
+
+/** Cause du manque d'un examen livré incomplet ; « unknown » pour une étape d'avant la cause. */
+function shortfallCause(json: string | null): string | null {
+  if (!json) return null;
+  try {
+    const info = JSON.parse(json) as { key?: unknown; cause?: unknown };
+    if (info.key !== "doneIncomplete") return null;
+    return info.cause === undefined ? "unknown" : safeCode(info.cause);
+  } catch {
+    return null;
   }
 }
 
@@ -130,7 +154,7 @@ async function readJobs(since: Date): Promise<JobRow[]> {
       const updated = parseStamp(r.updated_at);
       // Dernier signe de vie : le battement du worker (toutes les 30 s), sinon la dernière étape.
       const alive = Math.max(updated, r.heartbeat_at ? parseStamp(r.heartbeat_at) : 0);
-      out.push({ owner, type: (JOB_TYPES as readonly string[]).includes(r.type) ? r.type : "autre", status: r.status, created: parseStamp(r.created_at), updated, alive, code: errorCode(r.error_json), ref: r.credit_ref });
+      out.push({ owner, type: (JOB_TYPES as readonly string[]).includes(r.type) ? r.type : "autre", status: r.status, created: parseStamp(r.created_at), updated, alive, code: errorCode(r.error_json), ref: r.credit_ref, shortfall: shortfallCause(r.step_json) });
     }
   };
   if (dbDriverName() === "postgres") {
@@ -251,6 +275,13 @@ const credits = (centi: number) => {
 const plural = (n: number, one: string, many: string) => `${n} ${n >= 2 ? many : one}`;
 const mins = (x: number) => `${Math.round(x)} min`;
 
+/** « llm_timeout × 2, spend_cap × 1 » : causes des examens incomplets, la plus fréquente d'abord. */
+function causes(jobs: JobRow[]): string {
+  const n = new Map<string, number>();
+  for (const j of jobs) n.set(j.shortfall!, (n.get(j.shortfall!) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c, k]) => `${c} × ${k}`).join(", ");
+}
+
 type Facts = {
   jobs: JobRow[];
   ledger: Ledger;
@@ -273,6 +304,12 @@ async function dailyAlerts(f: Facts, now: Date): Promise<string[]> {
     for (const j of failed) codes.set(j.code ?? "inconnu", (codes.get(j.code ?? "inconnu") ?? 0) + 1);
     const top = [...codes].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${c} × ${n}`).join(", ");
     alerts.push(`Taux d'échec : ${plural(failed.length, "échec", "échecs")} sur ${gens.length} jobs (${pct(failed.length / gens.length)}) — codes : ${top}.`);
+  }
+
+  const exams = recent.filter((j) => EXAMS.has(j.type) && j.status === "done");
+  const short = exams.filter((j) => j.shortfall);
+  if (exams.length >= t.incompleteMinJobs && exams.length > 0 && short.length / exams.length > t.incompleteRate) {
+    alerts.push(`Examens incomplets : ${short.length} sur ${exams.length} examens livrés (${pct(short.length / exams.length)}) — causes : ${causes(short)}.`);
   }
 
   const refunds = f.ledger.refunds.filter((r) => r.at >= since);
@@ -334,7 +371,9 @@ type TypeStats = {
   billed: boolean;
 };
 
-function weeklyStats(f: Facts, since: number): { types: TypeStats[]; touched: number; refunds: number; refundedCenti: number } {
+type Weekly = { types: TypeStats[]; touched: number; refunds: number; refundedCenti: number; exams: number; incomplete: JobRow[] };
+
+function weeklyStats(f: Facts, since: number): Weekly {
   const byType = new Map<string, TypeStats>();
   const touched = new Set<string>();
   for (const j of f.jobs) {
@@ -354,7 +393,10 @@ function weeklyStats(f: Facts, since: number): { types: TypeStats[]; touched: nu
   }
   const refunds = f.ledger.refunds.filter((r) => r.at >= since);
   for (const r of refunds) touched.add(r.user);
+  const exams = f.jobs.filter((j) => EXAMS.has(j.type) && j.status === "done" && j.updated >= since);
   return {
+    exams: exams.length,
+    incomplete: exams.filter((j) => j.shortfall),
     types: [...byType.values()].sort((a, b) => b.jobs - a.jobs || a.type.localeCompare(b.type)),
     touched: touched.size,
     refunds: refunds.length,
@@ -395,7 +437,11 @@ function period(from: number, to: number): string {
 
 const pad = (s: string, n: number) => s + " ".repeat(Math.max(2, n - s.length));
 
-function weeklyText(w: ReturnType<typeof weeklyStats>, f: Facts): { text: string; rows: string[][][] } {
+/** Ligne du bilan : examens incomplets de la semaine, par cause. */
+const incompleteLine = (w: Weekly) =>
+  `Examens incomplets : ${w.incomplete.length} sur ${w.exams} examens livrés${w.incomplete.length ? ` (${causes(w.incomplete)})` : ""}`;
+
+function weeklyText(w: Weekly, f: Facts): { text: string; rows: string[][][] } {
   if (!w.types.length) return { text: "Aucun job cette semaine.", rows: [] };
   const width = Math.max(6, ...w.types.map((s) => s.type.length + 2));
   const volume = w.types.map((s) => [s.type, plural(s.jobs, "job", "jobs"), plural(s.delivered, "livré", "livrés"), plural(s.failed, "échec", "échecs")]);
@@ -417,6 +463,7 @@ function weeklyText(w: ReturnType<typeof weeklyStats>, f: Facts): { text: string
     table(duration),
     "",
     `Remboursements : ${w.refunds} (${credits(w.refundedCenti)})`,
+    incompleteLine(w),
     `Étudiants touchés par une erreur : ${w.touched}`,
   ].join("\n");
   return { text, rows: [volume, cost, duration] };
@@ -516,7 +563,7 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
     ].join("\n");
     const mail: OpsMail = {
       to, subject, text,
-      html: html(base, alerts, body?.rows ?? [], w ? [`Remboursements : ${w.refunds}`, `Étudiants touchés par une erreur : ${w.touched}`, ...ideas] : [], l.html),
+      html: html(base, alerts, body?.rows ?? [], w ? [`Remboursements : ${w.refunds}`, incompleteLine(w), `Étudiants touchés par une erreur : ${w.touched}`, ...ideas] : [], l.html),
       // La chaîne, pas le jeton : une reprise après un envoi incertain garde la même clé chez Resend.
       idempotencyKey: chain ? `${key}:${chain}` : undefined,
     };
