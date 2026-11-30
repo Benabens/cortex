@@ -6,7 +6,7 @@ import { LATEX_FORMULA_RULE } from "@/lib/tex-rich";
 import { verifyDeterministic } from "@/lib/verify-deterministic";
 import { findTexHazards } from "@/lib/tex-guard";
 import { arithmeticSlips, missingSubquestions, namesLabel, subquestionLabels } from "@/lib/verify-arith";
-import { verifyV2Enabled } from "@/lib/verif-switches";
+import { keysConfirmedEnabled, verifyV2Enabled } from "@/lib/verif-switches";
 import { examsDir } from "@/lib/paths";
 import type { ExamQuestion, ExamSpec } from "@/lib/exam";
 import path from "node:path";
@@ -70,6 +70,8 @@ export type VerifyOpts = {
    * d'être livré « gardé (faible) ». Absent : les voies à un seul exercice gardent l'original.
    */
   dropUnfixed?: boolean;
+  /** Interne : contrôle d'un exercice qui vient d'être réparé (CORTEX_KEYS_CONFIRMED=1), « ok » plus strict. */
+  confirmRepair?: boolean;
 };
 
 /**
@@ -102,7 +104,7 @@ async function verifySolve(q: ExamQuestion, opts: VerifyOpts | undefined, figPat
   ].join("\n");
   try {
     // 9 min : une re-résolution complète d'un exercice dense (6 sous-questions) prend 4 à 6 min.
-    const text = await completeText({ prompt, model: "opus", timeoutMs: 540_000, maxTokens: EXAM_OUTPUT_MAX_TOKENS, ...(figPath ? { addDirs: [examsDir()] } : {}) });
+    const text = await completeText({ prompt, model: "opus", effort: hardTaskEffort("verifySolve"), timeoutMs: 540_000, maxTokens: EXAM_OUTPUT_MAX_TOKENS, ...(figPath ? { addDirs: [examsDir()] } : {}) });
     return text?.trim() || null;
   } catch {
     return null;
@@ -149,6 +151,11 @@ async function verifyCompare(q: ExamQuestion, opts: VerifyOpts | undefined, blin
     `1. Compare la réponse du corrigé à celle de la résolution indépendante. Quand elles diffèrent, REFAIS le calcul toi-même pour trancher : ne suis ni l'un ni l'autre par défaut.`,
     `2. Vérifie que chaque conclusion du corrigé découle de SES PROPRES tableaux, traces et calculs (une ligne de tableau qui donne « non » et une conclusion « oui », un goulot qui n'est pas le minimum de son chemin, une valeur recopiée différente de l'énoncé : FAUX), et qu'aucune égalité relevée par les contrôles automatiques ne reste fausse.`,
     `3. Hypothèses : si le corrigé ou la résolution indépendante a besoin d'une hypothèse que l'énoncé ne donne pas, ou si une sous-question admet plusieurs réponses défendables, l'exercice est AMBIGU — même si le corrigé est juste sous son hypothèse.`,
+    ...(opts?.confirmRepair ? [
+      // Banc du 24/11/2026 (CS-202, Opus 5.5) : les 4 clés fausses livrées étaient des réparations
+      // d'énoncé trop faibles (« recv rend au moins un octet ») que ce même contrôle avait acceptées.
+      `4. CONFIRMATION D'UNE RÉPARATION : cet énoncé et ce corrigé viennent d'être réparés après un premier contrôle, et la résolution indépendante ci-dessus est une DEUXIÈME résolution, faite sans voir la réparation. "ok" seulement si elle donne, à CHAQUE sous-question, la même réponse que le corrigé, et si aucune de ses HYPOTHÈSES ne change un résultat. Sinon "wrong" ou "ambiguous" : la réparation n'est pas confirmée et l'exercice sera remplacé.`,
+    ] : []),
     ``,
     `Verdict :`,
     `- "ok" : énoncé bien posé (une seule réponse défendable par sous-question), corrigé correct et complet, ET difficulté/richesse/piège au niveau des vrais examens.`,
@@ -163,7 +170,7 @@ async function verifyCompare(q: ExamQuestion, opts: VerifyOpts | undefined, blin
   try {
     // Sans limite propre, l'API coupait à 16 000 tokens la vérification qui trouve l'erreur et
     // réécrit le corrigé (banc du 17/11 : 65 % d'entre elles) → exercice livré « non vérifié ».
-    const text = await completeText({ prompt, model: "opus", timeoutMs: 540_000, maxTokens: EXAM_OUTPUT_MAX_TOKENS });
+    const text = await completeText({ prompt, model: "opus", effort: hardTaskEffort("verifyCompare"), timeoutMs: 540_000, maxTokens: EXAM_OUTPUT_MAX_TOKENS });
     const r = extractJson<VerifyResult>(text);
     return r && r.verdict ? r : null;
   } catch {
@@ -408,9 +415,108 @@ export async function verifyAndHarden(
     onProgress?.(`Vérif ${done}/${total} — « ${q.concept.slice(0, 48)} » : ${tag}${attempts ? ` (durci ×${attempts})` : ""}`);
     return { q, res, verified, dropped, regenerated: attempts > 0, fixedSol };
   };
-  const v2 = verifyV2Enabled();
-  const check = async (q: ExamQuestion) => (await verifyOne(q, opts)) ?? (await verifyOne(q, opts));
+  const strict = keysConfirmedEnabled();
+  const v2 = strict || verifyV2Enabled();
+  const check = async (q: ExamQuestion, confirming = false) => {
+    const o = confirming ? { ...opts, confirmRepair: true } : opts;
+    return (await verifyOne(q, o)) ?? (await verifyOne(q, o));
+  };
+  const confirmedOk = (r: VerifyResult | null): boolean => !!r && r.verdict === "ok" && !r.violates_exclusion;
+  /**
+   * CLÉS CONFIRMÉES OU RETIRÉES (CORTEX_KEYS_CONFIRMED=1). Seul un exercice que le contrôle juge
+   * « ok » part. Une réparation (corrigé, ou énoncé + corrigé) n'est gardée que si une DEUXIÈME
+   * résolution à l'aveugle de l'exercice réparé, qui ne voit pas la réparation, trouve les mêmes
+   * réponses ; sinon l'exercice est régénéré. Au plus maxAttempts suites (réparation contrôlée ou
+   * régénération), plus le contrôle de la réparation proposée au dernier tour. Rien de confirmé au
+   * bout : retiré (dropUnfixed : le slot est recomblé, ou remboursé), sinon livré non validé.
+   * Banc du 24/11/2026 : les 4 clés fausses d'un passage CS-202 étaient des réparations d'énoncé
+   * trop faibles que la revérification avait acceptées.
+   */
+  const hardenConfirmed = async (q0: ExamQuestion) => {
+    let q = q0;
+    let attempts = 0;
+    let repairs = 0;
+    let unconfirmed = 0;
+    let fixedSol = false;
+    let diag = "";
+    let res = await check(q);
+    // Dernier exercice confirmé (juste, même jugé trop facile) : une régénération qui échoue ne le perd pas.
+    let best: { q: ExamQuestion; res: VerifyResult; fixed: boolean } | null = res && confirmedOk(res) ? { q, res, fixed: false } : null;
+    /** « none » : rien à réparer ; « failed » : réparation contrôlée et non confirmée. */
+    const tryRepair = async (r: VerifyResult): Promise<"confirmed" | "failed" | "none"> => {
+      const fix = r.verdict !== "ok" && !r.too_easy && !r.violates_exclusion ? repairOf(q, r) : null;
+      if (!fix) return "none";
+      repairs++;
+      const c = await check(fix, true);
+      if (c && confirmedOk(c)) {
+        q = fix;
+        res = c;
+        fixedSol = true;
+        best = { q, res, fixed: true };
+        return "confirmed";
+      }
+      unconfirmed++;
+      diag = [r.issue ?? "", c?.issue ? `Réparation proposée puis NON confirmée par une seconde résolution : ${c.issue}` : ""].filter(Boolean).join(" ");
+      return "failed";
+    };
+    // Chaque tour est UNE suite : la réparation contrôlée, ou (rien à réparer, ou réparation non
+    // confirmée au tour d'avant) une régénération.
+    let repairFailed = false;
+    for (let steps = 0; isInvalid(res) && steps < maxAttempts; steps++) {
+      const r: VerifyResult = res!;
+      if (!repairFailed) {
+        diag = r.issue ?? "";
+        const out = await tryRepair(r);
+        if (out === "confirmed") continue;
+        if (out === "failed") { repairFailed = true; continue; }
+      }
+      repairFailed = false;
+      const advice = [
+        diag,
+        r.too_easy ? "TROP FACILE vs la vraie page de référence : ajoute un VRAI piège (cas-limite / multi-saut / frontière direct-indirect / égalité longest-prefix), augmente la charge de calcul, et utilise des NOMBRES NON RONDS." : "",
+        r.violates_exclusion ? "HORS-SCOPE : remplace par un sujet AUTORISÉ par les directives." : "",
+        r.verdict !== "ok" ? "ÉNONCÉ ET CORRIGÉ À REFAIRE : chaque sous-question n'admet qu'une réponse avec l'énoncé seul ; écris explicitement toute valeur, convention ou hypothèse dont la réponse dépend." : "",
+      ].filter(Boolean).join(" ");
+      let ng: ExamQuestion | null = null;
+      try { ng = await regenerate(q, advice); } catch { ng = null; }
+      if (!ng) break;
+      q = ng;
+      attempts++;
+      fixedSol = false;
+      res = await check(q);
+      if (res && confirmedOk(res) && (!best || !res.too_easy)) best = { q, res, fixed: false };
+    }
+    // Réparation proposée par le dernier contrôle : contrôlée elle aussi, jamais acceptée telle quelle.
+    if (isInvalid(res) && res && !repairFailed) await tryRepair(res);
+    let verified: 1 | 0 | null;
+    let dropped = false;
+    let tag: string;
+    const final = res && confirmedOk(res) && !res.too_easy ? { q, res, fixed: fixedSol } : best ?? null;
+    if (final) {
+      q = final.q;
+      res = final.res;
+      fixedSol = final.fixed;
+      // juste mais trop facile au bout des tours : gardé, sa clé est confirmée
+      verified = final.res.too_easy ? 0 : 1;
+      tag = verified ? (fixedSol ? "corrigé (confirmé)" : "ok") : "gardé (trop facile)";
+    } else if (res?.violates_exclusion) {
+      dropped = true;
+      verified = 0;
+      tag = "retiré (hors programme)";
+    } else {
+      // faux, ambigu, réparation non confirmée ou contrôle sans réponse : aucune clé confirmée
+      dropped = !!opts?.dropUnfixed;
+      verified = res ? 0 : null;
+      tag = `${dropped ? "retiré" : "gardé (non validé)"} (${!res ? "contrôle sans réponse" : unconfirmed ? "réparation non confirmée" : "clé non confirmée"})`;
+      fixedSol = false;
+    }
+    done++;
+    const how = [repairs ? `réparé ×${repairs}${unconfirmed ? `, ${unconfirmed} non confirmée(s)` : ""}` : "", attempts ? `durci ×${attempts}` : ""].filter(Boolean).join(", ");
+    onProgress?.(`Vérif ${done}/${total} — « ${q.concept.slice(0, 48)} » : ${tag}${how ? ` (${how})` : ""}`);
+    return { q, res, verified, dropped, regenerated: attempts > 0, fixedSol };
+  };
   const processed = await mapPool(spec.questions, 3, async (q0) => {
+    if (strict) return hardenConfirmed(q0);
     if (!v2) return hardenLegacy(q0);
     let q = q0;
     let attempts = 0;

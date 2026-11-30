@@ -22,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { repairExerciseClosers } from "@/lib/tex-closers";
+import { selfContainedLines } from "@/lib/self-contained";
 
 /**
  * L'ARCHITECTE D'EXAMEN (pipeline multi-passes pour UN exercice ciblé).
@@ -272,6 +273,7 @@ async function writeFromDesign(a: Archetype, target: string, pts: number, design
     rubricBlockInline(a.id),
     ``,
     p.latexContract(),
+    ...selfContainedLines("exercise"),
     ``,
     `Rédige l'énoncé COMPLET (statement_tex) avec ses sous-questions \\subq{N.M}{...}{pts} et ses grilles de réponse, et le corrigé COMPLET (solution_tex) résolu étape par étape (le piège y est explicité). Le piège doit être RÉELLEMENT testé : un étudiant qui pattern-matche se trompe.`,
     // Notions et définitions DU COURS seulement (lib/course-grounding), comme les QCM et les drills.
@@ -355,6 +357,7 @@ async function reviseFromAudit(a: Archetype, q: ExamQuestion, audit: Audit, refI
     rubricBlockInline(a.id),
     ``,
     p.latexContract(),
+    ...selfContainedLines("exercise"),
     ``,
     `Réponds UNIQUEMENT avec l'objet JSON {category, concept, statement_tex, solution_tex, points} (version durcie/réparée). Le corrigé doit rester JUSTE. Aucun fichier.`,
     JSON.stringify(ONE_EX_SCHEMA, null, 2),

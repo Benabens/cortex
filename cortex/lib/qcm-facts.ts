@@ -6,6 +6,8 @@ import { examLanguageFor } from "@/lib/exam-format";
 import { languageName } from "@/lib/profiles/generic-directives";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { COURSE_MATTER_RULE, corpusWindows, coursePassages, isExamLogistics } from "@/lib/course-grounding";
+import { checkFacts } from "@/lib/fact-check";
+import { keysConfirmedEnabled } from "@/lib/verif-switches";
 import { commonStemRoots, contentRoots, notionBase, overlapRatio, sameNotionQuestion, sameSourceFact } from "@/lib/qcm-checks";
 import { normalize } from "@/lib/text";
 import type { StepCb } from "@/lib/exam";
@@ -275,7 +277,18 @@ async function extractGroup(group: string[], others: string[], k: number, lang: 
     perNotion.set(raw.notion, n + 1);
     facts.push({ id: factId(statement), notion: b.label, statement, passage: passage.slice(0, 600) });
   }
-  return facts;
+  if (!keysConfirmedEnabled() || !facts.length) return facts;
+  const extracts = new Map(withText.map((b) => [b.label, b.passages.map((p) => p.text).join("\n")]));
+  const checked = await checkFacts(facts, extracts, lang);
+  const kept: CourseFact[] = [];
+  facts.forEach((f, i) => {
+    const c = checked[i];
+    if (!c) return; // écarté
+    if (c.statement === f.statement) { kept.push(f); return; }
+    if (contentRoots(c.statement).size < 3 || c.statement.length > 400 || isExamLogistics(c.statement)) return;
+    kept.push({ ...f, id: factId(c.statement), statement: c.statement });
+  });
+  return kept;
 }
 
 /** Groupes de notions d'un appel : de l'ordre de 24 faits par appel, entre 3 et 8 notions. */
@@ -291,7 +304,8 @@ async function factsFingerprint(labels: string[]): Promise<string> {
   const c = await q.get<{ n: number | string; len: number | string; mx: number | string }>(
     `SELECT count(*) AS n, coalesce(sum(length(text)), 0) AS len, coalesce(max(id), 0) AS mx FROM items`,
   ).catch(() => null);
-  const key = { v: FACTS_VERSION, notions: [...new Set(labels.map(notionBase))].sort(), corpus: [Number(c?.n ?? 0), Number(c?.len ?? 0), Number(c?.mx ?? 0)] };
+  // Faits contrôlés (CORTEX_KEYS_CONFIRMED=1) : des faits gardés sans contrôle ne servent pas.
+  const key = { v: FACTS_VERSION, ...(keysConfirmedEnabled() ? { checked: 1 } : {}), notions: [...new Set(labels.map(notionBase))].sort(), corpus: [Number(c?.n ?? 0), Number(c?.len ?? 0), Number(c?.mx ?? 0)] };
   return crypto.createHash("sha1").update(JSON.stringify(key)).digest("hex").slice(0, 16);
 }
 

@@ -34,7 +34,8 @@ import { JUSTIFICATION_SCHEMA, assembleExplanation, distractorIndices, fillRatio
 // import statique : un require() rendait le module vide depuis que exam-latex importe katex (tests/require-esm)
 import { dropSectionCallouts, texToHtml } from "@/lib/exam-latex";
 import { log } from "@/lib/metrics";
-import { verifyV2Enabled } from "@/lib/verif-switches";
+import { keysConfirmedEnabled, verifyV2Enabled } from "@/lib/verif-switches";
+import { selfContainedLines } from "@/lib/self-contained";
 import { qcmCheckpointKey, readQcmCheckpoint, withFigurePresent, type QcmBatchState, type QcmCheckpoint, type QcmCheckpointStore, type QcmMissingState, type QcmPlan, type QcmReserveState } from "@/lib/qcm-checkpoint";
 
 /**
@@ -1020,6 +1021,7 @@ export async function generateQcmBatch(
     opts.withAnnales ? OPTIONS_WITH_ANNALES : OPTIONS_WITHOUT_ANNALES,
     ...OPTION_RULES,
     explanationRule(),
+    ...selfContainedLines("qcm"),
     `  - ${FORMULA_RULE}`,
     opts.withAnnales ? CLASSIFICATION_IF_ANNALES : NO_CLASSIFICATION,
     `  - LANGUE : toutes les questions, options et explications en ${language}.`,
@@ -1456,6 +1458,20 @@ export async function verifyQcmBatch(items: QcmItem[], step: StepCb): Promise<Qc
     });
   }
   return items;
+}
+
+/**
+ * Question ouverte d'un examen QCM avec CORTEX_KEYS_CONFIRMED=1 : vérifiée comme un exercice d'examen
+ * (re-résolution à l'aveugle, réparation confirmée par une seconde résolution). Sans clé confirmée :
+ * null, la question est refaite. Sans l'interrupteur, une ouverte part sans aucun contrôle de sa clé
+ * (la révision après l'audit réécrit pourtant toute la question).
+ */
+async function confirmedOpen(oq: ExamQuestion, onStep: (m: string) => void): Promise<ExamQuestion | null> {
+  const [{ verifyAndHarden }, { regenerateExercise }] = await Promise.all([import("@/lib/verify"), import("@/lib/exam")]);
+  const v = await verifyAndHarden({ title: oq.concept, questions: [oq] }, regenerateExercise, 1, onStep, { dropUnfixed: true });
+  const kept = v.spec.questions[0];
+  // Avec l'interrupteur, une ouverte gardée a une clé confirmée (juste, même jugée trop facile).
+  return kept ? { ...kept, points: oq.points } : null;
 }
 
 /**
@@ -2342,7 +2358,14 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
         step(`Question ouverte ${i + 1}/${openCount} (architecte${round ? ", nouvel essai" : ""}) : ${t.label}…`, 82 + i);
         try {
           const r = await architectQuestion(a, `${t.label}${t.subTheme ? ` — sous-thème imposé : ${t.subTheme}` : ""}${t.method ? ` — ${t.method}` : ""}`, 15, { maxRounds: 1, mold: openMolds[i] ?? null, asked: openAsked, onStep: (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i) });
-          openBySlot.set(i, { ...r.q, points: 15 });
+          const oq = keysConfirmedEnabled() ? await confirmedOpen({ ...r.q, points: 15 }, (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i)) : { ...r.q, points: 15 };
+          if (!oq) {
+            // Corrigé non confirmé : la question est refaite au tour suivant, jamais livrée.
+            failed.push(i);
+            step(`Question ouverte ${i + 1} retirée : son corrigé n'a pas été confirmé par une seconde résolution`, 82 + i);
+            return;
+          }
+          openBySlot.set(i, oq);
           await persist();
         } catch (e) {
           lastError = e;
