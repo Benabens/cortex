@@ -22,8 +22,8 @@ export default defineTool({
   name: "add_course_source",
   title: "Add a course material",
   description:
-    "Adds one material to a course, from a public https URL (PDF, web page or plain text, 30 MB max; redirects are not followed, so the URL must be the final one) " +
-    "or from pasted text. Free; the file counts toward the account's storage quota. category says what the material is: past_exam (an exam from a previous year; " +
+    "Adds one material to a course, from a public https URL (PDF, web page or plain text, 30 MB max; redirects are not followed, so the URL must be the final one), " +
+    "from pasted text, or from a file of the conversation when the client passes one (file). For a file behind the student's login, use request_upload instead. Free; the file counts toward the account's storage quota. category says what the material is: past_exam (an exam from a previous year; " +
     "Cortex learns the exam format from it), lecture, exercises, notes, sample_questions (official example questions published by the teacher, whose style is imitated " +
     "when there are no past exams) or exam_info (exam instructions such as a syllabus or course page, e.g. \"MCQ, 45 min\"); when omitted, it is guessed from the file name. " +
     "The material is only stored: it is ingested when the course is prepared (prepare_course). On a free account, Cortex keeps only the material's text index, " +
@@ -32,22 +32,33 @@ export default defineTool({
   // Ajout pur (jamais d'écrasement : « -2 », « -3 »…) ; lit une URL hors de Cortex.
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   userSummary: "addCourseSource",
+  // ChatGPT passe un fichier de la conversation (déposé par l'étudiant) dans « file » : une URL de
+  // téléchargement temporaire, lue comme une URL publique. Les autres clients ignorent l'indication.
+  meta: { "openai/fileParams": ["file"] },
   input: z.object({
     course: courseArg,
-    url: z.string().url().max(2000).optional().describe("Public https URL of a PDF, web page or text file. Give either url or text."),
-    text: z.string().min(1).max(200_000).optional().describe("Pasted text (stored as Markdown). Give either url or text."),
+    url: z.string().url().max(2000).optional().describe("Public https URL of a PDF, web page or text file. Give one of url, text or file."),
+    text: z.string().min(1).max(200_000).optional().describe("Pasted text (stored as Markdown). Give one of url, text or file."),
+    file: z.object({
+      download_url: z.string().url().max(4000),
+      file_id: z.string().max(200).describe("Identifier given by the client (not used by Cortex)."),
+      mime_type: z.string().max(200).optional(),
+      file_name: z.string().max(200).optional(),
+    }).optional().describe("A file of the conversation, when the client provides one (download_url is read once). Give url, text or file."),
     title: z.string().min(1).max(120).optional().describe("Name for the stored file, e.g. \"Final 2024\" (default: from the URL)."),
     category: z.enum(SOURCE_CATEGORIES).optional().describe("past_exam, lecture, exercises, notes, sample_questions or exam_info."),
   }),
   output,
   async run(args, ctx) {
-    const given = [args.url, args.text].filter((v) => v !== undefined).length;
-    if (given !== 1) throw new ToolError("invalid_input", "Provide exactly one of “url” or “text”.");
+    const given = [args.url, args.text, args.file].filter((v) => v !== undefined).length;
+    if (given !== 1) throw new ToolError("invalid_input", "Provide exactly one of “url”, “text” or “file”.");
+    const fileTitle = args.file?.file_name ? args.file.file_name.replace(/\.[A-Za-z0-9]{1,5}$/, "") : undefined;
+    const url = args.url ?? args.file?.download_url;
     return ctx.inCourse(args.course, async (c) => {
       let saved;
       try {
-        saved = args.url
-          ? await addUrlSource(c.id, { url: args.url, title: args.title, category: args.category })
+        saved = url
+          ? await addUrlSource(c.id, { url, title: args.title ?? fileTitle, category: args.category })
           : await addTextSource(c.id, { text: args.text!, title: args.title, category: args.category });
       } catch (e) {
         if (e instanceof SourceError) throw new ToolError(codeForStatus(e.status), errorText("en", e), undefined, e.code);
@@ -98,14 +109,10 @@ async function pastExamNextSteps(userId: string): Promise<string> {
  */
 async function startFreeIngest(courseId: string): Promise<string> {
   const note = "Free account: Cortex keeps only the text index of this material, not the file (Premium keeps originals in the cloud).";
-  const { activeJob, createJobExclusive, startWorker } = await import("@/lib/jobs");
+  const { startIngest } = await import("@/lib/jobs");
   const { transitHours } = await import("@/lib/originals/intake");
-  if (await activeJob("ingest")) return `${note} It will be indexed by the ingestion already running.`;
-  try {
-    const { id } = await createJobExclusive("ingest");
-    await startWorker(id, courseId);
-    return `${note} Its indexing has started (free).`;
-  } catch {
-    return `${note} Indexing could not start now: call prepare_course within ${transitHours()} hours, or the material will have to be added again.`;
-  }
+  const state = await startIngest(courseId);
+  if (state === "running") return `${note} It will be indexed by the ingestion already running.`;
+  if (state === "started") return `${note} Its indexing has started (free).`;
+  return `${note} Indexing could not start now: call prepare_course within ${transitHours()} hours, or the material will have to be added again.`;
 }

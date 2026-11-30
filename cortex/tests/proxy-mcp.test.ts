@@ -24,6 +24,12 @@ test("auth active : /mcp, métadonnées et points OAuth passent sans session ; l
   }
 });
 
+test("auth active : le dépôt par ticket (/api/upload/<ticket>) passe sans session, le reste de /api non", async () => {
+  const { publicPath } = await import("../proxy");
+  assert.equal(publicPath("/api/upload/cx_up_AAAAAAAAAAAAAAAAAAAAAAAA"), true);
+  for (const p of ["/api/upload", "/api/uploads/x", "/api/sources/add"]) assert.equal(publicPath(p), false, p);
+});
+
 test("auth active : POST /mcp sans cookie n'est pas redirigé vers /login", async () => {
   const { default: proxy } = await import("../proxy");
   const res = await proxy(new NextRequest("http://cortex.test/mcp", { method: "POST", headers: { authorization: "Bearer cx_at_x" } }));

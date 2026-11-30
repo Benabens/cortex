@@ -191,6 +191,12 @@ export type ToolDef<I extends z.ZodObject = z.ZodObject, O extends z.ZodObject =
   annotations: ToolHints;
   /** Outil d'écriture qui dépense des crédits (préparation d'un cours) : exige aussi la portée cortex.generate. */
   spends?: boolean;
+  /**
+   * `_meta` publié avec l'outil : indications qu'un client PEUT exploiter, jamais nécessaires
+   * (ex. « openai/fileParams » : ChatGPT y passe un fichier de la conversation). Un client qui
+   * les ignore garde le même outil.
+   */
+  meta?: Record<string, unknown>;
   input: I;
   output: O;
   /**

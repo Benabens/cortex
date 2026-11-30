@@ -909,7 +909,9 @@
     "createCourse": "Creates a new course in your account, for free.",
     "generateMockExam": "Generates a mock exam in the format of your real exam.",
     "listCourses": "Lists your courses and their exam dates.",
-    "setExamFormat": "Sets a course’s exam format: type, duration and number of questions."
+    "setExamFormat": "Sets a course’s exam format: type, duration and number of questions.",
+    "requestUpload": "Gives your assistant a single-use upload link to send a course file (a PDF behind your login), for free.",
+    "sendUploadChunk": "Sends a small file in parts when the assistant has neither a terminal nor a browser."
   },
   "mcpInstall": {
     "prompt1": "Connect to my Cortex account (my exam revision app).",

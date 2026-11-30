@@ -28,7 +28,9 @@ const AUTH_ON = process.env.AUTH_ENABLED === "1";
 // magique envoyé, déconnexion en cours) — jamais de session à ce moment-là.
 const PUBLIC_PREFIXES = ["/api/auth", "/api/e2e-llm", "/login", "/verify-request", "/signout", "/api/health", "/api/relais", "/api/metrics", "/api/billing/webhook", "/api/ops/railway-webhook", "/_next", "/favicon", "/brand/",
   // Outil gratuit sans compte (lib/exam-topics) : page, résultats partageables et son API.
-  "/whats-on-my-exam", "/api/exam-topics"];
+  "/whats-on-my-exam", "/api/exam-topics",
+  // Dépôt par ticket à usage unique (lib/method/upload) : le secret du chemin est l'autorisation.
+  "/api/upload/"];
 
 /** Icônes et manifest (fichiers de métadonnées Next) : lus SANS session par
  *  l'onglet et l'écran d'accueil. Égalité stricte : un préfixe « /icon » ouvrirait
