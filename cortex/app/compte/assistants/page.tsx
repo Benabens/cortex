@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { headers } from "next/headers";
 import { ArrowLeft, ChevronDown, ExternalLink } from "lucide-react";
 import styles from "@/app/secondary.module.css";
 import { Badge } from "@/components/ui/Badge";
@@ -9,6 +8,7 @@ import { MCP_WEBSITE_URL, mcpUrl } from "@/lib/mcp/identity";
 import { assistantPrompt, clientGuides, type ClientGuide } from "@/lib/mcp/install-guide";
 import { TOOLS } from "@/lib/mcp/registry";
 import { issuerFor } from "@/lib/oauth/config";
+import { requestOrigin } from "@/lib/request-origin";
 import { CopyButton } from "./CopyButton";
 import { getLocale, getT } from "@/lib/i18n/server";
 
@@ -18,14 +18,6 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("assistants.metadata") };
 }
 type Tr = (key: string, values?: Record<string, string | number>) => string;
-
-/** Origine de la requête, pour un poste local sans AUTH_URL (issuerFor préfère toujours AUTH_URL). */
-async function requestOrigin(): Promise<string> {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
-  return `${h.get("x-forwarded-proto") ?? (local ? "http" : "https")}://${host}`;
-}
 
 function Snippet({ id, code, label }: { id: string; code: string; label: string }) {
   return (

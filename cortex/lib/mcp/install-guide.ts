@@ -30,6 +30,10 @@ export type ClientGuide = {
 
 const json = (v: unknown) => JSON.stringify(v);
 
+/** Pages où l'on ajoute un connecteur (vérifiées le 16/11/2026), reprises par l'intro (/bienvenue). */
+export const CLAUDE_CONNECTORS_URL = "https://claude.ai/settings/connectors";
+export const CHATGPT_PLUGINS_URL = "https://chatgpt.com/plugins";
+
 export function cursorInstallLink(mcpUrl: string): string {
   const config = Buffer.from(json({ url: mcpUrl }), "utf8").toString("base64");
   return `cursor://anysphere.cursor-deeplink/mcp/install?name=${MCP_SERVER_NAME}&config=${encodeURIComponent(config)}`;
@@ -60,7 +64,7 @@ export function clientGuides(mcpUrl: string, locale: Locale = "fr"): ClientGuide
       name: "Claude",
       where: t("mcpInstall.claudeWhere"),
       steps: [
-        { text: t("mcpInstall.claude1"), link: { href: "https://claude.ai/settings/connectors", label: t("mcpInstall.claudeLink") } },
+        { text: t("mcpInstall.claude1"), link: { href: CLAUDE_CONNECTORS_URL, label: t("mcpInstall.claudeLink") } },
         { text: t("mcpInstall.serverUrl"), code: mcpUrl },
         { text: t("mcpInstall.claude3") },
         { text: t("mcpInstall.claude4") },
@@ -72,7 +76,7 @@ export function clientGuides(mcpUrl: string, locale: Locale = "fr"): ClientGuide
       name: "ChatGPT",
       where: t("mcpInstall.chatgptWhere"),
       steps: [
-        { text: t("mcpInstall.chatgpt1"), link: { href: "https://chatgpt.com/plugins", label: t("mcpInstall.chatgptLink") } },
+        { text: t("mcpInstall.chatgpt1"), link: { href: CHATGPT_PLUGINS_URL, label: t("mcpInstall.chatgptLink") } },
         { text: t("mcpInstall.chatgpt2"), code: mcpUrl },
         { text: t("mcpInstall.chatgpt3") },
         { text: t("mcpInstall.chatgpt4") },

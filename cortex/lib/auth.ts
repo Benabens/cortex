@@ -9,6 +9,7 @@ import { inviteAllows } from "@/lib/invite";
 import { MAGIC_LINK_REFUSAL_CODE, takeMagicLinkSend } from "@/lib/magic-link-limits";
 import { log } from "@/lib/metrics";
 import { trackLoopsEvent, upsertLoopsContact } from "@/lib/loops";
+import { markIntroPending } from "@/lib/onboarding/intro";
 import { redactMessage } from "@/lib/observability-scrub";
 import { REVIEW_PROVIDER_ID, reviewLoginActive } from "@/lib/review-login";
 
@@ -59,7 +60,7 @@ async function getUserById(id: string): Promise<AdapterUser | null> {
 
 /** Adapter minimal (JWT sessions → pas de méthodes session) sur le store portable.
  * ⚠ Auth.js DÉSTRUCTURE les méthodes (this perdu) → aucune méthode ne référence this. */
-function cortexAdapter(): Adapter {
+export function cortexAdapter(): Adapter {
   return {
     async createUser(user) {
       const id = crypto.randomUUID();
@@ -68,6 +69,8 @@ function cortexAdapter(): Adapter {
         id, user.email ?? null, user.name ?? null, user.image ?? null,
         user.emailVerified ? user.emailVerified.toISOString() : null
       );
+      // Seule porte de l'intro : un compte né ici (Google, lien magique) la verra une fois.
+      await markIntroPending(id);
       const created = (await getUserById(id))!;
       if (created.email) {
         const language = await signupLanguage();

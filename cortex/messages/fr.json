@@ -303,7 +303,9 @@
     "exam_topics_closed": "L'analyse gratuite est en pause pour le moment. Reviens plus tard.",
     "exam_topics_busy": "Beaucoup d'analyses tournent en ce moment. Réessaie dans une minute.",
     "exam_topics_internal": "Un problème est survenu de notre côté. Réessaie.",
-    "exam_topics_not_found": "Cette analyse n'existe pas."
+    "exam_topics_not_found": "Cette analyse n'existe pas.",
+    "intro_event_invalid": "Étape de l’intro inconnue.",
+    "first_steps_invalid": "Demande de masquage invalide."
   },
   "ingestReport": {
     "unreadable": "fichier abîmé ou format non reconnu : il n’a pas pu être lu. Ré-exporte-le en PDF, puis dépose-le de nouveau.",
@@ -582,7 +584,8 @@
     "search": "Rechercher",
     "account": "Mon compte",
     "signOut": "Se déconnecter",
-    "openMenu": "Ouvrir le menu"
+    "openMenu": "Ouvrir le menu",
+    "replayIntro": "Revoir l’intro"
   },
   "nav": {
     "home": "Accueil",
@@ -1903,5 +1906,75 @@
       "region": "Notifications de génération",
       "tabTitle": "{count, plural, one {Génération terminée} other {# générations terminées}}"
     }
+  },
+  "intro": {
+    "metadata": "Bienvenue",
+    "regionLabel": "Bienvenue sur Cortex",
+    "step": "Étape {current} sur {total}",
+    "skip": "Passer",
+    "escHint": "<kbd>Échap</kbd> pour passer",
+    "hello": "Salut {name}.",
+    "welcome": "Bienvenue sur Cortex.",
+    "lead": "Donne-lui tes annales : il te fait des examens blancs qui leur ressemblent vraiment.",
+    "start": "C’est parti",
+    "chooseTitle": "Où tu veux réviser ?",
+    "chooseSub": "Tu pourras toujours faire les deux.",
+    "fastest": "Le plus rapide",
+    "mcpTitle": "Dans Claude ou ChatGPT",
+    "mcpBody": "Tu parles à ton assistant comme d’habitude. Cortex lui donne tes annales, tes faiblesses et tes examens blancs.",
+    "mcpCta": "Connecter Claude ou ChatGPT",
+    "appTitle": "Dans Cortex",
+    "appBody": "Tu crées ta matière ici, tu déposes tes annales, et tout se passe dans l’app.",
+    "appCta": "Créer ma matière",
+    "assistantTitle": "Révise depuis Claude ou ChatGPT.",
+    "orApp": "ou <link>commencer directement dans Cortex</link>",
+    "orAppShort": "ou <link>commencer dans Cortex</link>",
+    "chatLabel": "Exemple de conversation avec Cortex dans un assistant",
+    "chatMe": "Fais-moi un examen blanc d’Analyse III pour jeudi.",
+    "chatTool": "Cortex · examen blanc généré, 6 exercices, 3 h",
+    "chatAi": "Voilà ton examen, au format du final 2024. Tes deux points faibles (Fubini, extrema liés) tombent aux exercices 2 et 5.",
+    "connectTitle": "Branche Cortex sur ton assistant.",
+    "connectSub": "Une minute. Ensuite tu demandes tes examens blancs directement dans Claude ou ChatGPT.",
+    "assistantTabs": "Ton assistant",
+    "claude1": "Ouvre <link>les connecteurs de Claude</link> et ajoute un connecteur personnalisé.",
+    "chatgpt1": "Ouvre <link>les plugins de ChatGPT</link> et ajoute un serveur MCP personnalisé.",
+    "step2": "Nomme-le Cortex et colle cette adresse :",
+    "chatgpt2": "Nomme-le Cortex, colle cette adresse et choisis OAuth :",
+    "step3": "Connecte-toi avec ton compte Cortex et autorise l’accès. C’est tout.",
+    "chatgptNote": "Selon ton offre ChatGPT, l’ajout d’un serveur personnalisé peut ne pas être proposé.",
+    "addressLabel": "Adresse du connecteur Cortex",
+    "copy": "Copier",
+    "copied": "Copié",
+    "copyManual": "Sélectionnée, copie-la",
+    "done": "C’est fait",
+    "checking": "Vérification…",
+    "notYet": "Cortex n’apparaît pas encore comme connecté. Termine l’autorisation dans ton assistant, puis réessaie.",
+    "continueAnyway": "Continuer quand même",
+    "checkFailed": "Impossible de vérifier pour l’instant. Réessaie dans un moment.",
+    "fragments": {
+      "f1": "<b>Exercice 3</b> (6 points)",
+      "f2": "f(x, y) = x²y − 3xy + y³",
+      "f3": "Trouver et classer les points critiques de f.",
+      "f4": "<b>Q12.</b> Laquelle des propositions suivantes est vraie ?",
+      "f5": "☐ A. X et Y sont indépendantes    ☐ B. Cov(X, Y) = 0",
+      "f6": "∮ E · dl = − dΦ/dt",
+      "f7": "<b>Final 2024</b> · Analyse III · 3 h · sans documents",
+      "f8": "∫∫<sub>D</sub> e<sup>−(x²+y²)</sup> dA",
+      "f9": "Montrer que la série converge uniformément sur [0, 1].",
+      "f10": "Un fil infini porte un courant I. Calculer B à une distance r.",
+      "f11": "P(A | B) = P(B | A) P(A) / P(B)",
+      "f12": "<b>Barème</b> : a) 2 pts · b) 3 pts · c) 1 pt"
+    }
+  },
+  "firstSteps": {
+    "title": "Premiers pas",
+    "progress": "{done} sur {total}",
+    "connected": "Connecter Claude ou ChatGPT",
+    "course": "Créer ta matière",
+    "annales": "Déposer tes annales",
+    "mockExam": "Générer ton premier examen blanc",
+    "doneLabel": "fait",
+    "todoLabel": "à faire",
+    "hide": "Masquer les premiers pas"
   }
 }
