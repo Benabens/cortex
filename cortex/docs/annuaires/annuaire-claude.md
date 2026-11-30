@@ -107,7 +107,7 @@ transfert d'argent (§ 3), aucune génération d'image, de vidéo ou d'audio, do
 
 | Critère (review-criteria) | État | Où c'est vérifié |
 |---|---|---|
-| Chaque outil a un `title` et les indications applicables | ✓ les 4 indications, explicites, sur les 15 outils | `tests/mcp-identity.test.ts` |
+| Chaque outil a un `title` et les indications applicables | ✓ les 4 indications, explicites, sur les 17 outils | `tests/mcp-identity.test.ts` |
 | `readOnlyHint: true` pour la lecture | ✓ 7 outils de lecture | idem |
 | `destructiveHint: true` pour ce qui modifie ou supprime | ✓ voir ci-dessous | idem |
 | Noms d'outils ≤ 64 caractères, sans injection dans les descriptions | ✓ | idem |

@@ -54,7 +54,7 @@ test("MCP OAuth appelle chaque outil et lie les confirmations au bon compte", as
   const alice = await oauthClient(page, `mcp-alice-${Date.now()}`);
   const tools = await alice.client.listTools();
   expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
-    "add_course_source", "check_answer", "create_course", "generate_drill", "generate_mock_exam", "get_account_status", "get_job_status", "get_results", "get_study_plan", "get_weak_points", "list_courses", "prepare_course", "report_question", "search_course_materials", "set_exam_format",
+    "add_course_source", "check_answer", "create_course", "generate_drill", "generate_mock_exam", "get_account_status", "get_job_status", "get_results", "get_study_plan", "get_weak_points", "list_courses", "prepare_course", "report_question", "request_upload", "search_course_materials", "send_upload_chunk", "set_exam_format",
   ]);
   const args: Record<string, Record<string, unknown>> = {
     add_course_source: { course: alice.course, text: "Les intégrales utilisent des primitives.", title: "Notes E2E", category: "notes" },
@@ -68,7 +68,11 @@ test("MCP OAuth appelle chaque outil et lie les confirmations au bon compte", as
     report_question: { course: alice.course, exam_id: 999999, question_number: 1, reason: "wrong_answer" },
     search_course_materials: { course: alice.course, query: "intégrales" },
     set_exam_format: { course: alice.course, kind: "exercises", question_count: 2, duration_min: 60, language: "fr" },
+    request_upload: { course: alice.course, filename: "serie-1.pdf", category: "exercises" },
   };
+  // Un vrai ticket pour send_upload_chunk : un morceau sur deux, rien n'est encore rangé.
+  const ticket = await alice.client.callTool({ name: "request_upload", arguments: { course: alice.course, filename: "notes-e2e.md", category: "notes" } }) as CallToolResult;
+  args.send_upload_chunk = { upload_url: structured(ticket)?.upload_url, part: 0, parts: 2, data_base64: Buffer.from("# Notes").toString("base64") };
   const results = new Map<string, CallToolResult>();
   const expectedBusinessErrors = new Set(["check_answer", "generate_drill", "generate_mock_exam", "prepare_course", "report_question"]);
   for (const tool of tools.tools) {
