@@ -7,6 +7,7 @@ import { Topbar } from "./Topbar";
 import { MobileNav } from "./MobileNav";
 import { CourseProvider, useCourse } from "@/lib/ux/api";
 import { FirstRunHero } from "@/components/dashboard/FirstRunHero";
+import { FirstSteps } from "@/components/dashboard/FirstSteps";
 import { GenerationToasts } from "@/components/generation/GenerationPill";
 import { LegalLine } from "@/app/compte/BillingPanel";
 import type { LegalLinks } from "@/lib/legal";
@@ -27,6 +28,7 @@ function Body({ children }: { children: React.ReactNode }) {
   if (empty && !independentOfCourse) {
     return (
       <div className="w-full max-w-[46rem]">
+        {pathname === "/" && <FirstSteps className="mb-6" />}
         <FirstRunHero />
       </div>
     );
@@ -40,7 +42,8 @@ function Body({ children }: { children: React.ReactNode }) {
 // /oauth : écran de consentement du connecteur MCP, même mise en page plein écran que /login.
 // /verify-request, /signout : visiteur sans session (lien envoyé, déconnexion en cours).
 // /whats-on-my-exam : outil gratuit sans compte (lib/exam-topics), page et résultats partageables.
-const BARE_ROUTES = ["/login", "/oauth", "/verify-request", "/signout", "/whats-on-my-exam"];
+// /bienvenue : intro du premier login, plein écran (connectée, mais hors coquille).
+const BARE_ROUTES = ["/login", "/oauth", "/verify-request", "/signout", "/whats-on-my-exam", "/bienvenue"];
 
 export function AppShell({ children, legal, legalEnglish, contact }: {
   children: React.ReactNode; legal?: LegalLinks; legalEnglish?: string | null; contact?: string;

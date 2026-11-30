@@ -7,6 +7,7 @@ import { accountLocaleByEmail } from "@/lib/i18n/account-locale";
 import { cookieValue, LOCALE_COOKIE, resolveLocale, type Locale } from "@/lib/i18n/locale";
 import { magicLinkMail } from "@/lib/magic-link-mail";
 import { log } from "@/lib/metrics";
+import { markIntroPending } from "@/lib/onboarding/intro";
 import { REVIEW_PROVIDER_ID, authorizeReview, reviewLoginActive, reviewLoginDeclared } from "@/lib/review-login";
 
 /**
@@ -75,6 +76,9 @@ export function authProviders(env: Partial<NodeJS.ProcessEnv> = process.env): Pr
           const id = crypto.randomUUID();
           const name = email.split("@")[0].replace(/[._-]+/g, " ");
           await authRun("INSERT INTO users (id, email, name, image, email_verified) VALUES (?,?,?,?,?)", id, email, name, null, new Date().toISOString());
+          // Les personas « intro-… » naissent comme une vraie inscription (intro en attente,
+          // e2e/intro.spec.ts) ; les autres restent des comptes d'avant pour ne pas dérouter les parcours.
+          if (email.startsWith("intro-")) await markIntroPending(id);
           user = { id, email, name };
         }
         return user;

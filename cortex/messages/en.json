@@ -303,7 +303,9 @@
     "exam_topics_closed": "The free analysis is paused for now. Come back later.",
     "exam_topics_busy": "Many analyses are running right now. Try again in a minute.",
     "exam_topics_internal": "Something went wrong on our side. Try again.",
-    "exam_topics_not_found": "This analysis doesn't exist."
+    "exam_topics_not_found": "This analysis doesn't exist.",
+    "intro_event_invalid": "Unknown intro step.",
+    "first_steps_invalid": "Invalid hide request."
   },
   "ingestReport": {
     "unreadable": "damaged file or unrecognised format: it could not be read. Export it again as a PDF, then upload it again.",
@@ -582,7 +584,8 @@
     "search": "Search",
     "account": "My account",
     "signOut": "Sign out",
-    "openMenu": "Open menu"
+    "openMenu": "Open menu",
+    "replayIntro": "Replay the intro"
   },
   "nav": {
     "home": "Home",
@@ -1908,5 +1911,54 @@
       "region": "Generation notifications",
       "tabTitle": "{count, plural, one {Generation finished} other {# generations finished}}"
     }
+  },
+  "intro": {
+    "metadata": "Welcome",
+    "regionLabel": "Welcome to Cortex",
+    "step": "Step {current} of {total}",
+    "skip": "Skip",
+    "escHint": "<kbd>Esc</kbd> to skip",
+    "hello": "Hi {name}.",
+    "welcome": "Welcome to Cortex.",
+    "lead": "Give it your past exams: it builds mock exams that really look like them.",
+    "start": "Let’s go",
+    "demoLabel": "In Claude or ChatGPT, with Cortex connected:",
+    "demoPrompt": "Make me a practice exam for Calc III before Thursday.",
+    "demoReading": "Cortex is reading your past exams…",
+    "demoReady": "<b>Exam ready</b> · 6 problems · same format as the 2024 final",
+    "demoSr": "Example: you ask “{prompt}” Cortex reads your past exams and replies: exam ready, 6 problems, same format as the 2024 final.",
+    "connectClaude": "Add to Claude",
+    "connectChatgpt": "Add to ChatGPT",
+    "orApp": "or <link>start right here in Cortex</link>",
+    "orAppShort": "or <link>start in Cortex</link>",
+    "connectTitle": "Connect Cortex to your assistant.",
+    "connectSub": "It takes a minute. Then you ask for mock exams right in Claude or ChatGPT.",
+    "assistantTabs": "Your assistant",
+    "claude1": "Open <link>Claude’s connectors</link> and add a custom connector.",
+    "chatgpt1": "Open <link>ChatGPT’s plugins</link> and add a custom MCP server.",
+    "step2": "Name it Cortex and paste this address:",
+    "chatgpt2": "Name it Cortex, paste this address and choose OAuth:",
+    "step3": "Sign in with your Cortex account and allow access. That’s it.",
+    "chatgptNote": "Depending on your ChatGPT plan, adding a custom server may not be available.",
+    "addressLabel": "Cortex connector address",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyManual": "Selected, copy it",
+    "done": "Done",
+    "checking": "Checking…",
+    "notYet": "Cortex doesn’t show as connected yet. Finish authorizing it in your assistant, then try again.",
+    "continueAnyway": "Continue anyway",
+    "checkFailed": "Couldn’t check right now. Try again in a moment."
+  },
+  "firstSteps": {
+    "title": "First steps",
+    "progress": "{done} of {total}",
+    "connected": "Connect Claude or ChatGPT",
+    "course": "Create your course",
+    "annales": "Upload your past exams",
+    "mockExam": "Generate your first mock exam",
+    "doneLabel": "done",
+    "todoLabel": "to do",
+    "hide": "Hide first steps"
   }
 }

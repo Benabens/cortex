@@ -853,9 +853,15 @@ const SUBS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
  * DÉCLARÉ par l'étudiant (JSON : type, nombre de questions, durée, langue) —
  * seule source de format d'un cours sans annale (lib/exam-format).
  */
-/** Langue de l'interface choisie par le compte (lib/i18n/account-locale) ; NULL = pas choisie. */
+/** Langue de l'interface choisie par le compte (lib/i18n/account-locale) ; NULL = pas choisie.
+ *  Intro du premier login (lib/onboarding/intro) : NULL = compte d'avant, jamais montrée. */
 const USERS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "locale", sqlite: "TEXT", pg: "text" },
+  { name: "intro_state", sqlite: "TEXT", pg: "text" },
+  { name: "intro_seen_at", sqlite: "TEXT", pg: "text" },
+  { name: "intro_done_at", sqlite: "TEXT", pg: "text" },
+  { name: "intro_path", sqlite: "TEXT", pg: "text" },
+  { name: "first_steps_hidden_at", sqlite: "TEXT", pg: "text" },
 ];
 const COURSES_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "exam_format", sqlite: "TEXT", pg: "text" },

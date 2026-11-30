@@ -303,7 +303,9 @@
     "exam_topics_closed": "L'analyse gratuite est en pause pour le moment. Reviens plus tard.",
     "exam_topics_busy": "Beaucoup d'analyses tournent en ce moment. Réessaie dans une minute.",
     "exam_topics_internal": "Un problème est survenu de notre côté. Réessaie.",
-    "exam_topics_not_found": "Cette analyse n'existe pas."
+    "exam_topics_not_found": "Cette analyse n'existe pas.",
+    "intro_event_invalid": "Étape de l’intro inconnue.",
+    "first_steps_invalid": "Demande de masquage invalide."
   },
   "ingestReport": {
     "unreadable": "fichier abîmé ou format non reconnu : il n’a pas pu être lu. Ré-exporte-le en PDF, puis dépose-le de nouveau.",
@@ -582,7 +584,8 @@
     "search": "Rechercher",
     "account": "Mon compte",
     "signOut": "Se déconnecter",
-    "openMenu": "Ouvrir le menu"
+    "openMenu": "Ouvrir le menu",
+    "replayIntro": "Revoir l’intro"
   },
   "nav": {
     "home": "Accueil",
@@ -1908,5 +1911,54 @@
       "region": "Notifications de génération",
       "tabTitle": "{count, plural, one {Génération terminée} other {# générations terminées}}"
     }
+  },
+  "intro": {
+    "metadata": "Bienvenue",
+    "regionLabel": "Bienvenue sur Cortex",
+    "step": "Étape {current} sur {total}",
+    "skip": "Passer",
+    "escHint": "<kbd>Échap</kbd> pour passer",
+    "hello": "Salut {name}.",
+    "welcome": "Bienvenue sur Cortex.",
+    "lead": "Donne-lui tes annales : il te fait des examens blancs qui leur ressemblent vraiment.",
+    "start": "C’est parti",
+    "demoLabel": "Dans Claude ou ChatGPT, avec Cortex branché :",
+    "demoPrompt": "Fais-moi un examen blanc d’Analyse III pour jeudi.",
+    "demoReading": "Cortex lit tes annales…",
+    "demoReady": "<b>Examen prêt</b> · 6 exercices · format du final 2024",
+    "demoSr": "Exemple : tu demandes « {prompt} » Cortex lit tes annales et répond : examen prêt, 6 exercices, au format du final 2024.",
+    "connectClaude": "Brancher sur Claude",
+    "connectChatgpt": "Brancher sur ChatGPT",
+    "orApp": "ou <link>commencer directement dans Cortex</link>",
+    "orAppShort": "ou <link>commencer dans Cortex</link>",
+    "connectTitle": "Branche Cortex sur ton assistant.",
+    "connectSub": "Une minute. Ensuite tu demandes tes examens blancs directement dans Claude ou ChatGPT.",
+    "assistantTabs": "Ton assistant",
+    "claude1": "Ouvre <link>les connecteurs de Claude</link> et ajoute un connecteur personnalisé.",
+    "chatgpt1": "Ouvre <link>les plugins de ChatGPT</link> et ajoute un serveur MCP personnalisé.",
+    "step2": "Nomme-le Cortex et colle cette adresse :",
+    "chatgpt2": "Nomme-le Cortex, colle cette adresse et choisis OAuth :",
+    "step3": "Connecte-toi avec ton compte Cortex et autorise l’accès. C’est tout.",
+    "chatgptNote": "Selon ton offre ChatGPT, l’ajout d’un serveur personnalisé peut ne pas être proposé.",
+    "addressLabel": "Adresse du connecteur Cortex",
+    "copy": "Copier",
+    "copied": "Copié",
+    "copyManual": "Sélectionnée, copie-la",
+    "done": "C’est fait",
+    "checking": "Vérification…",
+    "notYet": "Cortex n’apparaît pas encore comme connecté. Termine l’autorisation dans ton assistant, puis réessaie.",
+    "continueAnyway": "Continuer quand même",
+    "checkFailed": "Impossible de vérifier pour l’instant. Réessaie dans un moment."
+  },
+  "firstSteps": {
+    "title": "Premiers pas",
+    "progress": "{done} sur {total}",
+    "connected": "Connecter Claude ou ChatGPT",
+    "course": "Créer ta matière",
+    "annales": "Déposer tes annales",
+    "mockExam": "Générer ton premier examen blanc",
+    "doneLabel": "fait",
+    "todoLabel": "à faire",
+    "hide": "Masquer les premiers pas"
   }
 }

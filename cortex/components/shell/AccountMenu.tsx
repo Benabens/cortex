@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { UserRound, LogOut } from "lucide-react";
+import { UserRound, LogOut, Sparkles } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { useTranslations } from "use-intl/react";
 
@@ -64,6 +64,14 @@ export function AccountMenu() {
           >
             <UserRound className="size-4 shrink-0 text-ink-3" strokeWidth={2} aria-hidden="true" />
             {t("account")}
+          </Link>
+          <Link
+            href="/bienvenue"
+            onClick={() => setOpen(false)}
+            className="flex min-h-11 items-center gap-2.5 px-3.5 text-[0.88rem] text-ink-1 transition-colors hover:bg-surface-2"
+          >
+            <Sparkles className="size-4 shrink-0 text-ink-3" strokeWidth={2} aria-hidden="true" />
+            {t("replayIntro")}
           </Link>
           <button
             type="button"
