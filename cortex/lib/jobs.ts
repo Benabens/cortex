@@ -972,7 +972,7 @@ export async function cancelJob(id: number): Promise<Job | null> {
     const delivered = await qcmDelivery(id);
     if (delivered && delivered.produced > 0) {
       await closeQcmExam(job, delivered);
-      const shortfall = await settleShortfallDetail(job, delivered.produced, delivered.requested, { report: false }); // annulé par l'étudiant : pas une panne
+      const shortfall = await settleShortfallDetail(job, delivered.produced, delivered.requested, { report: false, cause: "canceled" }); // annulé par l'étudiant : pas une panne
       await setJob(id, { status: "done", progress: 100, ...doneStep(shortfall) });
       await logJob(id, `Annulé après livraison : ${delivered.produced}/${delivered.requested} questions déjà visibles conservées, worker tué.`);
       return await getJob(id);

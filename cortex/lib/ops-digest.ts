@@ -128,12 +128,15 @@ function errorCode(json: string | null): string | null {
   }
 }
 
-/** Cause du manque d'un examen livré incomplet ; « unknown » pour une étape d'avant la cause. */
+/**
+ * Cause du manque d'un examen livré incomplet ; « unknown » pour une étape d'avant la cause. Un
+ * examen annulé par l'étudiant après livraison n'est pas incomplet par panne : il ne compte pas.
+ */
 function shortfallCause(json: string | null): string | null {
   if (!json) return null;
   try {
     const info = JSON.parse(json) as { key?: unknown; cause?: unknown };
-    if (info.key !== "doneIncomplete") return null;
+    if (info.key !== "doneIncomplete" || info.cause === "canceled") return null;
     return info.cause === undefined ? "unknown" : safeCode(info.cause);
   } catch {
     return null;

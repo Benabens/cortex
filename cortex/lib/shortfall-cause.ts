@@ -21,12 +21,15 @@ export const SHORTFALL_CAUSES = [
   "llm_unexpected",
   /** Le modèle a répondu, mais les questions ont été écartées par les contrôles (clé, hors cours, doublon). */
   "verification_failed",
+  /** Annulé par l'étudiant après livraison des premières questions : pas une panne (ni Sentry ni bilan). */
+  "canceled",
   "unknown",
 ] as const;
 
 export type ShortfallCause = (typeof SHORTFALL_CAUSES)[number];
 
-const SPEND_CODES = new Set(["SPEND_CAP", "QUOTA", "CREDITS"]);
+/** Plafonds de dépense et crédits : des refus voulus, pas des pannes. */
+export const SPEND_CODES = new Set(["SPEND_CAP", "QUOTA", "CREDITS"]);
 
 /** Cause tirée d'une exception : son code seul, jamais son message. */
 export function shortfallCauseOf(e: unknown): ShortfallCause {

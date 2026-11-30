@@ -5,6 +5,7 @@ import { tryGetCourse } from "@/lib/courses";
 import { currentJob } from "@/lib/billing/usage-context";
 import type { IngestReport } from "@/lib/ingest-report";
 import { alertDue, captureError, markReported } from "@/lib/observability";
+import { SPEND_CODES, shortfallCauseOf } from "@/lib/shortfall-cause";
 
 /**
  * ÉCHEC QUI TOUCHE UN ÉTUDIANT → SENTRY, avec un vocabulaire fixe (décision du 25/11/2026 : Ben
@@ -146,20 +147,28 @@ export function reportAnswerKeyPdfFailure(): void {
   reportFailure({ failure: "answer_key_pdf_failed", level: "warning", code: "answer_key_pdf" });
 }
 
-/** Code d'une exception (LlmError, erreur de base : SQLSTATE, SQLITE_ERROR…), jamais son message. */
+/**
+ * Cause d'une exception, jamais son message : le vocabulaire des examens incomplets pour le modèle
+ * (llm_timeout, llm_bad_output…, lib/shortfall-cause), sinon un code d'erreur en forme de code
+ * (SQLSTATE 42P01, SQLITE_ERROR, ENOENT). Un `code` d'une autre forme, venu d'une librairie, ne part pas.
+ */
 function causeOf(exception: unknown): string {
+  const llm = shortfallCauseOf(exception);
+  if (llm !== "unknown" && llm !== "llm_unexpected") return llm;
   const code = (exception as { code?: unknown } | null)?.code;
-  return typeof code === "string" ? code : "unknown";
+  return typeof code === "string" && /^[A-Z0-9_]{2,32}$/.test(code) ? code : "unknown";
 }
 
 /**
  * Panne d'un site qui se répète à chaque requête (recherche d'extraits, lecture du corpus) : un
- * événement par heure, par site et par cause, dans ce process. `step` : nom de site fixe.
+ * événement par heure, par site et par cause, dans ce process — le serveur web ; un worker (un
+ * process par job) en envoie un par job au plus. `step` : nom de site fixe.
  */
 function reportSiteFailure(failure: "sources_failed" | "format_failed", step: string, exception?: unknown): void {
+  const code = (exception as { code?: unknown } | null)?.code;
+  // Job annulé par l'étudiant, plafond de dépense atteint : des arrêts voulus, pas des pannes.
+  if (code === "ABORTED" || (typeof code === "string" && SPEND_CODES.has(code))) return;
   const cause = causeOf(exception);
-  // Job annulé par l'étudiant : l'appel en vol s'arrête, ce n'est pas une panne.
-  if (cause === "ABORTED") return;
   if (!alertDue(`failure:${failure}:${step}:${cause}`)) return;
   reportFailure({ failure, level: "warning", code: step, extra: { cause }, exception });
 }
@@ -179,9 +188,13 @@ export function reportFormatFailure(step: string, exception?: unknown): void {
 
 /**
  * Génération refusée faute de format connu (format_required) : une réponse prévue, mais un
- * étudiant bloqué. Un événement par refus (Sentry compte les étudiants touchés), d'où qu'il vienne.
+ * étudiant bloqué. Un événement par étudiant et par porte (web, connecteur) et par heure : Sentry
+ * compte les étudiants touchés, un client qui reboucle n'en fait pas cent.
  */
 export function reportFormatRequired(origin: "web" | "mcp"): void {
+  try {
+    if (!alertDue(`failure:format_required:${origin}:${userHash(currentUser())}`)) return;
+  } catch { /* hors contexte de compte : pas de bridage par étudiant */ }
   reportFailure({ failure: "format_failed", level: "warning", code: "format_required", extra: { origin } });
 }
 

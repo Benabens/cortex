@@ -874,6 +874,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
     const archs = profile().archetypes;
     const out: (ExamQuestion | null)[] = new Array(bslots.length).fill(null);
     const failed: number[] = [];
+    let archError: unknown = null;
     let idx = 0;
     const worker = async () => {
       while (idx < bslots.length) {
@@ -890,7 +891,8 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
           auditAll[`lot${lotIdx + 1}-q${k + 1}-${a.id}`] = r.auditLog;
         } catch (e) {
           failed.push(k);
-          lastError = e;
+          // Cause du manque seulement si le repli ne comble pas (plus bas) : une erreur rattrapée n'en est pas une.
+          archError = e;
           step(`Lot ${lotIdx + 1} · Q${k + 1} : architecte échoué (${(e as Error).message.slice(0, 80)}) → repli one-shot`, 0);
         }
         qDone++;
@@ -903,7 +905,9 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
       try {
         const fqs = await generateBatch(ctx, failed.map((k) => bslots[k]) as any);
         failed.forEach((k, j) => { if (fqs[j]) out[k] = fqs[j]; });
+        if (failed.some((k) => !out[k])) lastError = archError;
       } catch (e) {
+        lastError = e;
         step(`Lot ${lotIdx + 1} · repli one-shot échoué (${(e as Error).message.slice(0, 80)}) → questions manquantes ignorées`, 0);
       }
     }

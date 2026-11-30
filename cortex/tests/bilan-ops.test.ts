@@ -226,6 +226,12 @@ test("examens incomplets : sous 5 examens livrés, pas d'alerte ; un échec n'es
   assert.equal((await run(TUESDAY)).status, "quiet");
 });
 
+test("examen annulé par l'étudiant après livraison : pas un examen incomplet pour le bilan", async () => {
+  await calmDay();
+  await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "done", endedMinAgo: 40, minutes: 10, incomplete: "canceled" });
+  assert.equal((await run(TUESDAY)).status, "quiet");
+});
+
 test("seuil réglable : OPS_ALERT_INCOMPLETE_RATE=0.5 laisse passer 1 examen incomplet sur 9", async () => {
   process.env.OPS_ALERT_INCOMPLETE_RATE = "0.5";
   try {

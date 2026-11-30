@@ -404,6 +404,8 @@ test("format d'examen : supports illisibles pour la détection → UN avertissem
   assert.equal(c.tags.failure, "format_failed");
   assert.equal(c.tags.area, "format");
   assert.equal(c.tags.error_code, "format_titles");
+  assert.equal(c.tags.cause, "SQLITE_ERROR".toLowerCase(), "le code de la base, jamais son message");
+  assertNoPersonalData(c, "no such table", "sources_cache_test");
 });
 
 test("format d'examen : lecture du format par le modèle en échec → format_failed, cause = code du modèle, jamais l'extrait", async () => {
@@ -412,19 +414,24 @@ test("format d'examen : lecture du format par le modèle en échec → format_fa
   await asStudent(async () => reportFormatFailure("format_detect", new LlmError(`délai dépassé : ${EXTRAIT}`, "TIMEOUT", true)));
   assert.equal(captured.length, 1);
   assert.equal(captured[0].tags.error_code, "format_detect");
-  assert.equal(captured[0].tags.cause, "timeout");
+  assert.equal(captured[0].tags.cause, "llm_timeout", "le même vocabulaire que les examens incomplets");
   assertNoPersonalData(captured[0], "Zorglub", "Extrait fictif");
-  // Une annulation n'est pas une panne.
+  // Une annulation, un plafond de dépense : des arrêts voulus, pas des pannes.
   reportFormatFailure("format_detect", new LlmError("annulé", "ABORTED"));
-  assert.equal(captured.length, 1);
+  reportFormatFailure("format_detect", new LlmError("plafond atteint", "SPEND_CAP"));
+  // Un code qui n'a pas la forme d'un code (librairie tierce) ne part pas : « unknown ».
+  reportFormatFailure("format_profile", Object.assign(new Error(EXTRAIT), { code: "lemme de Zorglub" }));
+  assert.equal(captured.length, 2, JSON.stringify(captured.map((c) => c.tags)));
+  assert.equal(captured[1].tags.cause, "unknown");
+  assertNoPersonalData(captured[1], "Zorglub", "lemme");
   const src = fs.readFileSync(path.join(process.cwd(), "lib/format.ts"), "utf8");
   assert.match(src, /reportFormatFailure\("format_detect"/);
 });
 
-test("format_required (format inconnu, génération refusée) : UN avertissement par refus, d'où qu'il vienne, sans bridage", async () => {
+test("format_required (format inconnu, génération refusée) : UN avertissement par étudiant et par porte, bridé par heure", async () => {
   const { reportFormatRequired } = await import("../lib/failure-report");
-  await asStudent(async () => { reportFormatRequired("web"); reportFormatRequired("mcp"); });
-  assert.equal(captured.length, 2, "chaque étudiant bloqué compte");
+  await asStudent(async () => { reportFormatRequired("web"); reportFormatRequired("mcp"); reportFormatRequired("web"); });
+  assert.equal(captured.length, 2, "chaque étudiant bloqué compte, une fois par porte et par heure (un client qui reboucle n'en fait pas cent)");
   assert.equal(captured[0].tags.failure, "format_failed");
   assert.equal(captured[0].tags.error_code, "format_required");
   assert.equal(captured[0].tags.origin, "web");
