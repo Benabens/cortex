@@ -313,7 +313,7 @@ async function main() {
       const res = await generateQcmExam({ count, openCount, focus, onStep, onExamReady, onProgress, phaseMs: await phaseHistory("qcm"), checkpoint: jobCheckpointStore(jobId) });
       // Examen incomplet : dit et remboursé au prorata (lib/jobs settleShortfall).
       const { doneStep, settleShortfallDetail } = await import("../lib/jobs");
-      const shortfall = await settleShortfallDetail(job, res.count + res.open, res.requested + res.openRequested);
+      const shortfall = await settleShortfallDetail(job, res.count + res.open, res.requested + res.openRequested, { cause: res.shortfallCause });
       // PDF non compilé : dit, comme pour l'examen écrit (avant : silencieux, seul le .tex existait).
       if (res.texError) await (await import("../lib/jobs")).recordPdfFailure(jobId, job.type, res.texError);
       await setJob(jobId, { status: "done", progress: 100, resultId: res.id, resultPath: `/mock/${res.id}`, ...doneStep(shortfall, `Mock QCM #${res.id} — ${qcmExamSummary(res)}`) });
@@ -395,9 +395,9 @@ async function main() {
     if (res.texError) await (await import("../lib/jobs")).recordPdfFailure(jobId, job.type, res.texError);
     const { doneStep, settleShortfallDetail } = await import("../lib/jobs");
     // Seul l'examen blanc compte ses questions (MockExamResult) ; exercices et labs n'en ont qu'une.
-    const counts = res as { produced?: number; requested?: number };
+    const counts = res as { produced?: number; requested?: number; shortfallCause?: import("../lib/shortfall-cause").ShortfallCause };
     const shortfall = counts.produced != null && counts.requested != null
-      ? await settleShortfallDetail(job, counts.produced, counts.requested)
+      ? await settleShortfallDetail(job, counts.produced, counts.requested, { cause: counts.shortfallCause })
       : null;
     await setJob(jobId, { status: "done", progress: 100, resultPath: res.url, resultId: res.id, ...doneStep(shortfall) });
     await logJob(jobId, `${job.type === "exercise" ? "Exercice" : job.type === "lab-exercise" ? "Exercice Labs" : "Examen"} #${res.id} prêt → ${res.url}`);

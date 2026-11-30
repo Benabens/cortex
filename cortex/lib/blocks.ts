@@ -18,6 +18,7 @@ import { runPython } from "@/lib/sandbox-exec";
 import { normalize, tokenize } from "@/lib/text";
 import { sectionLabel } from "@/lib/section-label";
 import { findOverlaps, type Overlap } from "@/lib/block-overlap";
+import { dominantCause, shortfallCauseOf, type ShortfallCause } from "@/lib/shortfall-cause";
 import path from "node:path";
 import { storage } from "@/lib/storage";
 
@@ -551,10 +552,12 @@ async function slotPassages(slot: BlockSlot): Promise<{ src: string; text: strin
   return evidencePassages([...new Set([...subjects, ...slot.notions])], { perQuery: 2, cap: 900, budget: 9_000 }).catch(() => []);
 }
 
-async function buildBlock(slot: BlockSlot, i: number, n: number, plan: BlockPlan, ctx: BlockCtx, step: StepCb, work: PhaseProgress, firstGuidance: string | null = null): Promise<{ block: ExamBlock | null; why: string }> {
+async function buildBlock(slot: BlockSlot, i: number, n: number, plan: BlockPlan, ctx: BlockCtx, step: StepCb, work: PhaseProgress, firstGuidance: string | null = null): Promise<{ block: ExamBlock | null; why: string; cause: ShortfallCause }> {
   const passages = await slotPassages(slot);
   let guidance: string | null = firstGuidance;
   let why = "";
+  // Ce qui a fait tomber la dernière version : le code de l'erreur du modèle, ou les contrôles.
+  let cause: ShortfallCause = "unknown";
   // Une version finie compte une unité ; en décider une de plus en AJOUTE une (le temps restant remonte alors).
   const retry = (attempt: number) => {
     work.done(BLOCKS_PHASE);
@@ -567,12 +570,13 @@ async function buildBlock(slot: BlockSlot, i: number, n: number, plan: BlockPlan
       b = await generateBlock(slot, i, n, plan, ctx, guidance, passages);
     } catch (e) {
       why = llmFailureReason(e);
+      cause = shortfallCauseOf(e);
       // Quota, clé, plafond de dépense : inutile d'insister. Une réponse restée illisible : version suivante.
       const code = llmErrorCode(e);
       if (code && HARD_STOP_CODES.has(code)) {
         work.done(BLOCKS_PHASE);
         step(`Question composée ${i + 1} ignorée : ${why.slice(0, 140)}`, 0);
-        return { block: null, why };
+        return { block: null, why, cause };
       }
       retry(attempt);
       step(`Question composée ${i + 1}, version ${attempt} inutilisable : ${why.slice(0, 140)}`, 0);
@@ -583,14 +587,15 @@ async function buildBlock(slot: BlockSlot, i: number, n: number, plan: BlockPlan
     if (judged) issues.push(...judged);
     if (!issues.length) {
       work.done(BLOCKS_PHASE);
-      return { block: { ...b, verified: judged ? 1 : null }, why: "" };
+      return { block: { ...b, verified: judged ? 1 : null }, why: "", cause };
     }
     why = issues.join(" ; ");
+    cause = "verification_failed";
     retry(attempt);
     step(`Question composée ${i + 1} rejetée : ${why.slice(0, 220)}`, 0);
     guidance = why.slice(0, 1200);
   }
-  return { block: null, why };
+  return { block: null, why, cause };
 }
 
 /**
@@ -693,7 +698,7 @@ const DEFAULT_PHASE_MS: Record<string, number> = { [BLOCKS_PHASE]: 8 * 60_000, P
 export async function generateBlockExam(
   plan: BlockPlan,
   opts: { focus?: string; onStep?: StepCb; onExamReady?: (examId: number) => void | Promise<void>; phaseMs?: Record<string, number> } = {},
-): Promise<{ id: number; count: number; requested: number; texError?: string; texWarning?: string }> {
+): Promise<{ id: number; count: number; requested: number; shortfallCause?: ShortfallCause; texError?: string; texWarning?: string }> {
   const report = opts.onStep ?? (() => {});
   const tStart = Date.now();
   const n = plan.blockCount;
@@ -709,7 +714,7 @@ export async function generateBlockExam(
   step(`Architecte : ${n} questions composées (scénario + ${plan.partsMin} à ${plan.partsMax} sous-questions)${plan.sections.length ? `, une par section de l'annale modèle` : ""}…`, 8);
 
   const built = new Map<number, ExamBlock>();
-  const failed: { i: number; why: string }[] = [];
+  const failed: { i: number; why: string; cause: ShortfallCause }[] = [];
   const tBlocks = Date.now();
   const slotAt = new Map<number, BlockSlot>();
   const subjectOf = (s: BlockSlot) => (s.notions.length ? `${s.theme} (notions : ${s.notions.slice(0, 2).join(", ")})` : s.theme);
@@ -722,7 +727,7 @@ export async function generateBlockExam(
       // Le compte que suit l'interface (lib/job-stage) : « Question composée 3/7 » est la dernière commencée.
       step(`${built.size}/${n} questions composées prêtes`, 0);
     }
-    else failed.push({ i, why: r.why });
+    else failed.push({ i, why: r.why, cause: r.cause });
   });
   // Réserves, une à une jusqu'à un bloc qui passe : d'abord celles de la même section (annale
   // modèle : seulement elles, une section ne se remplace pas par une autre), sinon une autre notion.
@@ -742,6 +747,7 @@ export async function generateBlockExam(
         step(`${built.size}/${n} questions composées prêtes`, 0);
         break;
       }
+      f.cause = r.cause;
     }
   }
   await separateBlocks(built, slotAt, n, plan, ctx, step, work);
@@ -750,7 +756,8 @@ export async function generateBlockExam(
   if (blocks.length < n) step(`⚠ ${blocks.length}/${n} questions composées livrées : ${n - blocks.length} rejetée(s) après ${ATTEMPTS} versions.`, 0);
   step(phaseLine(BLOCKS_PHASE, Date.now() - tBlocks), 0);
 
-  const missing = failed.filter((f) => !built.has(f.i)).sort((a, b) => a.i - b.i).map((f) => slots[f.i].section ?? slots[f.i].theme.slice(0, 80));
+  const lost = failed.filter((f) => !built.has(f.i)).sort((a, b) => a.i - b.i);
+  const missing = lost.map((f) => slots[f.i].section ?? slots[f.i].theme.slice(0, 80));
   const examId = await saveBlockExam(blocks, { requested: n, missing });
   await opts.onExamReady?.(examId);
   step("Rendu du PDF (énoncé + corrigé)…", 0);
@@ -765,7 +772,7 @@ export async function generateBlockExam(
   const verified = blocks.filter((b) => b.verified === 1).length;
   await q.run(`UPDATE exams SET status = 'ready', html_path = ?, verify_summary = ? WHERE id = ?`, art.file || null, blocksSummary(blocks.length, n, verified), examId);
   report(`Examen #${examId} prêt : ${blocks.length} questions composées ✓`, 100);
-  return { id: examId, count: blocks.length, requested: n, ...(art.texError ? { texError: art.texError } : {}), ...(art.texWarning ? { texWarning: art.texWarning } : {}) };
+  return { id: examId, count: blocks.length, requested: n, ...(blocks.length < n ? { shortfallCause: dominantCause(lost.map((f) => f.cause)) } : {}), ...(art.texError ? { texError: art.texError } : {}), ...(art.texWarning ? { texWarning: art.texWarning } : {}) };
 }
 
 /** « 4/4 questions composées vérifiées à l'aveugle », ou, quand une question manque, « 4 questions composées sur 5 demandées, … ». */

@@ -35,6 +35,7 @@ import { JUSTIFICATION_SCHEMA, assembleExplanation, distractorIndices, fillRatio
 import { dropSectionCallouts, texToHtml } from "@/lib/exam-latex";
 import { log } from "@/lib/metrics";
 import { keysConfirmedEnabled, verifyV2Enabled } from "@/lib/verif-switches";
+import { generationShortfallCause, type ShortfallCause } from "@/lib/shortfall-cause";
 import { selfContainedLines } from "@/lib/self-contained";
 import { qcmCheckpointKey, readQcmCheckpoint, withFigurePresent, type QcmBatchState, type QcmCheckpoint, type QcmCheckpointStore, type QcmMissingState, type QcmPlan, type QcmReserveState } from "@/lib/qcm-checkpoint";
 
@@ -1839,7 +1840,7 @@ export async function runPool<T>(items: T[], n: number, fn: (item: T) => Promise
 
 
 /** `requested` / `openRequested` : la composition demandée — `count` / `open` peuvent rester en dessous. */
-export type QcmExamResult = { id: number; count: number; requested: number; verified: number; open: number; openRequested: number; pdf?: string; texError?: string };
+export type QcmExamResult = { id: number; count: number; requested: number; verified: number; open: number; openRequested: number; pdf?: string; texError?: string; shortfallCause?: ShortfallCause };
 
 /**
  * Questions conçues en plus de l'examen (15 %, au moins une), sur des notions de réserve : une
@@ -2144,6 +2145,8 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   const askedBefore = new Set(plan.askedFacts ?? []);
   /** QCM conçus puis écartés par les contrôles (rejet, distracteur trivial) : la cause d'un examen vide n'est pas alors une réponse illisible. */
   let qualityDropped = 0;
+  /** Questions ouvertes au corrigé non confirmé : retirées par le contrôle, pas par une panne. */
+  let openUnconfirmed = 0;
   const all: QcmItem[] = [];
   /** Candidats vérifiés déjà payés : l'examen en retient `count`, les autres remplacent une question écartée. */
   const verifiedCandidates: QcmItem[] = [];
@@ -2361,6 +2364,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
           const oq = keysConfirmedEnabled() ? await confirmedOpen({ ...r.q, points: 15 }, (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i)) : { ...r.q, points: 15 };
           if (!oq) {
             // Corrigé non confirmé : la question est refaite au tour suivant, jamais livrée.
+            openUnconfirmed++;
             failed.push(i);
             step(`Question ouverte ${i + 1} retirée : son corrigé n'a pas été confirmé par une seconde résolution`, 82 + i);
             return;
@@ -2953,7 +2957,10 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   logPhase("PDF", tPdf);
   logPhase("Total", tStart);
   report(`Examen QCM #${examId} prêt : ${qcmExamSummary({ count: all.length, requested: count, verified, open: openQs.length, openRequested: openCount })} ✓`, 100);
-  return { id: examId, count: all.length, requested: count, verified, open: openQs.length, openRequested: openCount, pdf, texError };
+  // Examen incomplet : la panne qui a empêché de combler (Sentry, bilan d'exploitation).
+  const short = all.length + openQs.length < count + openCount;
+  const shortfallCause = short ? generationShortfallCause(lastError, qualityDropped + openUnconfirmed + auditRejected.size + auditDuplicates.size) : undefined;
+  return { id: examId, count: all.length, requested: count, verified, open: openQs.length, openRequested: openCount, pdf, texError, ...(shortfallCause ? { shortfallCause } : {}) };
 }
 
 /** Résumé de l'examen : « QCM : 5 sur 7 demandés, dont 4 vérifiés · 3 questions ouvertes » ; rien de signalé s'il est complet. */
