@@ -29,6 +29,8 @@ import { UserFacingError, errorText } from "@/lib/i18n/user-error";
 
 /** 30 min : l'assistant télécharge souvent le fichier depuis la plateforme de cours entre les deux. */
 export const UPLOAD_TTL_S = 30 * 60;
+/** Envois en attente (ticket ouvert) par compte. */
+export const MAX_OPEN_UPLOADS = 20;
 /** Chemin public de la route (proxy.ts le laisse passer sans session : le ticket fait foi). */
 export const UPLOAD_PATH = "/api/upload/";
 
@@ -62,9 +64,15 @@ export function cleanUploadName(raw: string): string {
 export async function issueUpload(a: { userId: string; courseId: string; filename: string; category?: SourceCategory; origin: string }): Promise<UploadTicket> {
   const filename = cleanUploadName(a.filename);
   if (a.category && !(SOURCE_CATEGORIES as readonly string[]).includes(a.category)) throw new UploadError(400, "invalid_category", "Unknown category.");
+  await purgeStale();
+  // Borne ce qu'un compte peut garder en attente (tickets, et morceaux base64 en base) : de quoi
+  // demander d'un coup les fichiers d'une collecte, pas de quoi remplir la base.
+  const open = await authGet<{ n: number }>(`SELECT count(*) n FROM upload_tickets WHERE user_id = ? AND used_at IS NULL AND expires_at > ?`, a.userId, nowStr());
+  if (Number(open?.n ?? 0) >= MAX_OPEN_UPLOADS) {
+    throw new UploadError(429, "too_many_uploads", `${MAX_OPEN_UPLOADS} uploads at most can be pending at once: send the files already requested, or wait for their URLs to expire (${UPLOAD_TTL_S / 60} minutes).`);
+  }
   const token = newSecret("up");
   const expiresAt = nowStr(UPLOAD_TTL_S * 1000);
-  await purgeStale();
   await authRun(
     `INSERT INTO upload_tickets (token_hash, user_id, course, filename, category, created_at, expires_at) VALUES (?,?,?,?,?,?,?)`,
     digest(token), a.userId, a.courseId, filename, a.category ?? null, nowStr(), expiresAt,
@@ -74,9 +82,9 @@ export async function issueUpload(a: { userId: string; courseId: string; filenam
 
 /** Tickets expirés depuis un jour et morceaux abandonnés (purge au fil des envois). */
 async function purgeStale(): Promise<void> {
-  const dayAgo = nowStr(-86400_000);
-  await authRun(`DELETE FROM upload_chunks WHERE created_at < ?`, dayAgo);
-  await authRun(`DELETE FROM upload_tickets WHERE expires_at < ?`, dayAgo);
+  // Morceaux d'un ticket qui n'est plus ouvert (utilisé, expiré, effacé) : rien ne les assemblera plus.
+  await authRun(`DELETE FROM upload_chunks WHERE token_hash NOT IN (SELECT token_hash FROM upload_tickets WHERE used_at IS NULL AND expires_at > ?)`, nowStr());
+  await authRun(`DELETE FROM upload_tickets WHERE expires_at < ?`, nowStr(-86400_000));
 }
 
 type TicketRow = { user_id: string; course: string; filename: string; category: SourceCategory | null };

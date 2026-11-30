@@ -264,6 +264,30 @@ test("cours supprimé : son ticket ne sert plus à rien (404), tickets et morcea
   assert.equal(Number(left?.n), 0);
 });
 
+test("au plus 20 envois en attente par compte ; un envoi fait libère sa place ; les morceaux d'un ticket qui n'est plus ouvert sont effacés", async () => {
+  const CAROL = "usr_carol_upload";
+  const { authRun, authGet } = await import("../db/auth-store");
+  const { digest } = await import("../lib/oauth/secrets");
+  await authRun(`INSERT INTO users (id, email, name) VALUES (?,?,?)`, CAROL, "carol@example.com", "Carol");
+  const carol = await mcp(CAROL);
+  const out = <T = unknown>(r: ToolResult) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent as T; };
+  out(await call(carol, "create_course", { name: "Analyse", code: "ANA-1" }));
+  const urls: string[] = [];
+  for (let i = 0; i < 20; i++) urls.push(out<{ upload_url: string }>(await call(carol, "request_upload", { course: "ANA-1", filename: `s${i}.md` })).upload_url);
+  const full = await call(carol, "request_upload", { course: "ANA-1", filename: "s20.md" });
+  assert.equal(errorCode(full), "quota_exceeded");
+  assert.match(full.content?.[0]?.text ?? "", /20 uploads/);
+  assert.equal((await send(urls[0], { method: "PUT", body: "# S0" })).status, 201);
+  out(await call(carol, "request_upload", { course: "ANA-1", filename: "s20.md" }));
+
+  out(await call(carol, "send_upload_chunk", { upload_url: urls[1], part: 0, parts: 2, data_base64: "IyBB" }));
+  await authRun(`UPDATE upload_tickets SET expires_at = ? WHERE token_hash = ?`, "2000-01-01 00:00:00", digest(urls[1].split("/").pop()!));
+  out(await call(carol, "request_upload", { course: "ANA-1", filename: "s21.md" }));
+  const left = await authGet<{ n: number }>(`SELECT count(*) n FROM upload_chunks`);
+  assert.equal(Number(left?.n), 0, "ticket expiré : ses morceaux ne servent plus, ils partent tout de suite");
+  await carol.close();
+});
+
 test("add_course_source publie l'indication de fichier de ChatGPT, sans changer l'outil pour les autres clients", async () => {
   const listed = await alice.listTools();
   const tool = listed.tools.find((t) => t.name === "add_course_source")!;
