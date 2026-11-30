@@ -18,7 +18,9 @@
  *    régénéré, puis retiré (son slot est recomblé, ou remboursé). Aucune clé non confirmée ne part :
  *    ni « gardé (faible) », ni « non vérifié », ni question ouverte d'un QCM sans vérification.
  *    S'y ajoutent la consigne d'énoncés auto-suffisants à la rédaction et le contrôle des faits du
- *    cours avant qu'ils deviennent des clés de QCM. COUPÉE par défaut ; « 1 » l'active.
+ *    cours avant qu'ils deviennent des clés de QCM. COUPÉE par défaut : banc du 30/11 (Opus 5.5,
+ *    3 passages) clés CS-202 7, 8, 8/8 et QCM ML 22, 22, 22/23 (réf. 6, 6, 4 et 22, 22, 19), mais
+ *    examen 7,1 à 12,3 $ (réf. 6,3 à 7,5 $), au-dessus de 7 $ au p95 ; « 1 » l'active.
  *  - CORTEX_SELF_CONTAINED : la seule consigne d'énoncés auto-suffisants, pour la mesurer à part
  *    au banc. Absente : suit CORTEX_KEYS_CONFIRMED ; « 1 » ou « 0 » la force.
  */
