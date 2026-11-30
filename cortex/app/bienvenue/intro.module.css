@@ -152,13 +152,6 @@
   padding: 1px 5px;
   color: var(--ink3);
 }
-.bg {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  display: none;
-}
 @media (max-width: 700px) {
   .wtop { padding: 16px 18px; }
   .wbody h1 { font-size: 44px; }
@@ -172,57 +165,10 @@
   to { opacity: 1; transform: none; }
 }
 .wbody > * { animation: up 0.9s var(--ease) both; }
-.wbody h1 { animation-delay: 0.15s; }
-.wbody p { animation-delay: 0.35s; }
-.wbody .btn { animation-delay: 0.5s; }
-.wbody .esc { animation-delay: 0.6s; }
 
-/* --- A : annales en filigrane --- */
-.root[data-fond="a"] .fa { display: block; }
-.frag {
-  position: absolute;
-  color: var(--ink1);
-  font: 15px/1.5 var(--sans);
-  text-align: left;
-  white-space: nowrap;
-  opacity: 0.1;
-  animation: drift 38s linear infinite alternate;
-}
-.frag.far { filter: blur(2.6px); opacity: 0.075; font-size: 20px; }
-.frag.mid { filter: blur(1.2px); opacity: 0.1; }
-.frag.near { opacity: 0.13; }
-.frag b { font-weight: 600; }
-.m { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-style: italic; font-size: 1.12em; }
-.sheet {
-  position: absolute;
-  width: 300px;
-  height: 390px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 4px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent);
-  opacity: 0.9;
-  animation: drift 46s linear infinite alternate;
-}
-.fa::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse 46% 42% at 50% 52%, #08090b 30%, rgba(8, 9, 11, 0.7) 60%, transparent 100%);
-}
-@keyframes drift {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(var(--dx, 14px), var(--dy, -22px), 0); }
-}
-@media (max-width: 700px) {
-  .hm { display: none; }
-  .frag { font-size: 12px; }
-  .frag.far { font-size: 15px; }
-  .sheet { width: 180px; height: 240px; }
-}
-
-/* --- B : le logo qui se forme --- */
+/* Le logo se forme, puis le texte arrive. */
 .bmark {
-  display: none;
+  display: block;
   width: clamp(76px, 7vw, 104px);
   height: auto;
   margin-bottom: 30px;
@@ -230,7 +176,6 @@
   color: var(--ink1);
   animation: none !important;
 }
-.root[data-fond="b"] .bmark { display: block; }
 .ring { transform-origin: 128px 128px; animation: ring 1.1s var(--ease) both; }
 .bmark circle { animation: dot 1.2s var(--ease) both; }
 .n { --fx: -160px; --fy: -90px; animation-delay: 0.35s !important; }
@@ -244,28 +189,10 @@
   from { opacity: 0; transform: translate(var(--fx), var(--fy)); }
   to { opacity: 1; transform: none; }
 }
-.root[data-fond="b"] .wbody h1 { animation-delay: 0.95s; }
-.root[data-fond="b"] .wbody p { animation-delay: 1.1s; }
-.root[data-fond="b"] .wbody .btn { animation-delay: 1.25s; }
-.root[data-fond="b"] .wbody .esc { animation-delay: 1.3s; }
-
-/* --- C : texte seul, lumière neutre du haut --- */
-.root[data-fond="c"] .fc { display: block; }
-.fc { background: radial-gradient(ellipse 60% 48% at 50% -8%, rgba(255, 255, 255, 0.085), transparent 70%); }
-.fc::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 0;
-  width: min(560px, 70%);
-  height: 1px;
-  transform: translateX(-50%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
-}
-.root[data-fond="c"] .wbody h1 { font-size: clamp(52px, 8vw, 124px); }
-@media (max-width: 700px) {
-  .root[data-fond="c"] .wbody h1 { font-size: 44px; }
-}
+.wbody h1 { animation-delay: 0.95s; }
+.wbody p { animation-delay: 1.1s; }
+.wbody .btn { animation-delay: 1.25s; }
+.wbody .esc { animation-delay: 1.3s; }
 
 /* ===== ÉCRANS 2 ET 3 ===== */
 .e2 { padding: 84px 28px 40px; animation: fadeIn 240ms var(--ease) both; }
@@ -437,6 +364,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .wbody > *, .e2 { animation-name: fade; animation-duration: 0.4s; }
-  .frag, .sheet, .ring, .bmark circle { animation: none; }
+  .ring, .bmark circle { animation: none; }
   .bmark circle { animation: none !important; }
 }

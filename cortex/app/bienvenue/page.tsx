@@ -5,7 +5,7 @@ import { getT } from "@/lib/i18n/server";
 import { mcpUrl } from "@/lib/mcp/identity";
 import { CHATGPT_PLUGINS_URL, CLAUDE_CONNECTORS_URL } from "@/lib/mcp/install-guide";
 import { issuerFor } from "@/lib/oauth/config";
-import { INTRO_ECRAN2, INTRO_FOND, introVariant } from "@/lib/onboarding/intro-config";
+import { INTRO_ECRAN2, introVariant } from "@/lib/onboarding/intro-config";
 import { requestOrigin } from "@/lib/request-origin";
 import { IntroFlow } from "./IntroFlow";
 
@@ -38,7 +38,6 @@ export default async function BienvenuePage({ searchParams }: { searchParams: Pr
       name={await firstName(userId)}
       mcpUrl={issuer ? mcpUrl(issuer) : null}
       links={{ claude: CLAUDE_CONNECTORS_URL, chatgpt: CHATGPT_PLUGINS_URL }}
-      fond={introVariant(params.fond, INTRO_FOND)}
       ecran2={introVariant(params.e2, INTRO_ECRAN2)}
     />
   );

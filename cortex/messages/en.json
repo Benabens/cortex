@@ -1950,21 +1950,7 @@
     "checking": "Checking…",
     "notYet": "Cortex doesn’t show as connected yet. Finish authorizing it in your assistant, then try again.",
     "continueAnyway": "Continue anyway",
-    "checkFailed": "Couldn’t check right now. Try again in a moment.",
-    "fragments": {
-      "f1": "<b>Exercise 3</b> (6 points)",
-      "f2": "f(x, y) = x²y − 3xy + y³",
-      "f3": "Find and classify the critical points of f.",
-      "f4": "<b>Q12.</b> Which of the following statements is true?",
-      "f5": "☐ A. X and Y are independent    ☐ B. Cov(X, Y) = 0",
-      "f6": "∮ E · dl = − dΦ/dt",
-      "f7": "<b>Final 2024</b> · Calculus III · 3 h · closed book",
-      "f8": "∫∫<sub>D</sub> e<sup>−(x²+y²)</sup> dA",
-      "f9": "Show that the series converges uniformly on [0, 1].",
-      "f10": "An infinite wire carries a current I. Find B at a distance r.",
-      "f11": "P(A | B) = P(B | A) P(A) / P(B)",
-      "f12": "<b>Grading</b>: a) 2 pts · b) 3 pts · c) 1 pt"
-    }
+    "checkFailed": "Couldn’t check right now. Try again in a moment."
   },
   "firstSteps": {
     "title": "First steps",

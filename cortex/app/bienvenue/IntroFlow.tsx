@@ -1,34 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { useTranslations } from "use-intl/react";
 import { CortexMark, MARK_NODE } from "@/components/shell/CortexMark";
 import { Wordmark } from "@/components/shell/Logo";
-import type { IntroEcran2, IntroFond } from "@/lib/onboarding/intro-config";
+import type { IntroEcran2 } from "@/lib/onboarding/intro-config";
 import s from "./intro.module.css";
 
 type Screen = "welcome" | "choose" | "connect";
 type Assistant = "claude" | "chatgpt";
 type Path = "mcp" | "app";
-
-/** Fragments d'annales du fond A : position et profondeur reprises de la maquette (texte dans messages). */
-type FragmentKey = "f1" | "f2" | "f3" | "f4" | "f5" | "f6" | "f7" | "f8" | "f9" | "f10" | "f11" | "f12";
-const FRAGMENTS: Array<{ key: FragmentKey; depth: "far" | "mid" | "near"; hideOnPhone?: boolean; math?: boolean; style: CSSProperties }> = [
-  { key: "f1", depth: "far", style: { left: "7%", top: "14%", "--dx": "20px" } as CSSProperties },
-  { key: "f2", depth: "mid", hideOnPhone: true, math: true, style: { left: "9%", top: "21%" } },
-  { key: "f3", depth: "near", style: { left: "5%", top: "27%", "--dy": "18px" } as CSSProperties },
-  { key: "f4", depth: "mid", hideOnPhone: true, style: { right: "8%", top: "11%", "--dx": "-22px" } as CSSProperties },
-  { key: "f5", depth: "near", hideOnPhone: true, style: { right: "12%", top: "17%", "--dx": "-12px" } as CSSProperties },
-  { key: "f6", depth: "far", math: true, style: { right: "4%", top: "30%" } },
-  { key: "f7", depth: "mid", style: { left: "3%", bottom: "30%", "--dy": "-16px" } as CSSProperties },
-  { key: "f8", depth: "far", hideOnPhone: true, math: true, style: { left: "11%", bottom: "20%" } },
-  { key: "f9", depth: "near", style: { left: "6%", bottom: "12%", "--dx": "16px" } as CSSProperties },
-  { key: "f10", depth: "mid", hideOnPhone: true, style: { right: "9%", bottom: "34%", "--dx": "-18px" } as CSSProperties },
-  { key: "f11", depth: "far", math: true, style: { right: "14%", bottom: "21%" } },
-  { key: "f12", depth: "near", style: { right: "5%", bottom: "10%" } },
-];
 
 const RING = "M235.9 158A112 112 0 1 1 128 16L128 58A70 70 0 1 0 191.2 158Z";
 
@@ -44,11 +27,10 @@ async function record(event: "shown" | "completed" | "skipped", path?: Path): Pr
   } catch { /* l'intro ne doit jamais coincer l'étudiant */ }
 }
 
-export function IntroFlow({ name, mcpUrl, links, fond, ecran2 }: {
+export function IntroFlow({ name, mcpUrl, links, ecran2 }: {
   name: string | null;
   mcpUrl: string | null;
   links: Record<Assistant, string>;
-  fond: IntroFond;
   ecran2: IntroEcran2;
 }) {
   const t = useTranslations("intro");
@@ -108,8 +90,6 @@ export function IntroFlow({ name, mcpUrl, links, fond, ecran2 }: {
       <button type="button" className={s.ghost} onClick={skip} disabled={leaving}>{t("skip")}</button>
     </div>
   );
-  const fragment = (key: FragmentKey) =>
-    t.rich(`fragments.${key}`, { sub: (c) => <sub>{c}</sub>, sup: (c) => <sup>{c}</sup>, b: (c) => <b>{c}</b> });
   const stepLabel = <span className={s.srOnly}>{t("step", { current, total })}</span>;
   const orApp = (key: "orApp" | "orAppShort") => (
     <span className={s.alt}>
@@ -121,16 +101,6 @@ export function IntroFlow({ name, mcpUrl, links, fond, ecran2 }: {
   if (screen === "welcome") {
     body = (
       <section className={s.screen} aria-labelledby="intro-title">
-        <div className={`${s.bg} ${s.fa}`} aria-hidden="true">
-          <div className={s.sheet} style={{ left: "4%", top: "9%", "--dx": "18px", "--dy": "-26px" } as CSSProperties} />
-          <div className={s.sheet} style={{ right: "6%", bottom: "6%", transform: "rotate(3deg)", "--dx": "-16px", "--dy": "20px" } as CSSProperties} />
-          {FRAGMENTS.map((f) => (
-            <div key={f.key} className={`${s.frag} ${s[f.depth]} ${f.hideOnPhone ? s.hm : ""}`} style={f.style}>
-              {f.math ? <span className={s.m}>{fragment(f.key)}</span> : fragment(f.key)}
-            </div>
-          ))}
-        </div>
-        <div className={`${s.bg} ${s.fc}`} aria-hidden="true" />
         {top}
         <div className={s.wbody}>
           <svg className={s.bmark} viewBox="0 0 256 256" aria-hidden="true" focusable="false">
@@ -213,7 +183,7 @@ export function IntroFlow({ name, mcpUrl, links, fond, ecran2 }: {
   }
 
   return (
-    <main className={s.root} data-fond={fond}>
+    <main className={s.root}>
       {body}
     </main>
   );

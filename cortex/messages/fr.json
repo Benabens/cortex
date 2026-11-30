@@ -1950,21 +1950,7 @@
     "checking": "Vérification…",
     "notYet": "Cortex n’apparaît pas encore comme connecté. Termine l’autorisation dans ton assistant, puis réessaie.",
     "continueAnyway": "Continuer quand même",
-    "checkFailed": "Impossible de vérifier pour l’instant. Réessaie dans un moment.",
-    "fragments": {
-      "f1": "<b>Exercice 3</b> (6 points)",
-      "f2": "f(x, y) = x²y − 3xy + y³",
-      "f3": "Trouver et classer les points critiques de f.",
-      "f4": "<b>Q12.</b> Laquelle des propositions suivantes est vraie ?",
-      "f5": "☐ A. X et Y sont indépendantes    ☐ B. Cov(X, Y) = 0",
-      "f6": "∮ E · dl = − dΦ/dt",
-      "f7": "<b>Final 2024</b> · Analyse III · 3 h · sans documents",
-      "f8": "∫∫<sub>D</sub> e<sup>−(x²+y²)</sup> dA",
-      "f9": "Montrer que la série converge uniformément sur [0, 1].",
-      "f10": "Un fil infini porte un courant I. Calculer B à une distance r.",
-      "f11": "P(A | B) = P(B | A) P(A) / P(B)",
-      "f12": "<b>Barème</b> : a) 2 pts · b) 3 pts · c) 1 pt"
-    }
+    "checkFailed": "Impossible de vérifier pour l’instant. Réessaie dans un moment."
   },
   "firstSteps": {
     "title": "Premiers pas",
