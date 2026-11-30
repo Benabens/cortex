@@ -288,6 +288,22 @@ test("au plus 20 envois en attente par compte ; un envoi fait libère sa place ;
   await carol.close();
 });
 
+test("compte gratuit, indexation pas démarrée (quota du jour) : le reçu dit le délai avant que l'original parte", async () => {
+  const { setIngestStarterForTests } = await import("../lib/method/upload");
+  setIngestStarterForTests(async () => "not_started");
+  process.env.BILLING_ENABLED = "1"; // sans facturation, aucun compte n'est gratuit (lib/originals/policy)
+  try {
+    const r = await call(alice, "request_upload", { course: "PROB-1", filename: "tard.md", category: "notes" });
+    const sent = await send((r.structuredContent as { upload_url: string }).upload_url, { method: "PUT", body: "# Tard" });
+    assert.equal(sent.status, 201);
+    assert.equal(sent.body.indexing, "not_started");
+    assert.match(String(sent.body.message), /prepare_course within 24 hours/);
+  } finally {
+    delete process.env.BILLING_ENABLED;
+    setIngestStarterForTests(async (course) => { ingests.push(course); return "started"; });
+  }
+});
+
 test("add_course_source publie l'indication de fichier de ChatGPT, sans changer l'outil pour les autres clients", async () => {
   const listed = await alice.listTools();
   const tool = listed.tools.find((t) => t.name === "add_course_source")!;

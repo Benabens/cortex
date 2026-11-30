@@ -3,6 +3,7 @@ import { getUsageLimits } from "@/lib/billing/limits";
 import { SOURCE_CATEGORIES, SourceError, addTextSource, addUrlSource } from "@/lib/course-source";
 import { trackLoopsEvent } from "@/lib/loops";
 import { errorText } from "@/lib/i18n/user-error";
+import { indexingNote } from "@/lib/method/upload";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
 import { ToolError, codeForStatus, defineTool } from "../tool";
 
@@ -108,11 +109,6 @@ async function pastExamNextSteps(userId: string): Promise<string> {
  * à l'assistant.
  */
 async function startFreeIngest(courseId: string): Promise<string> {
-  const note = "Free account: Cortex keeps only the text index of this material, not the file (Premium keeps originals in the cloud).";
   const { startIngest } = await import("@/lib/jobs");
-  const { transitHours } = await import("@/lib/originals/intake");
-  const state = await startIngest(courseId);
-  if (state === "running") return `${note} It will be indexed by the ingestion already running.`;
-  if (state === "started") return `${note} Its indexing has started (free).`;
-  return `${note} Indexing could not start now: call prepare_course within ${transitHours()} hours, or the material will have to be added again.`;
+  return indexingNote(await startIngest(courseId), "local");
 }

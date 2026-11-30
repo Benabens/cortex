@@ -7,6 +7,8 @@ import { SOURCE_CATEGORIES, SOURCE_FILE_EXTENSIONS, SOURCE_MAX_BYTES, SourceErro
 import { ensureCoursesLoaded, ownsCourse } from "@/lib/courses";
 import { digest, newSecret } from "@/lib/oauth/secrets";
 import { checkIndexQuota } from "@/lib/originals/index-quota";
+import { transitHours } from "@/lib/originals/intake";
+import type { OriginalsHome } from "@/lib/originals/policy";
 import { checkStorage } from "@/lib/storage-quota";
 import { UserFacingError, errorText } from "@/lib/i18n/user-error";
 
@@ -125,10 +127,21 @@ export function setIngestStarterForTests(fn: ((courseId: string) => Promise<Uplo
 
 /** Réponse lisible par l'assistant après un dépôt (anglais, comme les outils MCP). */
 export function receiptMessage(r: UploadReceipt): string {
-  const indexing = r.indexing === "not_started"
-    ? "Indexing could not start now; it will run when the course is prepared (prepare_course)."
-    : "Indexing has started; nothing to pay for this step.";
-  return `Stored in the course (${r.folder}/${r.name}). ${indexing}`;
+  return `Stored in the course (${r.folder}/${r.name}). ${indexingNote(r.indexing, r.home)}`;
+}
+
+/**
+ * Ce que l'assistant doit savoir de l'indexation d'un fichier déposé hors de l'app (ticket ou
+ * add_course_source). Compte gratuit : l'original n'est gardé qu'en transit, le temps d'indexer.
+ */
+export function indexingNote(state: UploadReceipt["indexing"], home: OriginalsHome): string {
+  const free = home === "local";
+  const head = free ? "Free account: Cortex keeps only the text index of this material, not the file (Premium keeps originals in the cloud). " : "";
+  if (state === "running") return `${head}It will be indexed by the ingestion already running.`;
+  if (state === "started") return `${head}Its indexing has started (free).`;
+  return free
+    ? `${head}Indexing could not start now: call prepare_course within ${transitHours()} hours, or the material will have to be added again.`
+    : "Indexing could not start now; it will run when the course is prepared (prepare_course).";
 }
 
 /**

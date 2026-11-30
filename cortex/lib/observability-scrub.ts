@@ -20,6 +20,10 @@ export type MinimalEvent = {
 /** Longueur retenue d'un message : au-delà, ce n'est plus un diagnostic mais du contenu. */
 const MESSAGE_MAX = 200;
 
+/** Secret Cortex (`cx_<type>_…`, lib/oauth/secrets) : le type reste lisible, jamais la valeur. */
+const CORTEX_SECRET = /\bcx_([a-z]{1,12})_[A-Za-z0-9_-]{16,}/g;
+const maskSecrets = (t: string) => t.replace(CORTEX_SECRET, "cx_$1_<secret>");
+
 /**
  * Rend un message d'erreur publiable. Indispensable : `lib/exam-latex.ts` place
  * jusqu'à 800 caractères de journal tectonic dans le message d'exception, et ce
@@ -28,7 +32,8 @@ const MESSAGE_MAX = 200;
  * — en retirant chemins et contenus entre accolades.
  */
 export function redactMessage(text: string): string {
-  let t = text.replace(/\s+/g, " ").trim();
+  // Avant tout le reste : le ticket d'un chemin /api/upload/… ne doit pas finir en morceaux.
+  let t = maskSecrets(text.replace(/\s+/g, " ").trim());
   // « | » est le séparateur des lignes de journal : tout ce qui suit la première
   // ligne est du détail de compilation, c'est-à-dire du contenu de cours.
   const cut = t.indexOf(" | ");
@@ -76,7 +81,7 @@ export function scrubEvent(event: MinimalEvent): MinimalEvent {
     e.contexts = { ...(trace ? { trace } : {}), ...(runtime ? { runtime } : {}), ...(os ? { os } : {}) };
   }
   if (e.request) {
-    const url = typeof e.request.url === "string" ? e.request.url.split("?")[0] : undefined;
+    const url = typeof e.request.url === "string" ? maskSecrets(e.request.url.split("?")[0]) : undefined;
     e.request = url ? { url } : {};
   }
   // Les miettes portent des URL avec `?course=` et des libellés d'action : inutiles ici.
