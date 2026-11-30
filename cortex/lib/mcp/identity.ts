@@ -18,6 +18,10 @@ export const MCP_SERVER_VERSION = "1.2.0";
 export const MCP_DESCRIPTION = "Mock exams, practice questions and weak points from your own course materials in Cortex.";
 /** Page publique (landing) : à quoi sert le connecteur, comment le brancher. */
 export const MCP_WEBSITE_URL = "https://cortexexam.com/mcp";
+/** Fiche publiée le 27/11/2026, badge Community (docs/annuaires/annuaire-claude.md). */
+export const MCP_CLAUDE_DIRECTORY_URL = "https://claude.ai/directory/connectors/cortex-exam";
+/** Plugin « Cortex Exam » 1.2.0, id asdk_app_6afc9440175c819188601425ad740f98 (docs/annuaires/annuaire-chatgpt.md). */
+export const MCP_CHATGPT_PLUGIN_URL = "https://chatgpt.com/plugins/plugin_asdk_app_6afc9440175c819188601425ad740f98";
 export const MCP_PRIVACY_URL = "https://cortexexam.com/privacy-en";
 export const MCP_TERMS_URL = "https://cortexexam.com/terms-en";
 export const MCP_REPOSITORY = { url: "https://github.com/Benabens/cortex", source: "github", subfolder: "cortex" } as const;

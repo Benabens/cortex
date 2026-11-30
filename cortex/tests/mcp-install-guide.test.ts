@@ -49,3 +49,22 @@ test("consigne pour l'assistant : adresse, transport, OAuth sans clé, premier a
   assert.match(p, /list_courses/);
   assert.match(p, /coût en crédits et attends mon accord/);
 });
+
+test("annuaires : les liens « ajout en un clic » pointent sur les fiches publiées le 27/11/2026, en premier choix dans les deux langues", async () => {
+  const { MCP_CLAUDE_DIRECTORY_URL, MCP_CHATGPT_PLUGIN_URL } = await import("../lib/mcp/identity");
+  assert.equal(MCP_CLAUDE_DIRECTORY_URL, "https://claude.ai/directory/connectors/cortex-exam");
+  assert.equal(new URL(MCP_CLAUDE_DIRECTORY_URL).host, "claude.ai");
+  assert.equal(MCP_CHATGPT_PLUGIN_URL, "https://chatgpt.com/plugins/plugin_asdk_app_6afc9440175c819188601425ad740f98");
+  assert.equal(new URL(MCP_CHATGPT_PLUGIN_URL).host, "chatgpt.com");
+  const en = (await import("../messages/en.json")).default.account.assistants;
+  const fr = (await import("../messages/fr.json")).default.account.assistants;
+  for (const m of [en, fr]) {
+    for (const key of ["directoriesTitle", "directoriesHint", "addFromClaude", "openInChatGPT", "orManual"] as const) {
+      assert.ok(m[key]?.length > 0, key);
+    }
+  }
+  const pageSource = await import("node:fs").then((fs) => fs.readFileSync(require.resolve("../app/compte/assistants/page.tsx"), "utf8"));
+  const directoriesIndex = pageSource.indexOf("directories-title");
+  const addressIndex = pageSource.indexOf("address-title");
+  assert.ok(directoriesIndex >= 0 && addressIndex >= 0 && directoriesIndex < addressIndex, "les liens d'annuaire doivent précéder l'adresse manuelle du connecteur");
+});

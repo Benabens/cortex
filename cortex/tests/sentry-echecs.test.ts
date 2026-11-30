@@ -184,8 +184,69 @@ test("examen livré incomplet : UN événement exam_incomplete (avertissement), 
     assert.equal(captured[0].level, "warning");
     assert.equal(captured[0].tags.failure, "exam_incomplete");
     assert.equal(captured[0].tags.credits_back, "yes");
-    assert.deepEqual(captured[0].fingerprint, ["cortex", "exam_incomplete", "qcm", "exam_incomplete"]);
+    assert.deepEqual(captured[0].fingerprint, ["cortex", "exam_incomplete", "qcm", "unknown"], "sans cause connue : le groupe « unknown »");
   });
+});
+
+test("examen incomplet : la cause du manque étiquette l'événement, le regroupe, et suit le job jusqu'au bilan", async () => {
+  billing();
+  await asStudent(async () => {
+    const jobs = await import("../lib/jobs");
+    const id = await reservedJob(STUDENT, "exam");
+    const s = await jobs.settleShortfallDetail({ id, type: "exam" }, 7, 10, { cause: "llm_timeout" });
+    assert.equal(captured.length, 1);
+    const [c] = captured;
+    assert.equal(c.level, "warning");
+    assert.equal(c.tags.cause, "llm_timeout");
+    assert.equal(c.tags.job_type, "exam");
+    assert.equal(c.tags.course_kind, "curated", "« algo », semé par défaut, a un profil");
+    assert.equal(c.tags.missing, "2-3", "3 manquants : un ordre de grandeur, pas le nombre exact");
+    assert.deepEqual(c.fingerprint, ["cortex", "exam_incomplete", "exam", "llm_timeout"], "un groupe Sentry par cause");
+    // La cause suit le job : c'est elle que le bilan ops compte (step_json).
+    assert.deepEqual(jobs.doneStep(s).stepInfo, { key: "doneIncomplete", missing: 3, requested: 10, backCenti: s!.backCenti, cause: "llm_timeout" });
+  });
+});
+
+test("examen incomplet : manque bucketisé (1, 2-3, 4-9, 10+), cause inconnue sans cause", async () => {
+  billing();
+  await asStudent(async () => {
+    const jobs = await import("../lib/jobs");
+    for (const [produced, requested] of [[9, 10], [6, 10], [1, 10], [0, 40]]) {
+      const id = await reservedJob(STUDENT, "qcm");
+      await jobs.settleShortfallDetail({ id, type: "qcm" }, produced, requested);
+    }
+    assert.deepEqual(captured.map((c) => c.tags.missing), ["1", "4-9", "4-9", "10plus"]);
+    assert.ok(captured.every((c) => c.tags.cause === "unknown"));
+  });
+});
+
+test("cause d'un manque tirée d'une exception : le code seul, jamais le message (extrait de cours fictif)", async () => {
+  const { shortfallCauseOf } = await import("../lib/shortfall-cause");
+  const { LlmError } = await import("../lib/llm");
+  const EXTRAIT = "Extrait fictif : le théorème de Zorglub sur les graphes bleus";
+  const err = (code: string) => new LlmError(`${EXTRAIT} — réponse du modèle`, code);
+  assert.equal(shortfallCauseOf(err("TIMEOUT")), "llm_timeout");
+  assert.equal(shortfallCauseOf(err("BAD_OUTPUT")), "llm_bad_output");
+  assert.equal(shortfallCauseOf(err("TRUNCATED")), "llm_bad_output");
+  assert.equal(shortfallCauseOf(err("REFUSAL")), "llm_refusal");
+  assert.equal(shortfallCauseOf(err("OVERLOADED")), "llm_provider_unreachable");
+  assert.equal(shortfallCauseOf(err("SPEND_CAP")), "spend_cap");
+  assert.equal(shortfallCauseOf(err("AUTH")), "llm_unexpected");
+  assert.equal(shortfallCauseOf(new Error(EXTRAIT)), "unknown");
+  assert.equal(shortfallCauseOf(undefined), "unknown");
+
+  billing();
+  await asStudent(async () => {
+    const jobs = await import("../lib/jobs");
+    const id = await reservedJob(STUDENT, "qcm");
+    await jobs.settleShortfallDetail({ id, type: "qcm" }, 8, 10, { cause: shortfallCauseOf(err("TIMEOUT")) });
+    // Un appelant qui passerait du texte au lieu d'une cause : réduit à « unknown », pas transmis.
+    const id2 = await reservedJob(STUDENT, "qcm");
+    await jobs.settleShortfallDetail({ id: id2, type: "qcm" }, 8, 10, { cause: EXTRAIT as never });
+  });
+  assert.equal(captured.length, 2);
+  assert.equal(captured[1].tags.cause, "unknown");
+  for (const c of captured) assertNoPersonalData(c, "Zorglub", "graphes bleus", "Extrait fictif");
 });
 
 test("remboursement dû qui lève (base indisponible) : UN événement refund_failed, et l'appelant reçoit 0 comme avant", async () => {
@@ -288,6 +349,98 @@ test("étape de contrôle sautée en cours de job (relecture en échec) : UN ave
   // Les sites d'appel : relectures et vérifications qui laissaient passer l'échec sans un mot.
   const src = ["lib/qcm.ts", "lib/exam.ts", "lib/check-solution.ts"].map((f) => fs.readFileSync(path.join(process.cwd(), f), "utf8")).join("\n");
   for (const step of ["qcm_final_review", "qcm_distractors", "exam_verify", "check_second_review"]) assert.match(src, new RegExp(`reportDegraded\\("${step}"`));
+});
+
+/** Table du cours « algo » mise de côté le temps de `fn` : la requête qui la lit échoue pour de vrai. */
+async function withoutTable<T>(table: string, fn: () => Promise<T>): Promise<T> {
+  const { q } = await import("../db/q");
+  await q.run(`ALTER TABLE ${table} RENAME TO ${table}_cache_test`);
+  try { return await fn(); } finally { await q.run(`ALTER TABLE ${table}_cache_test RENAME TO ${table}`); }
+}
+
+const EXTRAIT = "Extrait fictif : le lemme de Zorglub sur les arbres bleus";
+
+test("extraits de cours : recherche plein texte en panne → UN avertissement sources_failed, jamais le texte cherché, bridé par heure", async () => {
+  await asStudent(async () => {
+    const { rankedHits } = await import("../lib/search");
+    // La recherche joint ses résultats aux sources : sans elles, la requête échoue pour de vrai.
+    await withoutTable("sources", async () => {
+      assert.deepEqual(await rankedHits(EXTRAIT), [], "l'appelant reçoit toujours une liste vide");
+      await rankedHits(`${EXTRAIT} encore`);
+    });
+  });
+  assert.equal(captured.length, 1, "une panne qui se répète à chaque requête ne fait qu'un événement par heure");
+  const [c] = captured;
+  assert.equal(c.level, "warning");
+  assert.equal(c.tags.failure, "sources_failed");
+  assert.equal(c.tags.area, "sources");
+  assert.equal(c.tags.error_code, "search_query");
+  assert.deepEqual(c.fingerprint, ["cortex", "sources_failed", "-", "search_query"]);
+  assertNoPersonalData(c, "Zorglub", "arbres bleus", "Extrait fictif");
+});
+
+test("extraits de cours : corpus illisible pour le contrôle des termes → sources_failed (corpus_terms), sans rejeter la question", async () => {
+  await asStudent(async () => {
+    const { absentCourseTerms } = await import("../lib/course-grounding");
+    await withoutTable("items", async () => {
+      assert.deepEqual(await absentCourseTerms(["Zorglub"]), [], "jamais de rejet faute de pouvoir vérifier (comportement inchangé)");
+    });
+  });
+  assert.equal(captured.length, 1, JSON.stringify(captured.map((c) => c.tags)));
+  assert.equal(captured[0].tags.failure, "sources_failed");
+  assert.equal(captured[0].tags.error_code, "corpus_terms");
+  assertNoPersonalData(captured[0], "Zorglub");
+});
+
+test("format d'examen : supports illisibles pour la détection → UN avertissement format_failed (format_titles)", async () => {
+  await asStudent(async () => {
+    const { courseMaterialTitles } = await import("../lib/exam-format");
+    await withoutTable("sources", async () => {
+      assert.deepEqual(await courseMaterialTitles(), []);
+    });
+  });
+  assert.equal(captured.length, 1, JSON.stringify(captured.map((c) => c.tags)));
+  const [c] = captured;
+  assert.equal(c.tags.failure, "format_failed");
+  assert.equal(c.tags.area, "format");
+  assert.equal(c.tags.error_code, "format_titles");
+  assert.equal(c.tags.cause, "SQLITE_ERROR".toLowerCase(), "le code de la base, jamais son message");
+  assertNoPersonalData(c, "no such table", "sources_cache_test");
+});
+
+test("format d'examen : lecture du format par le modèle en échec → format_failed, cause = code du modèle, jamais l'extrait", async () => {
+  const { reportFormatFailure } = await import("../lib/failure-report");
+  const { LlmError } = await import("../lib/llm/types");
+  await asStudent(async () => reportFormatFailure("format_detect", new LlmError(`délai dépassé : ${EXTRAIT}`, "TIMEOUT", true)));
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].tags.error_code, "format_detect");
+  assert.equal(captured[0].tags.cause, "llm_timeout", "le même vocabulaire que les examens incomplets");
+  assertNoPersonalData(captured[0], "Zorglub", "Extrait fictif");
+  // Une annulation, un plafond de dépense : des arrêts voulus, pas des pannes.
+  reportFormatFailure("format_detect", new LlmError("annulé", "ABORTED"));
+  reportFormatFailure("format_detect", new LlmError("plafond atteint", "SPEND_CAP"));
+  // Un code qui n'a pas la forme d'un code (librairie tierce) ne part pas : « unknown ».
+  reportFormatFailure("format_profile", Object.assign(new Error(EXTRAIT), { code: "lemme de Zorglub" }));
+  assert.equal(captured.length, 2, JSON.stringify(captured.map((c) => c.tags)));
+  assert.equal(captured[1].tags.cause, "unknown");
+  assertNoPersonalData(captured[1], "Zorglub", "lemme");
+  const src = fs.readFileSync(path.join(process.cwd(), "lib/format.ts"), "utf8");
+  assert.match(src, /reportFormatFailure\("format_detect"/);
+});
+
+test("format_required (format inconnu, génération refusée) : UN avertissement par étudiant et par porte, bridé par heure", async () => {
+  const { reportFormatRequired } = await import("../lib/failure-report");
+  await asStudent(async () => { reportFormatRequired("web"); reportFormatRequired("mcp"); reportFormatRequired("web"); });
+  assert.equal(captured.length, 2, "chaque étudiant bloqué compte, une fois par porte et par heure (un client qui reboucle n'en fait pas cent)");
+  assert.equal(captured[0].tags.failure, "format_failed");
+  assert.equal(captured[0].tags.error_code, "format_required");
+  assert.equal(captured[0].tags.origin, "web");
+  assert.equal(captured[1].tags.origin, "mcp");
+  assert.deepEqual(captured[0].fingerprint, captured[1].fingerprint, "un seul groupe Sentry");
+  // Les deux portes du refus : la route web (lib/generation) et le connecteur.
+  const src = ["lib/generation.ts", "lib/mcp/tools/generate-mock-exam.ts"].map((f) => fs.readFileSync(path.join(process.cwd(), f), "utf8")).join("\n");
+  assert.match(src, /reportFormatRequired\("web"\)/);
+  assert.match(src, /reportFormatRequired\("mcp"\)/);
 });
 
 test("hors contexte de cours (webhook de paiement) : course_kind « unknown », pas le cours par défaut", async () => {

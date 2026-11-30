@@ -1,5 +1,6 @@
 import { generateExamViaClaudeCode, type StepCb } from "@/lib/exam";
 import { planMockExam, requestedFormat, resolveExamFormat, type ExamKind } from "@/lib/exam-format";
+import type { ShortfallCause } from "@/lib/shortfall-cause";
 
 /**
  * EXAMEN BLANC — point d'entrée unique du job « exam » (app, connecteur MCP).
@@ -8,8 +9,11 @@ import { planMockExam, requestedFormat, resolveExamFormat, type ExamKind } from 
  * exercices, essai, oral → générateur d'exercices, avec les archétypes de la
  * discipline. Le focus n'est qu'un accent thématique.
  */
-/** `produced` / `requested` : questions livrées sur questions demandées, quand le générateur les compte. */
-export type MockExamResult = { id: number; url: string; texError?: string; produced?: number; requested?: number };
+/**
+ * `produced` / `requested` : questions livrées sur questions demandées, quand le générateur les compte ;
+ * `shortfallCause` : la panne qui a empêché de combler, quand il en manque (lib/shortfall-cause).
+ */
+export type MockExamResult = { id: number; url: string; texError?: string; produced?: number; requested?: number; shortfallCause?: ShortfallCause };
 
 export async function generateMockExam(opts: {
   count?: number; focus?: string; kind?: ExamKind | null; onStep?: StepCb; jobId?: number;
@@ -32,12 +36,12 @@ export async function generateMockExam(opts: {
     const fit = opts.paidCenti === undefined ? { count: plan.qcmCount, open: plan.openCount } : qcmCompositionFor(opts.paidCenti, plan.qcmCount, plan.openCount);
     if (fit.count !== plan.qcmCount || fit.open !== plan.openCount) step(`Composition ramenée au prix de l'examen : ${fit.count} QCM${fit.open ? ` + ${fit.open} ouverte(s)` : ""}`, 3);
     const r = await generateQcmExam({ count: fit.count, openCount: fit.open, focus: opts.focus, onStep: step, onExamReady: opts.onExamReady, phaseMs: opts.phaseMs, checkpoint });
-    return { id: r.id, url: `/mock/${r.id}`, texError: r.texError, produced: r.count + r.open, requested: r.requested + r.openRequested };
+    return { id: r.id, url: `/mock/${r.id}`, texError: r.texError, produced: r.count + r.open, requested: r.requested + r.openRequested, shortfallCause: r.shortfallCause };
   }
   if (plan.generator === "blocks") {
     const { generateBlockExam } = await import("@/lib/blocks");
     const r = await generateBlockExam(plan, { focus: opts.focus, onStep: step, onExamReady: opts.onExamReady, phaseMs: opts.phaseMs });
-    return { id: r.id, url: `/mock/${r.id}`, texError: r.texError, produced: r.count, requested: r.requested };
+    return { id: r.id, url: `/mock/${r.id}`, texError: r.texError, produced: r.count, requested: r.requested, shortfallCause: r.shortfallCause };
   }
   // Exercices : sans nombre demandé, le plan du cours décide (comportement historique, CS-202 compris).
   return generateExamViaClaudeCode({ count: plan.exerciseCount ?? undefined, focus: opts.focus, onStep: step, jobId: opts.jobId });

@@ -44,6 +44,29 @@ export async function upsertLoopsContact(contact: LoopsContact): Promise<void> {
   }
 }
 
+/**
+ * Propriétés d'un contact existant (ex. `introPath` : chemin choisi à l'intro, pour
+ * segmenter les e-mails). Même règle que le reste : un log, jamais d'erreur qui remonte.
+ */
+export async function updateLoopsContact(identity: LoopsIdentity, properties: Record<string, string | number | boolean>): Promise<void> {
+  const key = apiKey();
+  if (!key || (!identity.email && !identity.userId)) {
+    log("info", "loops.contact.skipped", { reason: key ? "ni e-mail ni userId" : "LOOPS_API_KEY absente" });
+    return;
+  }
+  try {
+    const res = await fetch(`${LOOPS_API_BASE}/contacts/update`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ email: identity.email, userId: identity.userId, ...properties }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) log("warn", "loops.contact.failed", { status: res.status });
+  } catch (e) {
+    log("warn", "loops.contact.error", { error: e instanceof Error ? e.message.slice(0, 160) : String(e) });
+  }
+}
+
 export type LoopsEventName = "signup" | "course_created" | "sources_added" | "mcp_connected" | "first_mock_exam" | "purchase";
 
 /** E-mail si on l'a sous la main, sinon le `userId` posé sur le contact à l'inscription (évite une requête DB dans les routes chaudes). */

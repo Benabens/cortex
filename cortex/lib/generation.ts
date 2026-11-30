@@ -1,4 +1,5 @@
 import { jobSpec, launchGate } from "@/lib/billing/limits";
+import { reportFormatRequired } from "@/lib/failure-report";
 import { ReservationRefused, activeJob, costForJob, createJobExclusive, startWorker, type JobType } from "@/lib/jobs";
 import { log } from "@/lib/metrics";
 import { preflightGeneration } from "@/lib/preflight";
@@ -34,7 +35,10 @@ export async function startGenerationJob(type: JobType, target?: string): Promis
     // Un examen blanc suit le format du cours ; inconnu, il n'est jamais inventé (lib/exam-format).
     if (type === "exam") {
       const plan = planMockExam(requestedFormat(await resolveExamFormat(), targetKind(target)), {});
-      if (plan.generator === "none") return { ok: false, ...refusal(409, "course_exam_format_missing") };
+      if (plan.generator === "none") {
+        reportFormatRequired("web");
+        return { ok: false, ...refusal(409, "course_exam_format_missing") };
+      }
     }
     const issue = await preflightGeneration(type, target);
     return issue && { ok: false, ...issue };

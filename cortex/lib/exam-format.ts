@@ -15,6 +15,7 @@
  */
 
 import { currentCourse } from "@/db/client";
+import { reportFormatFailure } from "@/lib/failure-report";
 import type { SurveyedLayout } from "@/lib/exam-layout-survey";
 import { q } from "@/db/q";
 import { updateCourseRow } from "@/db/courses-store";
@@ -384,7 +385,8 @@ export async function courseMaterialTitles(): Promise<string[]> {
     // Jamais un nom de fichier (« S_ance_1_…_slides_01.00.md ») : il devenait le sujet affiché d'un QCM (job 14 de HUM-285).
     const titles = rows.filter((r) => !excluded.has(Number(r.id))).map((r) => materialLabel(sanitizeCorpus(r.title).replace(/\s+/g, " ").trim().slice(0, 120)));
     return [...new Set(titles.filter((t): t is string => !!t))];
-  } catch {
+  } catch (e) {
+    reportFormatFailure("format_titles", e);
     return [];
   }
 }
@@ -395,7 +397,8 @@ async function corpusSample(cap = 30_000): Promise<string> {
       `SELECT i.text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type NOT IN ('final','midterm') ORDER BY s.recency_weight DESC, s.id, i.id LIMIT 200`,
     );
     return rows.map((r) => r.text).join("\n").slice(0, cap);
-  } catch {
+  } catch (e) {
+    reportFormatFailure("format_corpus", e);
     return "";
   }
 }
@@ -423,7 +426,8 @@ export async function readStoredProfile(): Promise<StoredProfile | null> {
     await q.ensureTable("format_profile");
     const r = await q.get<{ json: string }>(`SELECT json FROM format_profile ORDER BY id DESC LIMIT 1`);
     return r ? cleanProfile(JSON.parse(r.json) as StoredProfile) : null;
-  } catch {
+  } catch (e) {
+    reportFormatFailure("format_profile", e);
     return null;
   }
 }
@@ -487,7 +491,9 @@ async function annales(cap = 8000): Promise<{ count: number; finals: number; tex
       `SELECT i.text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type IN ('final','midterm') ORDER BY s.id, i.id LIMIT 40`,
     );
     return { count, finals, text: rows.map((r) => r.text).join("\n").slice(0, cap) };
-  } catch {
+  } catch (e) {
+    // Annales illisibles : le format retombe sur « inconnu » comme un cours sans annale.
+    reportFormatFailure("format_annales", e);
     return { count: 0, finals: 0, text: "" };
   }
 }
@@ -701,7 +707,7 @@ export async function courseLanguageName(): Promise<string> {
 
 /** Code de la langue de l'examen RÉSOLU du cours courant (annales, déclaration, supports). */
 export async function courseLanguage(): Promise<string> {
-  return (await resolveExamFormat().catch(() => null))?.language ?? examLanguageFor(currentCourse());
+  return (await resolveExamFormat().catch((e) => { reportFormatFailure("format_resolve", e); return null; }))?.language ?? examLanguageFor(currentCourse());
 }
 
 /**
@@ -772,7 +778,7 @@ export function targetKind(target: string | null | undefined): ExamKind | null {
  * défaut (audit 3, P1-3 et P1-4 : « 180 minutes » pour un QCM déclaré de 75).
  */
 export async function examDurationMin(): Promise<number | null> {
-  const known = await resolveExamFormat().catch(() => null);
+  const known = await resolveExamFormat().catch((e) => { reportFormatFailure("format_resolve", e); return null; });
   return durationOf(known ?? formatContextFor(currentCourse()));
 }
 
