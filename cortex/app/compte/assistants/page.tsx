@@ -5,7 +5,7 @@ import { ArrowLeft, ChevronDown, ExternalLink } from "lucide-react";
 import styles from "@/app/secondary.module.css";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { MCP_WEBSITE_URL, mcpUrl } from "@/lib/mcp/identity";
+import { MCP_CHATGPT_PLUGIN_URL, MCP_CLAUDE_DIRECTORY_URL, MCP_WEBSITE_URL, mcpUrl } from "@/lib/mcp/identity";
 import { assistantPrompt, clientGuides, type ClientGuide } from "@/lib/mcp/install-guide";
 import { TOOLS } from "@/lib/mcp/registry";
 import { issuerFor } from "@/lib/oauth/config";
@@ -131,6 +131,24 @@ export default async function AssistantsPage() {
         </section>
       ) : (
         <>
+          <section className="d2-card p-5 sm:p-6" aria-labelledby="directories-title">
+            <h2 id="directories-title" className="text-xl font-semibold text-ink-1">{t("assistants.directoriesTitle")}</h2>
+            <p className="mt-1 max-w-2xl text-[0.9rem] text-ink-2">
+              {t("assistants.directoriesHint")}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Button variant="primary" href={MCP_CLAUDE_DIRECTORY_URL} target="_blank" rel="noopener noreferrer">
+                {t("assistants.addFromClaude")}
+                <ExternalLink className="size-3.5" strokeWidth={2.25} aria-hidden="true" />
+              </Button>
+              <Button variant="primary" href={MCP_CHATGPT_PLUGIN_URL} target="_blank" rel="noopener noreferrer">
+                {t("assistants.openInChatGPT")}
+                <ExternalLink className="size-3.5" strokeWidth={2.25} aria-hidden="true" />
+              </Button>
+            </div>
+            <p className="mt-3 text-[0.82rem] text-ink-3">{t("assistants.orManual")}</p>
+          </section>
+
           <section className="d2-card p-5 sm:p-6" aria-labelledby="address-title">
             <h2 id="address-title" className="text-xl font-semibold text-ink-1">{t("assistants.addressTitle")}</h2>
             <p className="mt-1 max-w-2xl text-[0.9rem] text-ink-2">
