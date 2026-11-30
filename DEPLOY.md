@@ -565,7 +565,7 @@ argument. Banc d'essai, sans rien de réel : `bash scripts/resend-ben.test.sh`.
   avec `OPS_DIGEST_ENABLED=1`, le serveur passe chaque jour à 8 h (heure de
   Zurich, `OPS_DIGEST_HOUR`). Un mail part seulement si un seuil est franchi sur
   les dernières 24 h ; le lundi, il part toujours, avec le bilan des 7 derniers
-  jours : volumes, échecs, remboursements, coût du modèle face au facturé, durées,
+  jours : volumes, échecs, remboursements, examens incomplets par cause, coût du modèle face au facturé, durées,
   étudiants touchés, pistes d'optimisation. Destinataire : `OPS_DIGEST_TO`, à
   défaut celui des alertes de dépense. Un seul envoi par jour, même avec plusieurs
   instances (clé `ops_digest:<jour>` dans `app_meta`, seule écriture du bilan).
@@ -576,6 +576,7 @@ argument. Banc d'essai, sans rien de réel : `bash scripts/resend-ben.test.sh`.
   |---|---|---|
   | `OPS_ALERT_FAIL_RATE` / `OPS_ALERT_FAIL_MIN_JOBS` | `0.05` / `5` | plus de 5 % d'échecs sur au moins 5 jobs terminés |
   | `OPS_ALERT_REFUNDS_MIN` | `1` | au moins un remboursement automatique |
+  | `OPS_ALERT_INCOMPLETE_RATE` / `OPS_ALERT_INCOMPLETE_MIN_JOBS` | `0.1` / `5` | plus de 10 % d'examens livrés incomplets sur au moins 5 examens livrés ; le mail cite les causes du manque (`llm_timeout`, `llm_bad_output`, `llm_refusal`, `llm_provider_unreachable`, `spend_cap`, `verification_failed`…, lib/shortfall-cause) |
   | `OPS_ALERT_SLOW_FACTOR` / `OPS_ALERT_SLOW_MIN_JOBS` | `2` / `3` | un job plus de 2 × la médiane de son type (7 jours, au moins 3 jobs) |
   | `OPS_ALERT_COST_CAP_RATIO` | `0.8` | coût du modèle d'un job > 80 % de crédits × `JOB_SPEND_CAP_USD_PER_CREDIT` |
   | `OPS_ALERT_STUCK_MIN` | `60` | un job « running » sans mise à jour depuis 60 min |
