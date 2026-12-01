@@ -5,6 +5,7 @@ import { errorText } from "@/lib/i18n/user-error";
 import { CHUNK_MAX_CHARS, CHUNKED_MAX_BYTES, UploadError, UPLOAD_TTL_S, issueUpload } from "@/lib/method/upload";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
 import { ToolError, codeForStatus, defineTool } from "../tool";
+import { shQuote } from "@/lib/shell-quote";
 
 const output = z.object({
   status: z.enum(["ready"]),
@@ -34,7 +35,6 @@ export function uploadToolError(e: unknown): never {
 const MINUTES = Math.round(UPLOAD_TTL_S / 60);
 const MAX_MB = SOURCE_MAX_BYTES / 1024 / 1024;
 /** Nom entre guillemets simples pour un shell POSIX (aucune substitution possible). */
-const shellQuote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 
 export default defineTool({
   name: "request_upload",
@@ -72,7 +72,7 @@ export default defineTool({
         expires_at: t.expiresAt,
         max_bytes: t.maxBytes,
         how_to: {
-          shell: `curl -sS -T ${shellQuote(t.filename)} '${t.url}'`,
+          shell: `curl -sS -T ${shQuote(t.filename)} '${t.url}'`,
           browser: `(async () => { const blob = await (await fetch(FILE_URL, { credentials: "include" })).blob(); ` +
             `return (await fetch(${JSON.stringify(t.url)}, { method: "PUT", body: blob })).json(); })()`,
           small_files: `send_upload_chunk(upload_url, part, parts, data_base64): parts of at most ${CHUNK_MAX_CHARS} base64 characters, ` +

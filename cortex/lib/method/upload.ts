@@ -14,8 +14,8 @@ import { UserFacingError, errorText } from "@/lib/i18n/user-error";
 
 /**
  * UPLOAD PAR L'ASSISTANT (B10) — les supports d'un cours sont souvent derrière une connexion
- * (plateforme de cours) : le serveur ne peut pas les lire, l'assistant de l'étudiant, si
- * (shell de Claude Code ou de Codex, navigateur de l'étudiant). Il demande un ticket par
+ * (plateforme de cours) : le serveur ne peut pas les lire, l'assistant de l'étudiant si, depuis
+ * son shell (Claude Code, Codex) ou le navigateur de l'étudiant. Il demande un ticket par
  * l'outil MCP request_upload, puis envoie le fichier à l'URL rendue :
  *
  *   curl -T cours.pdf <url>                 (PUT, corps brut)

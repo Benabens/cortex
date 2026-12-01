@@ -15,6 +15,8 @@ export const dynamic = "force-dynamic";
  * assistant qui pilote le navigateur de l'étudiant envoie depuis la page de la plateforme
  * de cours, d'une autre origine. Réponses en anglais (textes dans lib/method/upload et
  * errorText("en")) : c'est l'assistant qui les lit, comme les sorties des outils MCP.
+ * Pas de `withBodyLimit` : il rendrait le 413 dans la langue du navigateur et SANS les en-têtes
+ * CORS (illisible depuis une autre origine) ; PayloadTooLarge est un UserFacingError, traité ici.
  */
 
 const CORS = {
