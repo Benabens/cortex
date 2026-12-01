@@ -58,13 +58,21 @@ function design(prompt: string): string {
 function verify(prompt: string): string {
   return JSON.stringify({ results: blocks(prompt).map(({ index, body }) => {
     const opts = [...body.matchAll(/^\s+\((\d+)\) (.*)$/gm)];
+    const contested = verifyPassUpTo != null && Number(/Question (\d+) :/.exec(body)?.[1] ?? 0) > verifyPassUpTo;
     return {
-      index, correct: [Number(opts.find((m) => m[2].startsWith(KEY))?.[1] ?? 0)], ok: true, discrimination: 4, name_only: false, issue: "",
+      index, correct: [Number(opts.find((m) => (contested ? !m[2].startsWith(KEY) : m[2].startsWith(KEY)))?.[1] ?? 0)], ok: true, discrimination: 4, name_only: false, issue: "",
       course_terms: [], off_course: "", off_course_terms: [], off_course_options: [], off_course_key: false, off_matter: "",
       trivial_distractors: [], definition_mismatch: "",
     };
   }) });
 }
+
+/** Nombre de lots conçus avant que le fournisseur tombe en panne (null : jamais). */
+let designOk: number | null = null;
+/** QCM confirmés à l'aveugle jusqu'à ce numéro ; au-delà, la clé est contestée (null : tous confirmés). */
+let verifyPassUpTo: number | null = null;
+/** Statut HTTP des appels hors QCM (architecte des ouvertes) : 401 = accès refusé, un arrêt net (null : réponse vide). */
+let otherStatus: number | null = null;
 
 let llm: http.Server;
 before(async () => {
@@ -86,8 +94,17 @@ before(async () => {
         text = JSON.stringify({ verdicts: bs.map(({ index }) => ({ index, key: true, offCourse: false, trivial: [] })), notions: [], duplicates: [] });
       }
       else if (/"results"/.test(content)) { calls.verify++; text = verify(content); }
-      else if (/"items"/.test(content)) { calls.design++; text = design(content); }
-      else calls.other++;
+      else if (/"items"/.test(content)) {
+        calls.design++;
+        // Fournisseur en panne au-delà de `designOk` lots conçus : HTTP 500, sans réessai (LLM_MAX_RETRIES=0).
+        if (designOk != null && calls.design > designOk) { res.statusCode = 500; res.end("{}"); return; }
+        text = design(content);
+      }
+      else {
+        calls.other++;
+        // Architecte des questions ouvertes (et tout autre appel) : refusé si demandé.
+        if (otherStatus != null) { res.statusCode = otherStatus; res.end("{}"); return; }
+      }
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ choices: [{ message: { content: text }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 10 } }));
     });
@@ -108,10 +125,14 @@ after(async () => {
 
 function resetCalls() {
   for (const k of Object.keys(calls) as (keyof typeof calls)[]) calls[k] = 0;
+  designOk = null;
+  verifyPassUpTo = null;
+  otherStatus = null;
   designedStems.length = 0;
   auditedStems.length = 0;
 }
 const llmCalls = () => Object.values(calls).reduce((s, n) => s + n, 0);
+const designedSoFar = () => designed;
 
 const NOTIONS = Array.from({ length: 24 }, (_, i) => `Notion fictive ${String.fromCharCode(65 + i)}`);
 
@@ -235,4 +256,85 @@ test("point de reprise d'une autre composition : ignoré, l'examen est conçu à
   const run2 = await generate(id, { count: 8, openCount: 0, checkpoint: store(other) });
   assert.equal(run2.r.count, 8);
   assert.equal(calls.design, 2, "8 QCM conçus à neuf");
+});
+
+/**
+ * CAUSE D'UN MANQUE APRÈS REPRISE — limite de #17 : un QCM repris après une coupure perdait la
+ * cause relevée avant elle (« unknown » dans Sentry et dans le bilan d'exploitation). La cause de
+ * chaque question perdue suit le point de reprise et revient à la reprise.
+ */
+test("reprise après l'enregistrement : le manque garde la panne du modèle relevée avant la coupure", async () => {
+  const id = await course();
+  const first = store();
+  designOk = 1; // le premier lot passe, le fournisseur tombe ensuite
+  const run1 = await generate(id, { count: 12, openCount: 0, checkpoint: first });
+  assert.ok(run1.r.count < 12, `le lot en panne laisse un manque : ${run1.steps.join("\n")}`);
+  assert.equal(run1.r.shortfallCause, "llm_provider_unreachable", "HTTP 500 : fournisseur injoignable");
+  const cut = first.saves.findLast((s) => s.final?.examId != null);
+  assert.ok(cut, "point de reprise après l'enregistrement");
+
+  resetCalls();
+  const run2 = await generate(id, { count: 12, openCount: 0, checkpoint: store(cut) });
+  assert.equal(llmCalls(), 0, `aucun appel : ${JSON.stringify(calls)}`);
+  assert.equal(run2.r.count, run1.r.count);
+  assert.equal(run2.r.shortfallCause, "llm_provider_unreachable", "la cause relevée avant la coupure n'est pas perdue");
+});
+
+test("reprise après l'enregistrement : un manque dû aux contrôles reste « verification_failed »", async () => {
+  const id = await course();
+  const first = store();
+  verifyPassUpTo = designedSoFar() + 5; // cinq QCM confirmés, les suivants contestés
+  const run1 = await generate(id, { count: 12, openCount: 0, checkpoint: first });
+  const detail = run1.steps.join("\n");
+  assert.ok(run1.r.count < 12, detail);
+  assert.equal(run1.r.shortfallCause, "verification_failed", detail);
+  const cut = first.saves.findLast((s) => s.final?.examId != null);
+  assert.ok(cut);
+
+  resetCalls();
+  const run2 = await generate(id, { count: 12, openCount: 0, checkpoint: store(cut) });
+  assert.equal(llmCalls(), 0, `aucun appel : ${JSON.stringify(calls)}`);
+  assert.equal(run2.r.shortfallCause, "verification_failed");
+});
+
+test("reprise pendant la conception : un lot en panne refait avec succès ne laisse pas sa panne au manque", async () => {
+  const id = await course();
+  const first = store();
+  designOk = 1; // le second lot tombe (HTTP 500)
+  await generate(id, { count: 12, openCount: 0, checkpoint: first });
+  // Coupé après l'échec du second lot, avant la vérification.
+  const cut = first.saves.findLast((s) => s.designed && !s.verified && s.designed.items[0] && !s.designed.items[1]);
+  assert.ok(cut, "point de reprise après le lot en panne");
+
+  resetCalls();
+  verifyPassUpTo = designedSoFar(); // le fournisseur répond de nouveau, mais les QCM reconçus sont contestés
+  const run2 = await generate(id, { count: 12, openCount: 0, checkpoint: store(cut) });
+  const detail = run2.steps.join("\n");
+  assert.ok(calls.design >= 1, "le lot en panne est refait");
+  assert.ok(run2.r.count < 12, detail);
+  assert.equal(run2.r.shortfallCause, "verification_failed", `la panne d'avant la coupure est réparée : le manque vient des contrôles\n${detail}`);
+});
+
+test("ouverte arrêtée net (accès refusé) : le comblement des QCM n'a pas lieu, le manque porte cet arrêt", async () => {
+  const id = await course();
+  verifyPassUpTo = designedSoFar() + 5; // des QCM écartés : il faudrait combler
+  otherStatus = 401; // l'architecte de l'ouverte : accès refusé (garde, comme un plafond de dépense)
+  const run = await generate(id, { count: 12, openCount: 1, checkpoint: store() });
+  const detail = run.steps.join("\n");
+  assert.ok(run.r.count < 12, detail);
+  assert.equal(run.r.shortfallCause, "llm_unexpected", `l'arrêt net a empêché de combler, pas les contrôles\n${detail}`);
+});
+
+test("point de reprise d'une image précédente (sans causes) : relu sans erreur, aucune cause inventée", async () => {
+  const id = await course();
+  const first = store();
+  verifyPassUpTo = designedSoFar() + 5;
+  await generate(id, { count: 12, openCount: 0, checkpoint: first });
+  const saved = first.saves.findLast((s) => s.final?.examId != null)!;
+  const old = { ...saved };
+  delete old.causes;
+  resetCalls();
+  const run2 = await generate(id, { count: 12, openCount: 0, checkpoint: store(old) });
+  assert.equal(llmCalls(), 0, `repris sans appel : ${JSON.stringify(calls)}`);
+  assert.equal(run2.r.shortfallCause, "unknown", "l'ancienne image ne relevait rien : rien n'est deviné");
 });

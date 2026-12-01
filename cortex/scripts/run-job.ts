@@ -42,9 +42,10 @@ heartbeatJob(jobId).catch(() => {});
  * fichier) : en stockage objet, ce que le job a écrit doit partir au seau AVANT
  * la sortie du process. `finish` rend donc la main à withLocalDir, qui envoie
  * puis sort ; le chemin qui l'appelle reste suspendu jusque-là. Hors de cette
- * portée (échec au démarrage), elle sort tout de suite.
+ * portée (échec au démarrage, drill et correction sans fichiers), elle sort dès les
+ * événements Sentry partis (exitFlushed).
  */
-let settle: (code: number) => void = (code) => process.exit(code);
+let settle: (code: number) => void = (code) => void exitFlushed(code);
 function finish(code: number): Promise<never> {
   settle(code);
   return new Promise<never>(() => {});
@@ -59,7 +60,7 @@ async function fail(msg: string, info: JobError = userError("job_failed"), opts:
   // par l'utilisateur, ou déjà livré : cancelJob a statué, on sort sans rien écraser.
   // Un drill a déjà appliqué la règle des aides (lib/drill-job) : opts.refund = false.
   const { recordJobFailure } = await import("../lib/jobs");
-  if ((await recordJobFailure(jobId, msg, info, opts).catch(() => "failed")) === "skipped") process.exit(0);
+  if ((await recordJobFailure(jobId, msg, info, opts).catch(() => "failed")) === "skipped") return exitFlushed(0);
   // L'envoi est asynchrone et le worker sort juste après : sans attente, l'erreur partait avec lui.
   try {
     const { flushErrorTracking } = await import("../lib/observability");
@@ -187,7 +188,7 @@ async function main() {
   }
   const job = await getJob(jobId);
   if (!job) { console.error("job introuvable: " + jobId); return finish(1); }
-  if (job.status === "canceled") process.exit(0);
+  if (job.status === "canceled") await exitFlushed(0);
   // Attribution des appels LLM de ce job (colonnes job_id/call_site de llm_usage).
   const reservation = await q.get<{ credit_ref: string | null }>(`SELECT credit_ref FROM jobs WHERE id = ?`, jobId);
   setCurrentJob(jobId, job.type, reservation?.credit_ref ?? null);
@@ -272,7 +273,7 @@ async function main() {
       const { detectFormat } = await import("../lib/format");
       const onStep = async (s: string, p: number) => {
         const j = await getJob(jobId);
-        if (j?.status === "canceled") { await logJob(jobId, "Annulé."); process.exit(0); }
+        if (j?.status === "canceled") { await logJob(jobId, "Annulé."); await exitFlushed(0); }
         await setJob(jobId, stepFields(s, p, (x) => (x >= 100 ? "done" : "running")));
         await logJob(jobId, s);
       };
@@ -301,7 +302,7 @@ async function main() {
       } catch {}
       const onStep = async (s: string, p: number) => {
         const j = await getJob(jobId);
-        if (j?.status === "canceled") { await logJob(jobId, "Annulé."); process.exit(0); }
+        if (j?.status === "canceled") { await logJob(jobId, "Annulé."); await exitFlushed(0); }
         await setJob(jobId, stepFields(s, p, (x) => (x >= 100 ? "done" : "running")));
         await logJob(jobId, s);
       };
@@ -338,7 +339,7 @@ async function main() {
     try {
       const onStep = async (s: string, p: number) => {
         const j = await getJob(jobId);
-        if (j?.status === "canceled") { await logJob(jobId, "Annulé."); process.exit(0); }
+        if (j?.status === "canceled") { await logJob(jobId, "Annulé."); await exitFlushed(0); }
         await setJob(jobId, stepFields(s, p, (x) => (x >= 100 ? "done" : "running")));
         await logJob(jobId, s);
       };
@@ -366,7 +367,7 @@ async function main() {
 
   const onStep = async (s: string, p: number) => {
     const j = await getJob(jobId);
-    if (j?.status === "canceled") { await logJob(jobId, "Annulé."); process.exit(0); }
+    if (j?.status === "canceled") { await logJob(jobId, "Annulé."); await exitFlushed(0); }
     await setJob(jobId, stepFields(s, p, (x) => (x >= 100 ? "done" : x >= 92 ? "compiling" : x >= 45 ? "verifying" : "running")));
     await logJob(jobId, s);
   };
@@ -449,7 +450,20 @@ async function runWithCourseFiles(): Promise<void> {
     } catch {}
     code = 1;
   }
+  await exitFlushed(code);
+}
+
+/**
+ * TOUTE sortie du worker passe ici, après l'envoi des événements Sentry en attente : un job livré
+ * ou annulé peut en avoir fait (examen incomplet, étape sautée), et l'envoi d'un échec de job
+ * attend la réclamation de sa clé (lib/failure-report). Sans attente, ils partaient avec le process.
+ */
+async function exitFlushed(code: number): Promise<never> {
+  try {
+    const { flushErrorTracking } = await import("../lib/observability");
+    await flushErrorTracking();
+  } catch {}
   process.exit(code);
 }
 
-ensureCoursesLoaded().then(() => FILELESS ? main().then(() => process.exit(0)) : runWithCourseFiles()).catch(failWith);
+ensureCoursesLoaded().then(() => FILELESS ? main().then(() => exitFlushed(0)) : runWithCourseFiles()).catch(failWith);

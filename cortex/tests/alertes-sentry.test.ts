@@ -33,7 +33,15 @@ before(async () => {
     }),
   });
 });
-beforeEach(() => { captured.length = 0; });
+/** Un échec de job part après la réclamation de sa clé (lib/failure-report) : on attend qu'il parte. */
+async function delivered(): Promise<void> {
+  const { flushErrorTracking } = await import("../lib/observability");
+  await flushErrorTracking();
+}
+beforeEach(async () => {
+  await delivered(); // rien d'un test précédent n'arrive dans le suivant
+  captured.length = 0;
+});
 after(async () => {
   const { resetErrorTrackingForTests } = await import("../lib/observability");
   resetErrorTrackingForTests();
@@ -249,6 +257,7 @@ test("job abandonné par la réconciliation (worker mort, tentatives épuisées)
       "qcm", null, nowStr(-180_000), nowStr(-180_000),
     );
     await jobs.reconcileStaleJobs();
+    await delivered();
     const row = await q.get<{ status: string }>(`SELECT status FROM jobs WHERE id = ?`, id);
     assert.equal(row?.status, "error");
     const alert = captured.find((c) => c.tags.area === "jobs");

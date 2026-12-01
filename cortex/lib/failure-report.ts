@@ -3,8 +3,9 @@ import { currentCourse, hasCourseContext } from "@/db/client";
 import { currentUser } from "@/db/context";
 import { tryGetCourse } from "@/lib/courses";
 import { currentJob } from "@/lib/billing/usage-context";
+import { claimOnce, forgetClaims, settleClaim } from "@/lib/claim-once";
 import type { IngestReport } from "@/lib/ingest-report";
-import { alertDue, captureError, markReported } from "@/lib/observability";
+import { alertDue, captureError, errorTrackingActive, markReported, trackPendingCapture } from "@/lib/observability";
 import { SPEND_CODES, shortfallCauseOf } from "@/lib/shortfall-cause";
 
 /**
@@ -16,6 +17,11 @@ import { SPEND_CODES, shortfallCauseOf } from "@/lib/shortfall-cause";
  * Ce qui part : des étiquettes techniques et une empreinte de compte. Ce qui ne part jamais :
  * e-mail, identifiant de compte, nom ou contenu de cours (le message de l'exception est une
  * phrase fixe fabriquée ici ; le détail reste dans le journal du job).
+ *
+ * Dans un job : au plus UN événement par job et par groupe Sentry (nature et code), même si la
+ * panne est vue par plusieurs endroits du code ou par le worker repris après une coupure (limite
+ * de #17). La clé est réclamée dans la base partagée (lib/claim-once) avant l'envoi ; hors job
+ * (route, connecteur), rien ne change.
  */
 export type FailureKind =
   /** Job en échec définitif (worker) : l'étudiant n'a rien reçu. */
@@ -54,6 +60,8 @@ export type FailureReport = {
   extra?: Record<string, string>;
   /** L'exception d'origine, quand elle existe : relevée plus haut (route, outil MCP), elle ne refait pas d'événement. */
   exception?: unknown;
+  /** Le job touché, quand ce n'est pas celui du process (réconciliation, serveur) ; sinon le job courant. */
+  jobId?: number | string;
 };
 
 export type CourseKind = "curated" | "generic" | "unknown";
@@ -81,8 +89,13 @@ export function jobFailureLevel(code: string): "error" | "warning" {
  * hachés ne la retrouve pas. Même compte → même empreinte : Sentry compte les étudiants touchés.
  */
 export function userHash(userId: string): string {
+  return secretHash(`sentry-user:${userId}`).slice(0, 12);
+}
+
+/** HMAC par le secret du serveur : sans lui, l'empreinte ne se retrouve pas depuis l'identifiant. */
+function secretHash(s: string): string {
   const key = process.env.AUTH_SECRET?.trim() || "cortex-local-sans-secret";
-  return crypto.createHmac("sha256", key).update(`sentry-user:${userId}`).digest("hex").slice(0, 12);
+  return crypto.createHmac("sha256", key).update(s).digest("hex");
 }
 
 /** Cours à profil curaté (lib/profiles) ou générique ; inconnu hors contexte de cours. */
@@ -103,8 +116,12 @@ function token(s: string | undefined, fallback = "none"): string {
   return t || fallback;
 }
 
-/** Envoie l'événement (no-op sans SENTRY_DSN). Ne lève jamais. */
-export function reportFailure(f: FailureReport): void {
+/**
+ * Envoie l'événement (no-op sans SENTRY_DSN). Ne lève jamais. Dans un job, l'envoi attend la
+ * réclamation de sa clé : la promesse se résout une fois l'événement parti ou écarté, et
+ * flushErrorTracking l'attend aussi (un worker qui sort ne le perd pas).
+ */
+export function reportFailure(f: FailureReport): Promise<void> {
   try {
     const code = token(f.code);
     // Même vocabulaire partout : la réservation d'une aide dit « assist_drill », le job « drill ».
@@ -122,12 +139,55 @@ export function reportFailure(f: FailureReport): void {
     });
     markReported(f.exception);
     const what = jobType === "-" ? f.failure : `${f.failure} (${jobType})`;
-    captureError(new Error(`Échec étudiant : ${what}, code ${code}`), tags, {
+    const send = () => captureError(new Error(`Échec étudiant : ${what}, code ${code}`), tags, {
       level: f.level,
       fingerprint: ["cortex", f.failure, jobType, code],
     });
+    const jobId = f.jobId ?? currentJob()?.id;
+    if (jobId == null || jobId === "" || !errorTrackingActive()) {
+      send();
+      return Promise.resolve();
+    }
+    const key = jobFailureKey(jobId, f.failure, code);
+    // Déjà vue par ce process : la base n'est pas relue.
+    if (!alertDue(key, JOB_DEDUP_TTL_MS)) return Promise.resolve();
+    const sent = firstForJob(key).then((first) => { if (first) send(); });
+    trackPendingCapture(sent);
+    return sent;
   } catch {
     /* le suivi d'erreurs ne doit jamais casser le chemin d'exécution */
+    return Promise.resolve();
+  }
+}
+
+/** Durée de vie du dédoublonnage par job : bien plus que la vie d'un job, reprises comprises. */
+const JOB_DEDUP_TTL_MS = 24 * 3600_000;
+const JOB_DEDUP_PREFIX = "failure-report:";
+
+/**
+ * Clé d'un échec de job : le job dans son tenant (compte × cours, haché par le secret du serveur :
+ * ni e-mail ni nom de cours dans la base), la nature et le code — un groupe Sentry.
+ */
+function jobFailureKey(jobId: number | string, failure: FailureKind, code: string): string {
+  const job = secretHash(`failure-job:${currentUser()}\0${hasCourseContext() ? currentCourse() : "-"}\0${jobId}`).slice(0, 24);
+  return `${JOB_DEDUP_PREFIX}${job}:${failure}:${code}`;
+}
+
+/**
+ * Premier signalement de la clé, tous process confondus (lib/claim-once) ? Les clés de plus de
+ * JOB_DEDUP_TTL_MS sont oubliées d'abord, au plus une fois par heure et par process (un worker par
+ * job : une fois par job). Base injoignable : oui — l'alerte part, bornée à une par process, plutôt
+ * que de se perdre avec la panne qu'elle signale.
+ */
+async function firstForJob(key: string): Promise<boolean> {
+  try {
+    if (alertDue("failure-report:forget-claims")) await forgetClaims(JOB_DEDUP_PREFIX, JOB_DEDUP_TTL_MS);
+    const claim = await claimOnce(key);
+    if (claim.state !== "won") return false;
+    await settleClaim(key, claim.token, `sent ${new Date().toISOString()}`);
+    return true;
+  } catch {
+    return true;
   }
 }
 
@@ -136,15 +196,15 @@ export function reportFailure(f: FailureReport): void {
  * lecteur se lirait ici chez tous à la fois. Un PDF chiffré ou sans texte est un fait du fichier,
  * pas une panne : pas d'alerte. Un événement par ingestion, jamais de nom de fichier.
  */
-export function reportIngestProblems(report: IngestReport | null | undefined, jobType: string): void {
+export function reportIngestProblems(report: IngestReport | null | undefined, jobType: string): Promise<void> {
   const unreadable = report?.files.filter((f) => f.status === "unreadable").length ?? 0;
-  if (!unreadable) return;
-  reportFailure({ failure: "ingest_files_failed", level: "warning", code: "unreadable", jobType, extra: { files_unreadable: String(unreadable) } });
+  if (!unreadable) return Promise.resolve();
+  return reportFailure({ failure: "ingest_files_failed", level: "warning", code: "unreadable", jobType, extra: { files_unreadable: String(unreadable) } });
 }
 
 /** PDF du corrigé non compilé (exam-latex, qcm-latex) : l'examen est livré, le corrigé PDF manque. */
-export function reportAnswerKeyPdfFailure(): void {
-  reportFailure({ failure: "answer_key_pdf_failed", level: "warning", code: "answer_key_pdf" });
+export function reportAnswerKeyPdfFailure(): Promise<void> {
+  return reportFailure({ failure: "answer_key_pdf_failed", level: "warning", code: "answer_key_pdf" });
 }
 
 /**
@@ -164,26 +224,26 @@ function causeOf(exception: unknown): string {
  * événement par heure, par site et par cause, dans ce process — le serveur web ; un worker (un
  * process par job) en envoie un par job au plus. `step` : nom de site fixe.
  */
-function reportSiteFailure(failure: "sources_failed" | "format_failed", step: string, exception?: unknown): void {
+function reportSiteFailure(failure: "sources_failed" | "format_failed", step: string, exception?: unknown): Promise<void> {
   const code = (exception as { code?: unknown } | null)?.code;
   // Job annulé par l'étudiant, plafond de dépense atteint : des arrêts voulus, pas des pannes.
-  if (code === "ABORTED" || (typeof code === "string" && SPEND_CODES.has(code))) return;
+  if (code === "ABORTED" || (typeof code === "string" && SPEND_CODES.has(code))) return Promise.resolve();
   const cause = causeOf(exception);
-  if (!alertDue(`failure:${failure}:${step}:${cause}`)) return;
-  reportFailure({ failure, level: "warning", code: step, extra: { cause }, exception });
+  if (!alertDue(`failure:${failure}:${step}:${cause}`)) return Promise.resolve();
+  return reportFailure({ failure, level: "warning", code: step, extra: { cause }, exception });
 }
 
 /**
  * Extraits de cours indisponibles : recherche plein texte, lecture du corpus, OCR d'une page.
  * L'appelant garde son repli (liste vide) ; Sentry n'apprend que le site et le code de l'erreur.
  */
-export function reportSourceFailure(step: string, exception?: unknown): void {
-  reportSiteFailure("sources_failed", step, exception);
+export function reportSourceFailure(step: string, exception?: unknown): Promise<void> {
+  return reportSiteFailure("sources_failed", step, exception);
 }
 
 /** Format d'examen non lu : supports illisibles, lecture des indices par le modèle en échec. */
-export function reportFormatFailure(step: string, exception?: unknown): void {
-  reportSiteFailure("format_failed", step, exception);
+export function reportFormatFailure(step: string, exception?: unknown): Promise<void> {
+  return reportSiteFailure("format_failed", step, exception);
 }
 
 /**
@@ -191,22 +251,22 @@ export function reportFormatFailure(step: string, exception?: unknown): void {
  * étudiant bloqué. Un événement par étudiant et par porte (web, connecteur) et par heure : Sentry
  * compte les étudiants touchés, un client qui reboucle n'en fait pas cent.
  */
-export function reportFormatRequired(origin: "web" | "mcp"): void {
+export function reportFormatRequired(origin: "web" | "mcp"): Promise<void> {
   try {
-    if (!alertDue(`failure:format_required:${origin}:${userHash(currentUser())}`)) return;
+    if (!alertDue(`failure:format_required:${origin}:${userHash(currentUser())}`)) return Promise.resolve();
   } catch { /* hors contexte de compte : pas de bridage par étudiant */ }
-  reportFailure({ failure: "format_failed", level: "warning", code: "format_required", extra: { origin } });
+  return reportFailure({ failure: "format_failed", level: "warning", code: "format_required", extra: { origin } });
 }
 
 /**
  * Étape de contrôle sautée en cours de job parce que l'appel au modèle a échoué : le résultat
  * part quand même, moins vérifié. `step` est un nom de site fixe (jamais un message).
  */
-export function reportDegraded(step: string, exception?: unknown): void {
+export function reportDegraded(step: string, exception?: unknown): Promise<void> {
   const code = (exception as { code?: unknown } | null)?.code;
   // Job annulé par l'étudiant : l'appel en vol s'arrête, ce n'est pas une étape sautée.
-  if (code === "ABORTED") return;
-  reportFailure({
+  if (code === "ABORTED") return Promise.resolve();
+  return reportFailure({
     failure: "generation_degraded", level: "warning", code: step,
     extra: { cause: typeof code === "string" ? code : "unknown" }, exception,
   });

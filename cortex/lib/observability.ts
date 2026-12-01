@@ -74,6 +74,20 @@ export async function initErrorTracking(
   }
 }
 
+/** Le suivi d'erreurs est-il actif (SENTRY_DSN posé, SDK chargé) ? Sinon, un événement n'irait nulle part. */
+export function errorTrackingActive(): boolean {
+  return !!_sentry?.captureException;
+}
+
+/** Envois différés en cours (lib/failure-report : un échec de job attend la réclamation de sa clé). */
+const _pending = new Set<Promise<unknown>>();
+
+/** Suit un envoi différé : flushErrorTracking l'attend avant de vider la file du SDK. */
+export function trackPendingCapture(p: Promise<unknown>): void {
+  _pending.add(p);
+  p.catch(() => {}).finally(() => _pending.delete(p));
+}
+
 /** Compte `e` comme déjà envoyée : signalée sous une autre forme (lib/failure-report), elle ne repart pas. */
 export function markReported(e: unknown): void {
   if (e && typeof e === "object") _reported.add(e);
@@ -131,14 +145,21 @@ export function alertDue(key: string, everyMs = 3600_000): boolean {
 export function resetErrorTrackingThrottleForTests(): void { _lastAlertAt.clear(); }
 
 /**
- * Attend l'envoi des erreurs en file (au plus `timeoutMs`). L'envoi du SDK est
- * asynchrone : un worker qui appelle process.exit juste après captureError
- * perdait l'événement. No-op si le suivi n'est pas actif ; ne lève jamais.
+ * Attend l'envoi des erreurs en file (au plus `timeoutMs` en tout). L'envoi du SDK
+ * est asynchrone : un worker qui appelle process.exit juste après captureError
+ * perdait l'événement. Les envois différés (trackPendingCapture) sont attendus
+ * d'abord, sur le même délai. No-op si le suivi n'est pas actif ; ne lève jamais.
  */
 export async function flushErrorTracking(timeoutMs = 2_000): Promise<void> {
   if (!_sentry?.flush) return;
   try {
-    await _sentry.flush(timeoutMs);
+    const deadline = Date.now() + timeoutMs;
+    if (_pending.size) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.allSettled([..._pending]), new Promise((r) => { timer = setTimeout(r, timeoutMs); })]);
+      clearTimeout(timer);
+    }
+    await _sentry.flush(Math.max(1, deadline - Date.now()));
   } catch {
     /* idem captureError */
   }
