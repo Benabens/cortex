@@ -484,6 +484,25 @@ export const TABLES: TableSpec[] = [
     ],
   },
   {
+    // Copie des notes .md de l'étudiant (lib/method/notes, méthode B6-B8). La source de vérité est le
+    // dossier sur son ordinateur ; origin = « local » (arrivée par sync_course) ou « cortex » (écrite
+    // ici sans fichiers locaux, ou mise de côté par un conflit : à rapatrier).
+    name: "course_notes",
+    cols: [
+      { name: "path", type: "text", pk: true },
+      { name: "content", type: "text", nn: true },
+      { name: "type", type: "text", nn: true },
+      { name: "matiere", type: "text", nn: true, def: "''" },
+      { name: "semaine", type: "int" },
+      { name: "maj", type: "text", nn: true, def: "''" },
+      { name: "hash", type: "text", nn: true },
+      { name: "bytes", type: "int", nn: true },
+      { name: "updated_at", type: "text", nn: true },
+      { name: "mtime", type: "text" },
+      { name: "origin", type: "text", nn: true },
+    ],
+  },
+  {
     // Cache LLM par hash de contenu — dédup des appels identiques.
     name: "llm_cache",
     cols: [

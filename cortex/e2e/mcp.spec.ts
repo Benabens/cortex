@@ -54,7 +54,7 @@ test("MCP OAuth appelle chaque outil et lie les confirmations au bon compte", as
   const alice = await oauthClient(page, `mcp-alice-${Date.now()}`);
   const tools = await alice.client.listTools();
   expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
-    "add_course_source", "check_answer", "create_course", "generate_drill", "generate_mock_exam", "get_account_status", "get_job_status", "get_results", "get_study_plan", "get_weak_points", "list_courses", "prepare_course", "report_question", "request_upload", "search_course_materials", "send_upload_chunk", "set_exam_format",
+    "add_course_source", "check_answer", "create_course", "generate_drill", "generate_mock_exam", "get_account_status", "get_course_file", "get_job_status", "get_results", "get_student_profile", "get_study_plan", "get_weak_points", "list_courses", "prepare_course", "report_question", "request_upload", "search_course_materials", "send_upload_chunk", "set_exam_format", "start_session", "sync_course", "update_student_profile", "write_course_file",
   ]);
   const args: Record<string, Record<string, unknown>> = {
     add_course_source: { course: alice.course, text: "Les intégrales utilisent des primitives.", title: "Notes E2E", category: "notes" },
@@ -69,6 +69,11 @@ test("MCP OAuth appelle chaque outil et lie les confirmations au bon compte", as
     search_course_materials: { course: alice.course, query: "intégrales" },
     set_exam_format: { course: alice.course, kind: "exercises", question_count: 2, duration_min: 60, language: "fr" },
     request_upload: { course: alice.course, filename: "serie-1.pdf", category: "exercises" },
+    start_session: { role: "lecture", course: alice.course }, get_student_profile: {},
+    update_student_profile: { changes: [{ key: "student.first_name", value: "Alice", provenance: "declared" }] },
+    sync_course: { course: alice.course, files: [{ path: "notes/avancement.md", content: "---\nmatiere: E2E\ntype: avancement\nsemaine: -\nmaj: 2026-12-01\n---\n\n## 2026-12-01 — lecture\n**Done**: e2e\n" }] },
+    write_course_file: { course: alice.course, path: "notes/a-revoir.md", content: "---\nmatiere: E2E\ntype: a-revoir\nsemaine: -\nmaj: 2026-12-01\n---\n\n- piège\n" },
+    get_course_file: { course: alice.course },
   };
   // Un vrai ticket pour send_upload_chunk : un morceau sur deux, rien n'est encore rangé.
   const ticket = await alice.client.callTool({ name: "request_upload", arguments: { course: alice.course, filename: "notes-e2e.md", category: "notes" } }) as CallToolResult;

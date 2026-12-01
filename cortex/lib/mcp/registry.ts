@@ -4,8 +4,10 @@ import createCourse from "./tools/create-course";
 import generateDrill from "./tools/generate-drill";
 import generateMockExam from "./tools/generate-mock-exam";
 import getAccountStatus from "./tools/get-account-status";
+import getCourseFile from "./tools/get-course-file";
 import getJobStatus from "./tools/get-job-status";
 import getResults from "./tools/get-results";
+import getStudentProfile from "./tools/get-student-profile";
 import getStudyPlan from "./tools/get-study-plan";
 import getWeakPoints from "./tools/get-weak-points";
 import listCourses from "./tools/list-courses";
@@ -15,6 +17,10 @@ import requestUpload from "./tools/request-upload";
 import searchCourseMaterials from "./tools/search-course-materials";
 import sendUploadChunk from "./tools/send-upload-chunk";
 import setExamFormat from "./tools/set-exam-format";
+import startSession from "./tools/start-session";
+import syncCourse from "./tools/sync-course";
+import updateStudentProfile from "./tools/update-student-profile";
+import writeCourseFile from "./tools/write-course-file";
 import type { ToolDef } from "./tool";
 
 /**
@@ -25,8 +31,9 @@ import type { ToolDef } from "./tool";
  * ou en double fait échouer le démarrage plutôt qu'un appel chez le client.
  */
 const ALL: ToolDef[] = [
-  addCourseSource, checkAnswer, createCourse, generateDrill, generateMockExam, getAccountStatus, getJobStatus,
-  getResults, getStudyPlan, getWeakPoints, listCourses, prepareCourse, reportQuestion, requestUpload, searchCourseMaterials, sendUploadChunk, setExamFormat,
+  addCourseSource, checkAnswer, createCourse, generateDrill, generateMockExam, getAccountStatus, getCourseFile, getJobStatus,
+  getResults, getStudentProfile, getStudyPlan, getWeakPoints, listCourses, prepareCourse, reportQuestion, requestUpload, searchCourseMaterials,
+  sendUploadChunk, setExamFormat, startSession, syncCourse, updateStudentProfile, writeCourseFile,
 ] as unknown as ToolDef[];
 
 export function validateTools(tools: readonly ToolDef[]): ToolDef[] {
