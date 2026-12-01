@@ -592,7 +592,7 @@ export async function reconcileStaleJobs(): Promise<number> {
       // fail()) → c'est ICI qu'il faut rendre les crédits : rien n'a été livré.
       const back = await refundJobCredits({ id: r.id, type: r.type as JobType }, "failed");
       // Le worker est mort sans passer par fail() : personne d'autre ne le signalera.
-      reportFailure({ failure: "job_abandoned", level: "error", code, jobType: r.type, extra: { credits_back: back > 0 ? "yes" : "no" } });
+      void reportFailure({ failure: "job_abandoned", level: "error", code, jobType: r.type, jobId: r.id, extra: { credits_back: back > 0 ? "yes" : "no" } });
     }
   }
   return fixed;
@@ -826,7 +826,7 @@ export async function refundJobCredits(job: Pick<Job, "id" | "type">, why: "fail
     return back;
   } catch {
     // Jamais bloquant, mais jamais muet : un échec sans remboursement, l'étudiant a payé pour rien.
-    reportFailure({ failure: "refund_failed", level: "error", code: `refund_job_${why}`, jobType: job.type });
+    void reportFailure({ failure: "refund_failed", level: "error", code: `refund_job_${why}`, jobType: job.type, jobId: job.id });
     return 0;
   }
 }
@@ -867,14 +867,14 @@ export async function settleShortfallDetail(job: Pick<Job, "id" | "type">, produ
     }
   } catch {
     // Le message reste dû ; le remboursement manqué, lui, doit se voir.
-    reportFailure({ failure: "refund_failed", level: "error", code: "refund_shortfall", jobType: job.type });
+    void reportFailure({ failure: "refund_failed", level: "error", code: "refund_shortfall", jobType: job.type, jobId: job.id });
   }
   await logJob(job.id, `⚠ ${notice}.`).catch(() => {});
   // Un groupe Sentry par cause ; le manque en ordre de grandeur, en étiquette seulement (dans
   // l'empreinte, il éclaterait le regroupement), le nombre exact au journal.
   if (opts.report !== false) {
-    reportFailure({
-      failure: "exam_incomplete", level: "warning", code: cause, jobType: job.type,
+    void reportFailure({
+      failure: "exam_incomplete", level: "warning", code: cause, jobType: job.type, jobId: job.id,
       extra: { cause, missing: missingBucket(missing), credits_back: backCenti > 0 ? "yes" : "no" },
     });
   }
@@ -921,7 +921,7 @@ export async function recordJobFailure(jobId: number, msg: string, info: JobErro
   // reste au journal, l'événement ne porte que son code.
   // Une aide (refund: false) a appliqué sa propre règle de remboursement (lib/drill-job) : sans objet ici.
   const creditsBack = opts.refund === false ? "assist_rule" : back > 0 ? "yes" : "no";
-  reportFailure({ failure: "job_failed", level: jobFailureLevel(info.code), code: info.code, jobType: type, extra: { credits_back: creditsBack } });
+  void reportFailure({ failure: "job_failed", level: jobFailureLevel(info.code), code: info.code, jobType: type, jobId, extra: { credits_back: creditsBack } });
   return "failed";
 }
 
@@ -934,7 +934,7 @@ export async function recordPdfFailure(jobId: number, jobType: string, texError:
   const fallback = jobType === "qcm" ? "l'examen reste lisible dans l'app" : "repli HTML lisible";
   await setJob(jobId, { error: `Compilation LaTeX échouée — PDF indisponible, ${fallback}. Détail : ${texError.slice(0, 500)}`, errorInfo: userError("job_pdf_failed") });
   await logJob(jobId, `⚠ Erreur LaTeX : ${texError.slice(0, 300)}`);
-  reportFailure({ failure: "pdf_failed", level: "warning", code: "job_pdf_failed", jobType });
+  void reportFailure({ failure: "pdf_failed", level: "warning", code: "job_pdf_failed", jobType, jobId });
 }
 
 /** Fin d'un examen : l'étape française d'origine et sa forme sans langue (manque éventuel). */

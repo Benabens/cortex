@@ -9,6 +9,7 @@
  * avec son contexte (tags, level, fingerprint) puis passé par le nettoyage (beforeSend) réel.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { after, before, beforeEach, test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -47,6 +48,7 @@ before(async () => {
   });
 });
 beforeEach(async () => {
+  await delivered(); // rien d'un test précédent n'arrive dans le suivant
   captured.length = 0;
   const { resetErrorTrackingThrottleForTests } = await import("../lib/observability");
   resetErrorTrackingThrottleForTests();
@@ -57,6 +59,12 @@ after(async () => {
   for (const k of ["CORTEX_DATA_DIR", "AUTH_ENABLED", "SENTRY_DSN", "BILLING_ENABLED", "AI_BUDGET_MARGIN", "CREDITS_COST_JSON", "SIGNUP_FREE_CREDITS"]) delete process.env[k];
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+/** Dans un job, l'envoi attend la réclamation de sa clé (un événement par job et par code) : on attend qu'il parte. */
+async function delivered(): Promise<void> {
+  const { flushErrorTracking } = await import("../lib/observability");
+  await flushErrorTracking();
+}
 
 /** Rien de personnel dans ce que Sentry reçoit : ni l'e-mail, ni l'identifiant, ni le texte passé. */
 function assertNoPersonalData(c: Captured, ...secrets: string[]) {
@@ -132,6 +140,7 @@ test("job en échec définitif : UN événement job_failed (code de l'erreur, cr
     const id = await reservedJob(STUDENT, "qcm");
     const secret = "Énoncé du cours : la preuve du théorème de Bézout";
     const r = await jobs.recordJobFailure(id, `Échec : ${secret}`, userError("job_failed"));
+    await delivered();
     assert.equal(r, "failed");
     assert.equal((await jobs.getJob(id))?.status, "error");
     assert.equal(captured.length, 1, JSON.stringify(captured.map((c) => c.tags)));
@@ -163,6 +172,7 @@ test("job abandonné par la réconciliation (worker mort, tentatives épuisées)
     const jobs = await import("../lib/jobs");
     await reservedJob(STUDENT, "exam", "running", true);
     await jobs.reconcileStaleJobs();
+    await delivered();
     const abandoned = captured.filter((c) => c.tags.failure === "job_abandoned");
     assert.equal(abandoned.length, 1, JSON.stringify(captured.map((c) => c.tags)));
     assert.equal(captured.length, 1, "le remboursement qui suit ne fait pas un second événement");
@@ -179,6 +189,7 @@ test("examen livré incomplet : UN événement exam_incomplete (avertissement), 
     const jobs = await import("../lib/jobs");
     const id = await reservedJob(STUDENT, "qcm");
     const s = await jobs.settleShortfallDetail({ id, type: "qcm" }, 7, 10);
+    await delivered();
     assert.ok(s && s.backCenti > 0, "le manque est remboursé (comportement inchangé)");
     assert.equal(captured.length, 1, JSON.stringify(captured.map((c) => c.tags)));
     assert.equal(captured[0].level, "warning");
@@ -194,6 +205,7 @@ test("examen incomplet : la cause du manque étiquette l'événement, le regroup
     const jobs = await import("../lib/jobs");
     const id = await reservedJob(STUDENT, "exam");
     const s = await jobs.settleShortfallDetail({ id, type: "exam" }, 7, 10, { cause: "llm_timeout" });
+    await delivered();
     assert.equal(captured.length, 1);
     const [c] = captured;
     assert.equal(c.level, "warning");
@@ -215,6 +227,7 @@ test("examen incomplet : manque bucketisé (1, 2-3, 4-9, 10+), cause inconnue sa
       const id = await reservedJob(STUDENT, "qcm");
       await jobs.settleShortfallDetail({ id, type: "qcm" }, produced, requested);
     }
+    await delivered();
     assert.deepEqual(captured.map((c) => c.tags.missing), ["1", "4-9", "4-9", "10plus"]);
     assert.ok(captured.every((c) => c.tags.cause === "unknown"));
   });
@@ -244,6 +257,7 @@ test("cause d'un manque tirée d'une exception : le code seul, jamais le message
     const id2 = await reservedJob(STUDENT, "qcm");
     await jobs.settleShortfallDetail({ id: id2, type: "qcm" }, 8, 10, { cause: EXTRAIT as never });
   });
+  await delivered();
   assert.equal(captured.length, 2);
   assert.equal(captured[1].tags.cause, "unknown");
   for (const c of captured) assertNoPersonalData(c, "Zorglub", "graphes bleus", "Extrait fictif");
@@ -272,6 +286,7 @@ test("remboursement dû qui lève (base indisponible) : UN événement refund_fa
     } finally {
       await authRun(`ALTER TABLE credit_transactions_ailleurs RENAME TO credit_transactions`);
     }
+    await delivered();
     assert.equal(captured.length, 1, JSON.stringify(captured.map((c) => c.tags)));
     assert.equal(captured[0].level, "error");
     assert.equal(captured[0].tags.failure, "refund_failed");
@@ -286,6 +301,7 @@ test("PDF non compilé même après le repli : UN événement pdf_failed, l'erre
     const id = await reservedJob(STUDENT, "exam");
     captured.length = 0;
     await jobs.recordPdfFailure(id, "exam", "! Undefined control sequence \\subq{énoncé secret}");
+    await delivered();
     const j = await jobs.getJob(id);
     assert.match(j?.error ?? "", /^Compilation LaTeX échouée — PDF indisponible, repli HTML lisible\. Détail : /);
     assert.equal(j?.errorInfo?.code, "job_pdf_failed");
@@ -324,7 +340,8 @@ test("corrigé non compilé (énoncé en PDF) : UN événement answer_key_pdf_fa
   assert.equal(sources.join("\n").split("reportAnswerKeyPdfFailure()").length - 1, 3);
   const { setCurrentJob, clearCurrentJob } = await import("../lib/billing/usage-context");
   setCurrentJob(3, "exam");
-  try { reportAnswerKeyPdfFailure(); } finally { clearCurrentJob(); }
+  // Dans un job, l'envoi attend la réclamation de sa clé (un événement par job et par code).
+  try { await reportAnswerKeyPdfFailure(); } finally { clearCurrentJob(); }
   assert.equal(captured.length, 1);
   assert.equal(captured[0].tags.failure, "answer_key_pdf_failed");
   assert.equal(captured[0].tags.job_type, "exam");
@@ -334,6 +351,7 @@ test("refus voulu (plafond de dépense, cours sans support) : job_failed en aver
   const { recordJobFailure } = await import("../lib/jobs");
   const id = await reservedJob(STUDENT, "qcm");
   await asStudent(() => recordJobFailure(id, "Plafond atteint", { code: "llm_reservation_spend_cap" }));
+  await delivered();
   assert.equal(captured.length, 1);
   assert.equal(captured[0].level, "warning");
   assert.equal(captured[0].tags.error_code, "llm_reservation_spend_cap");
@@ -345,7 +363,7 @@ test("étape de contrôle sautée en cours de job (relecture en échec) : UN ave
   const { setCurrentJob, clearCurrentJob } = await import("../lib/billing/usage-context");
   setCurrentJob(5, "qcm");
   try {
-    await asStudent(async () => reportDegraded("qcm_final_review", new LlmError("529 overloaded : prompt du cours algo", "OVERLOADED", true)));
+    await asStudent(() => reportDegraded("qcm_final_review", new LlmError("529 overloaded : prompt du cours algo", "OVERLOADED", true)));
   } finally { clearCurrentJob(); }
   assert.equal(captured.length, 1, JSON.stringify(captured.map((c) => c.tags)));
   const [c] = captured;
@@ -462,4 +480,102 @@ test("hors contexte de cours (webhook de paiement) : course_kind « unknown », 
   assert.equal(captured[0].tags.course_kind, "unknown");
   assert.equal(captured[0].tags.job_type, "drill", "même vocabulaire que le job");
   assert.equal(captured[0].tags.area, "billing", "une étiquette en plus n'écrase pas les étiquettes de base");
+});
+
+/**
+ * UNE PANNE, UN ÉVÉNEMENT PAR JOB ET PAR CODE (limite de #17) : la même panne vue par plusieurs
+ * endroits d'un job, ou par le worker repris après une coupure, ne remplit plus Sentry. La clé
+ * (job, code) est réclamée dans la base partagée (lib/claim-once) : elle tient d'un process à l'autre.
+ */
+
+/** Le même signalement depuis un autre process (worker repris), sur la même base : nombre d'événements partis. */
+function fromOtherProcess(jobId: number, code: string): number {
+  const r = spawnSync(path.join(process.cwd(), "node_modules", ".bin", "tsx"), ["tests/helpers/report-failure-process.ts", STUDENT, "algo", String(jobId), code], {
+    env: { ...process.env, CORTEX_DATA_DIR: tmp }, encoding: "utf8", timeout: 60_000,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  return (JSON.parse(r.stdout.trim().split("\n").pop()!) as { sent: number }).sent;
+}
+
+test("même panne vue par deux endroits d'un job : UN événement par job et par code ; un autre code, un autre job : le leur", async () => {
+  const { reportDegraded } = await import("../lib/failure-report");
+  const { LlmError } = await import("../lib/llm/types");
+  const { setCurrentJob, clearCurrentJob } = await import("../lib/billing/usage-context");
+  const overloaded = () => new LlmError("529 overloaded : prompt du cours algo", "OVERLOADED", true);
+  await asStudent(async () => {
+    const id = await reservedJob(STUDENT, "qcm");
+    setCurrentJob(id, "qcm");
+    try {
+      // Réparation des distracteurs à la vérification, puis seconde réparation : la même panne.
+      reportDegraded("qcm_distractors", overloaded());
+      reportDegraded("qcm_distractors", overloaded());
+      reportDegraded("qcm_final_review", overloaded());
+    } finally { clearCurrentJob(); }
+    const other = await reservedJob(STUDENT, "qcm");
+    setCurrentJob(other, "qcm");
+    try { reportDegraded("qcm_distractors", overloaded()); } finally { clearCurrentJob(); }
+  });
+  await delivered();
+  // L'ordre d'arrivée suit les réclamations, pas les appels : on compare les ensembles.
+  assert.deepEqual(captured.map((c) => c.tags.error_code).sort(), ["qcm_distractors", "qcm_distractors", "qcm_final_review"], JSON.stringify(captured.map((c) => c.tags)));
+  for (const c of captured) assertNoPersonalData(c, "prompt du cours", "algo");
+  // La clé de dédoublonnage, dans la base : ni le compte, ni le cours, ni le job en clair.
+  const { authAll } = await import("../db/auth-store");
+  const keys = (await authAll<{ key: string }>(`SELECT key FROM app_meta WHERE key LIKE 'failure-report:%'`)).map((r) => r.key);
+  assert.ok(keys.length >= 3, JSON.stringify(keys));
+  for (const k of keys) {
+    assert.match(k, /^failure-report:[0-9a-f]{24}:[a-z_]+:[\w-]+$/, k);
+    assert.ok(!k.includes(STUDENT) && !k.includes("algo"), k);
+  }
+});
+
+test("examen incomplet signalé deux fois pour le même job (worker repris avant la fin) : UN événement", async () => {
+  await asStudent(async () => {
+    const jobs = await import("../lib/jobs");
+    const id = await reservedJob(STUDENT, "qcm");
+    await jobs.settleShortfallDetail({ id, type: "qcm" }, 7, 10, { cause: "llm_timeout" });
+    await jobs.settleShortfallDetail({ id, type: "qcm" }, 7, 10, { cause: "llm_timeout" });
+  });
+  await delivered();
+  assert.equal(captured.length, 1, JSON.stringify(captured.map((c) => c.tags)));
+  assert.equal(captured[0].tags.cause, "llm_timeout");
+});
+
+test("worker repris dans un autre process : le même échec du même job ne repart pas ; un autre code, si ; passé un jour, la clé est libre", async () => {
+  const { reportDegraded } = await import("../lib/failure-report");
+  const { LlmError } = await import("../lib/llm/types");
+  const { setCurrentJob, clearCurrentJob } = await import("../lib/billing/usage-context");
+  const id = await asStudent(() => reservedJob(STUDENT, "qcm"));
+  setCurrentJob(id, "qcm");
+  try {
+    await asStudent(async () => reportDegraded("qcm_final_review", new LlmError("délai dépassé", "TIMEOUT", true)));
+  } finally { clearCurrentJob(); }
+  await delivered();
+  assert.equal(captured.length, 1, "le premier worker signale la panne");
+  assert.equal(fromOtherProcess(id, "qcm_final_review"), 0, "le worker repris ne la signale pas une seconde fois");
+  assert.equal(fromOtherProcess(id, "qcm_distractors"), 1, "une autre panne du même job part");
+  // Une clé envoyée il y a plus d'un jour ne bloque plus rien (durée de vie du dédoublonnage).
+  const { authRun } = await import("../db/auth-store");
+  await authRun(`UPDATE app_meta SET value = ? WHERE key LIKE 'failure-report:%' AND value LIKE 'sent %'`, `sent ${new Date(Date.now() - 2 * 86_400_000).toISOString()}`);
+  assert.equal(fromOtherProcess(id, "qcm_final_review"), 1);
+});
+
+test("oubli des clés d'envoi unique : seul le préfixe exact, et seulement passé la durée de vie (envoyées ou abandonnées)", async () => {
+  const { forgetClaims } = await import("../lib/claim-once");
+  const { authAll, authRun } = await import("../db/auth-store");
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const DAY = 86_400_000;
+  const rows: [string, string][] = [
+    ["oubli-test:envoyee-vieille", `sent ${ago(2 * DAY)}`],
+    ["oubli-test:abandonnee-vieille", `${ago(2 * DAY)} chaine jeton`],
+    ["oubli-test:envoyee-recente", `sent ${ago(60_000)}`],
+    ["oubli-test:en-cours", `${ago(60_000)} chaine jeton`],
+    // « _ » serait un joker dans un LIKE : une autre clé ne doit pas tomber avec le préfixe.
+    ["oubliXtest:autre", `sent ${ago(2 * DAY)}`],
+  ];
+  for (const [k, v] of rows) await authRun(`INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, v);
+  await forgetClaims("oubli_test:", DAY); // aucun effet : ce préfixe n'existe pas
+  await forgetClaims("oubli-test:", DAY);
+  const left = (await authAll<{ key: string }>(`SELECT key FROM app_meta WHERE key LIKE 'oubli%'`)).map((r) => r.key).sort();
+  assert.deepEqual(left, ["oubli-test:en-cours", "oubli-test:envoyee-recente", "oubliXtest:autre"]);
 });

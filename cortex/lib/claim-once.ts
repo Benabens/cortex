@@ -74,3 +74,17 @@ export async function peekClaim(key: string): Promise<{ state: "sent"; at: numbe
   }
   return { state: "pending", since: Date.parse(held.split(" ")[0]) };
 }
+
+/**
+ * Oublie les clés de `prefix` conclues ou abandonnées depuis plus de `olderThanMs` : envoyées à une
+ * date connue (« sent <date> »), ou réclamées par un process mort sans suite. Pour un envoi unique
+ * qui n'a qu'une durée de vie (lib/failure-report) : la clé redevient libre, la table ne grossit pas.
+ * Préfixe comparé tel quel (substr) : un LIKE lirait « _ » et « % » comme des jokers.
+ */
+export async function forgetClaims(prefix: string, olderThanMs: number): Promise<void> {
+  const cutoff = new Date(Date.now() - olderThanMs).toISOString();
+  await authRun(
+    `DELETE FROM app_meta WHERE substr(key, 1, ?) = ? AND ((value LIKE '${SENT} %' AND value < ?) OR (value NOT LIKE '${SENT}%' AND value < ?))`,
+    prefix.length, prefix, `${SENT} ${cutoff}`, cutoff,
+  );
+}
