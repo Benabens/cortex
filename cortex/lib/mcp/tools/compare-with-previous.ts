@@ -1,9 +1,8 @@
 import * as z from "zod/v4";
-import { CompareError, compareWithPrevious } from "@/lib/method/previous";
-import { renderData } from "../content";
+import { compareWithPrevious } from "@/lib/method/previous";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
-import { ToolError, codeForStatus, defineTool, READ_ONLY_HINTS } from "../tool";
-import { requireMethodTool } from "./method-errors";
+import { defineTool, READ_ONLY_HINTS } from "../tool";
+import { methodToolError, requireMethodTool } from "./method-errors";
 
 const source = z.object({ id: z.number(), title: z.string(), type: z.string(), year: z.number().nullable() });
 const output = z.object({
@@ -19,6 +18,7 @@ const output = z.object({
     numbers: z.array(z.string()).describe("Numbers that changed in a changed line, as \"old → new\"."),
   })),
   differences_total: z.number(),
+  truncated: z.boolean().describe("true: the documents are longer than the line-by-line comparison covers (first 2000 lines each)."),
   candidates_compared: z.number(),
 });
 
@@ -28,8 +28,8 @@ export default defineTool({
   description:
     "Compares a document of the course (an exercise sheet, a statement) with its version from a previous year, on the text Cortex extracted: " +
     "verdict identical / edited / new, similarity, and the list of differences line by line (changed numbers included). item and previous are a " +
-    "document number or part of its title or file name; without previous, the closest document of the same type is taken (an older one first " +
-    "when years are known). Deterministic, no model involved. Free of credits, read-only; part of the Pro plan.",
+    "document number or part of its title or file name; without previous, the closest statement of the same type from an earlier or unknown " +
+    "year is taken. Statements only: solutions are never compared. Deterministic, no model involved. Free of credits, read-only; part of the Pro plan.",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "compareWithPrevious",
@@ -45,15 +45,12 @@ export default defineTool({
       try {
         return { course: courseRefOf(c), ...(await compareWithPrevious(args.item, args.previous)) };
       } catch (e) {
-        if (e instanceof CompareError) throw new ToolError(codeForStatus(e.status), e.message);
-        throw e;
+        throw methodToolError(e);
       }
     });
   },
-  summarize: (o) => renderData(
-    o.previous
-      ? `${o.item.title} vs ${o.previous.title}: ${o.verdict} (similarity ${o.similarity}), ${o.differences_total} difference(s)${o.differences_total > o.differences.length ? `, first ${o.differences.length} listed` : ""}.`
-      : `${o.item.title}: no similar earlier document among ${o.candidates_compared} compared — new.`,
-    o.differences,
-  ),
+  // Les titres viennent des fichiers de l'étudiant : ils restent dans le bloc de données.
+  summarize: (o) => o.previous
+    ? `Document #${o.item.id} vs #${o.previous.id}: ${o.verdict} (similarity ${o.similarity}), ${o.differences_total} difference(s)${o.differences_total > o.differences.length ? `, first ${o.differences.length} listed` : ""}${o.truncated ? "; long documents, first 2000 lines compared" : ""}.`
+    : `Document #${o.item.id}: no similar earlier statement among ${o.candidates_compared} compared — new.`,
 });

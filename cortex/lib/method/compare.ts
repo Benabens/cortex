@@ -2,25 +2,23 @@
  * COMPARAISON DE TEXTES (méthode) — repère les changements entre deux années d'une série.
  *
  * Module pur : normalisation des lignes, mesure de similarité et différences ordonnées, sans accès
- * disque ni dépendance externe.
+ * disque. Différences ligne à ligne sur les MAX_LINES premières lignes de chaque texte (`truncated`).
  */
+import { normalize } from "@/lib/text";
 
 export type Verdict = "identical" | "edited" | "new";
 export type Difference = { kind: "added" | "removed" | "changed"; before: string | null; after: string | null; numbers: string[] };
-export type Comparison = { verdict: Verdict; similarity: number; differences: Difference[]; differences_total: number };
+export type Comparison = { verdict: Verdict; similarity: number; differences: Difference[]; differences_total: number; truncated: boolean };
 
 type Line = { text: string; key: string };
 
 const PAGE_NUMBER_RE = /^(?:page\s+)?\d+(?:\s+(?:of|sur)\s+\d+|\s*\/\s*\d+)?$/i;
 const NUMBER_RE = /-?\d+(?:[.,]\d+)?/g;
 
+const MAX_LINES = 2000;
+
 function normalizeKey(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
+  return normalize(value).replace(/\s+/g, " ").trim();
 }
 
 function normalizeLines(value: string): Line[] {
@@ -92,9 +90,8 @@ function appendBlock(output: Difference[], removed: Line[], added: Line[]): void
 }
 
 function lineDifferences(before: Line[], after: Line[]): Difference[] {
-  // Pour borner mémoire et temps, seuls les 2 000 premiers éléments de chaque côté sont comparés.
-  const left = before.slice(0, 2000);
-  const right = after.slice(0, 2000);
+  const left = before.slice(0, MAX_LINES);
+  const right = after.slice(0, MAX_LINES);
   const width = right.length + 1;
   const table = new Uint16Array((left.length + 1) * width);
   for (let leftIndex = left.length - 1; leftIndex >= 0; leftIndex--) {
@@ -134,7 +131,7 @@ export function compareTexts(before: string, after: string, opts?: { maxDifferen
   const left = normalizeLines(before);
   const right = normalizeLines(after);
   const identical = left.length === right.length && left.every((line, index) => line.key === right[index].key);
-  if (identical) return { verdict: "identical", similarity: 1, differences: [], differences_total: 0 };
+  if (identical) return { verdict: "identical", similarity: 1, differences: [], differences_total: 0, truncated: false };
 
   const score = similarity(left.map((line) => line.text).join("\n"), right.map((line) => line.text).join("\n"));
   const allDifferences = lineDifferences(left, right);
@@ -144,5 +141,6 @@ export function compareTexts(before: string, after: string, opts?: { maxDifferen
     similarity: score,
     differences: allDifferences.slice(0, Math.max(0, maxDifferences)),
     differences_total: allDifferences.length,
+    truncated: Math.max(left.length, right.length) > MAX_LINES,
   };
 }

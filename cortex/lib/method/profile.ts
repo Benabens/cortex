@@ -37,6 +37,9 @@ const MAX_VALUE_CHARS = 600;
 const MAX_FIELDS = 600;
 const COURSE_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
+/** Identifiant de cours valable dans `courses.<id>.` (minuscules, chiffres, tirets, 40 caractères). */
+export const isProfileCourseId = (id: string): boolean => COURSE_SLUG.test(id);
+
 export class ProfileError extends Error {
   constructor(readonly code: string, message: string) {
     super(message);
@@ -129,6 +132,32 @@ export function profileCoursesFor(p: Profile, course: { id: string; examCode?: s
     if (m && (names.has(m[1]) || (m[2] === "cortex_course" && names.has(slugify(String(f.value)))))) ids.add(m[1]);
   }
   return ids;
+}
+
+/** Les cours de la fiche : identifiant, nom, code et cours Cortex relié quand la fiche les donne. */
+export function profileCourses(p: Profile): Array<{ id: string; name: string | null; code: string | null; cortexCourse: string | null }> {
+  const byId = new Map<string, { id: string; name: string | null; code: string | null; cortexCourse: string | null }>();
+  for (const [k, f] of Object.entries(p.fields)) {
+    const m = /^courses\.([^.]+)\.(.+)$/.exec(k);
+    if (!m) continue;
+    const c = byId.get(m[1]) ?? { id: m[1], name: null, code: null, cortexCourse: null };
+    if (m[2] === "name") c.name = String(f.value);
+    if (m[2] === "code") c.code = String(f.value);
+    if (m[2] === "cortex_course") c.cortexCourse = String(f.value);
+    byId.set(m[1], c);
+  }
+  return [...byId.values()];
+}
+
+/** Champs `exam.*` de la fiche pour un cours Cortex (cours de la fiche reliés, cf. profileCoursesFor). */
+export function examFieldsFor(p: Profile, course: { id: string; examCode?: string | null }): Record<string, FieldValue> {
+  const ids = profileCoursesFor(p, course);
+  const out: Record<string, FieldValue> = {};
+  for (const [k, f] of Object.entries(p.fields)) {
+    const m = /^courses\.([^.]+)\.exam\.(.+)$/.exec(k);
+    if (m && ids.has(m[1])) out[m[2]] = f.value;
+  }
+  return out;
 }
 
 /** Fiche résumée, un champ par ligne ; avec `courses`, seuls ces cours-là parmi les champs `courses.*`. */

@@ -57,10 +57,12 @@ Cortex keeps a **copy** of the `.md` files (display in the app, sessions without
 - **End of session**: push every `.md` you changed with `sync_course` (text only, no PDF).
 - **No file access** (phone, web): Cortex's copy is your working memory: read with `get_course_file`,
   write with `write_course_file`. The next session with file access brings them back locally.
-- **Whole copy at once** (new computer, lost folder): `export_course` gives a .zip of every note file of the course.
+- **Whole copy at once** (new computer, lost folder): `export_course` gives a link to a .zip of every note file;
+  give it to the student, it opens in their browser signed in to Cortex. To restore the files yourself, fetch them
+  one by one with `get_course_file`.
 - `notes/ce-qui-tombe.md` is written by Cortex when the course is prepared (`genere_par: cortex` in its header):
-  fetch it like any file to pull. Once the student edits it, remove that line: Cortex then writes
-  `notes/ce-qui-tombe-cortex.md` beside it instead.
+  fetch it like any file to pull. Once the student edits it, Cortex never rewrites it and puts its next analyses
+  in `notes/ce-qui-tombe-cortex.md`.
 
 ## End-of-session report (always, last thing you write)
 

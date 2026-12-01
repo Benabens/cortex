@@ -40,9 +40,9 @@ export default defineTool({
       throw methodToolError(e);
     }
   },
+  // Titres, salles et descriptions viennent du calendrier : ils restent dans le bloc de données.
   summarize: (o) => [
-    `${o.events_read} event(s) read; ${o.matched.length} exam(s) recorded as deduced, to confirm with the student.`,
-    ...o.matched.map((m) => `- ${m.course}: ${m.date}${m.time ? ` ${m.time}` : ""}${m.room ? `, ${m.room}` : ""}`),
+    `${o.events_read} event(s) read; ${o.matched.length} exam(s) recorded as deduced, to confirm with the student: ${o.matched.map((m) => `${m.course} ${m.date}`).join(", ") || "none"}.`,
     o.kept.length ? `Kept (declared or confirmed): ${o.kept.join(", ")}.` : "",
     o.unmatched.length ? `${o.unmatched.length} event(s) not matched to a course.` : "",
   ].filter(Boolean).join("\n"),

@@ -140,7 +140,7 @@ test("export : une archive .zip de toute la copie, au chemin du dossier matière
   assert.equal(errorCode(await call(bob, "export_course", { course: COURSE_ID })), "not_found");
 });
 
-test("série N / N−1 : recyclée → nombres changés listés ; neuve → nouvelle ; désignation ambiguë refusée", async () => {
+test("série N / N−1 : recyclée → nombres changés listés ; neuve → nouvelle ; corrigé jamais comparé ; désignation ambiguë refusée", async () => {
   const base = [
     "Exercice 1 : loi binomiale",
     "On lance une pièce équilibrée plusieurs fois de suite.",
@@ -151,15 +151,21 @@ test("série N / N−1 : recyclée → nombres changés listés ; neuve → nouv
     "Majorer la probabilité que X dépasse un seuil donné.",
     "Comparer la majoration obtenue avec la valeur exacte de la probabilité.",
   ];
-  const [old, cur, fresh] = await seedSources([
-    { type: "exercise", title: "Serie 3 2025", year: 2025, text: [...base, "On lance la pièce 10 fois avec p = 0.5."].join("\n") },
-    { type: "exercise", title: "Serie 3 2026", year: 2026, text: [...base, "On lance la pièce 12 fois avec p = 0.4.", "Exercice 3 : comparer avec la loi de Poisson."].join("\n") },
-    { type: "exercise", title: "Serie 9 2026", year: 2026, text: "Chaînes de Markov : écrire la matrice de transition puis chercher la loi stationnaire du graphe donné.\nÉtudier la périodicité de chaque état." },
+  // Comme à l'ingestion réelle : `year` vide, l'année n'est que dans le nom ; le corrigé de cette année
+  // ressemble plus à la série que celle de l'an dernier, et une série plus récente existe.
+  const thisYear = [...base, "On lance la pièce 12 fois avec p = 0.4.", "Exercice 3 : comparer avec la loi de Poisson."];
+  const [old, cur, fresh, solution] = await seedSources([
+    { type: "serie", title: "Serie 3 2025", year: null, text: [...base, "On lance la pièce 10 fois avec p = 0.5."].join("\n") },
+    { type: "serie", title: "Serie 3 2026", year: null, text: thisYear.join("\n") },
+    { type: "serie", title: "Serie 9 2026", year: null, text: "Chaînes de Markov : écrire la matrice de transition puis chercher la loi stationnaire du graphe donné.\nÉtudier la périodicité de chaque état." },
+    { type: "serie", title: "Serie 3 2026 corrige", year: null, text: [...thisYear, "Réponse : E[X] = 4.8 et Var(X) = 2.88."].join("\n") },
+    { type: "serie", title: "Serie 3 2027", year: null, text: thisYear.join("\n") },
   ]);
   type Cmp = { verdict: string; similarity: number; previous: { id: number } | null; differences: Array<{ kind: string; numbers: string[]; after: string | null }>; differences_total: number };
   const r = out<Cmp>(await call(alice, "compare_with_previous", { course: "PROB-1", item: String(cur) }));
   assert.equal(r.verdict, "edited");
-  assert.equal(r.previous?.id, old, "la version précédente la plus proche, d'une année antérieure");
+  assert.equal(r.previous?.id, old, "la version d'une année antérieure, ni le corrigé ni la série plus récente");
+  assert.ok(!JSON.stringify(r).includes("2.88"), "rien du corrigé ne sort");
   assert.ok(r.differences.some((d) => d.kind === "changed" && d.numbers.includes("10 → 12") && d.numbers.includes("0.5 → 0.4")), JSON.stringify(r.differences));
   assert.ok(r.differences.some((d) => d.kind === "added" && /Poisson/.test(d.after ?? "")));
 
@@ -168,6 +174,11 @@ test("série N / N−1 : recyclée → nombres changés listés ; neuve → nouv
   assert.equal(errorCode(await call(alice, "compare_with_previous", { course: "PROB-1", item: "Serie" })), "conflict", "plusieurs documents : demander le numéro");
   assert.equal(errorCode(await call(alice, "compare_with_previous", { course: "PROB-1", item: "Serie 42" })), "not_found");
   assert.equal(errorCode(await call(alice, "compare_with_previous", { course: "PROB-1", item: String(fresh), previous: String(fresh) })), "invalid_input");
+  for (const args of [{ item: String(solution) }, { item: String(cur), previous: String(solution) }]) {
+    const e = await call(alice, "compare_with_previous", { course: "PROB-1", ...args });
+    assert.equal(errorCode(e), "invalid_input", "un corrigé n'est jamais comparé");
+    assert.doesNotMatch(e.content?.[0]?.text ?? "", /2\.88/);
+  }
 });
 
 test("calendrier d'examens : dates déduites, cours Cortex relié, une date dite n'est pas remplacée", async () => {
@@ -207,6 +218,7 @@ test("calendrier d'examens : dates déduites, cours Cortex relié, une date dite
 
 test("ce qui tombe : écrit par Cortex à la préparation, à rapatrier ; la version de l'étudiant n'est jamais écrasée", async () => {
   out(await call(alice, "set_exam_format", { course: "PROB-1", kind: "exercises", question_count: 5, duration_min: 180, language: "fr" }));
+  out(await call(alice, "update_student_profile", { changes: [{ key: "courses.prob-1.exam.penalty", value: "-0,5 par réponse fausse", provenance: "declared" }] }));
   await seedSources([{ type: "final", title: "Final 2025", year: 2025, text: "Exercice 1. Loi binomiale." }]);
   const { inCourseOf } = await import("../lib/mcp/courses");
   const { writeWhatComesUp } = await import("../lib/method/what-comes-up");
@@ -215,15 +227,24 @@ test("ce qui tombe : écrit par Cortex à la préparation, à rapatrier ; la ver
   type Pull = { to_pull: Array<{ path: string }> };
   assert.ok(out<Pull>(await call(alice, "start_session", { role: "lecture", course: "PROB-1" })).to_pull.some((p) => p.path === "notes/ce-qui-tombe.md"));
   const got = out<{ file: { content: string } }>(await call(alice, "get_course_file", { course: "PROB-1", path: "notes/ce-qui-tombe.md" })).file.content;
-  assert.match(got, /^---\nmatiere: PROB-1\ntype: ce-qui-tombe\nsemaine: -\nmaj: 2026-12-01\ngenere_par: cortex\n---/);
+  assert.match(got, /^---\nmatiere: PROB-1\ntype: ce-qui-tombe\nsemaine: -\nmaj: 2026-12-01\ngenere_par: cortex\nempreinte: [0-9a-f]{16}\n---/);
   assert.match(got, /# Ce qui tombe/);
   assert.match(got, /exercices · 5 questions ou exercices · 180 min/);
+  assert.match(got, /- Pénalité : -0,5 par réponse fausse/, "le barème dit par l'étudiant");
   assert.match(got, /- Final 2025 \(2025\)/);
   assert.equal(await inCourseOf(ALICE, "PROB-1", (c) => writeWhatComesUp(c.id, "2026-12-02")), null, "rien de neuf : pas de nouvelle version à rapatrier");
 
-  const mine = note("ce-qui-tombe", "Ma version : le prof aime les variances.");
+  // Rapatriée telle quelle puis renvoyée : encore celle de Cortex, qu'une nouvelle analyse remplace.
+  out(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: "notes/ce-qui-tombe.md", content: got }] }));
+  out(await call(alice, "set_exam_format", { course: "PROB-1", kind: "exercises", question_count: 6, duration_min: 180, language: "fr" }));
+  assert.equal(await inCourseOf(ALICE, "PROB-1", (c) => writeWhatComesUp(c.id, "2026-12-03")), "notes/ce-qui-tombe.md");
+
+  // Retouchée par l'étudiant en gardant l'en-tête de Cortex : jamais remplacée, l'analyse va à côté.
+  const pulled = out<{ file: { content: string } }>(await call(alice, "get_course_file", { course: "PROB-1", path: "notes/ce-qui-tombe.md" })).file.content;
+  const mine = pulled.replace("# Ce qui tombe", "# Ce qui tombe\n\nMa note : le prof aime les variances.");
   out(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: "notes/ce-qui-tombe.md", content: mine }] }));
-  assert.equal(await inCourseOf(ALICE, "PROB-1", (c) => writeWhatComesUp(c.id, "2026-12-03")), "notes/ce-qui-tombe-cortex.md");
+  out(await call(alice, "set_exam_format", { course: "PROB-1", kind: "exercises", question_count: 7, duration_min: 180, language: "fr" }));
+  assert.equal(await inCourseOf(ALICE, "PROB-1", (c) => writeWhatComesUp(c.id, "2026-12-04")), "notes/ce-qui-tombe-cortex.md");
   assert.equal(out<{ file: { content: string } }>(await call(alice, "get_course_file", { course: "PROB-1", path: "notes/ce-qui-tombe.md" })).file.content, mine);
 });
 

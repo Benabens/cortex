@@ -1,8 +1,9 @@
 /**
  * LECTURE DE CALENDRIER D'EXAMENS — parse un sous-ensemble ICS et rapproche les événements des cours.
  *
- * Module pur : aucun accès disque, réseau ou base, et aucune dépendance externe.
+ * Module pur : aucun accès disque, réseau ou base.
  */
+import { normalize } from "@/lib/text";
 
 export type CalEvent = { summary: string; description: string; location: string; date: string; time: string | null; durationMin: number | null; tz: string | null };
 export type CourseRef = { id: string; names: string[] };
@@ -152,13 +153,12 @@ export function parseIcs(text: string, opts?: { timezone?: string }): CalEvent[]
   }
 }
 
-function normalize(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+function tokenize(value: string): string {
+  return normalize(value).replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
 }
 
 export function looksLikeExam(e: CalEvent): boolean {
-  const words = new Set(normalize(`${e.summary} ${e.description}`).split(" "));
+  const words = new Set(tokenize(`${e.summary} ${e.description}`).split(" "));
   return ["exam", "exams", "examen", "examens", "final", "finals", "midterm", "partiel", "partiels",
     "prufung", "pruefung", "esame", "quiz", "oral", "written", "ecrit", "test"].some((word) => words.has(word));
 }
@@ -168,15 +168,15 @@ function containsSequence(text: string, sequence: string): boolean {
 }
 
 export function matchCourse(e: CalEvent, courses: CourseRef[]): string | null {
-  const summary = normalize(e.summary);
-  const description = normalize(e.description);
+  const summary = tokenize(e.summary);
+  const description = tokenize(e.description);
   let bestId: string | null = null;
   let bestScore = 0;
   let ambiguous = false;
   for (const course of courses) {
     let courseScore = 0;
     for (const name of course.names) {
-      const normalizedName = normalize(name);
+      const normalizedName = tokenize(name);
       if (/\d/.test(name)) {
         if (normalizedName && (containsSequence(summary, normalizedName) || containsSequence(description, normalizedName))) {
           courseScore = Math.max(courseScore, 3);

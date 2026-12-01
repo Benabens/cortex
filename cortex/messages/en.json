@@ -111,6 +111,7 @@
     "export_server_busy": "Too many exports are running on the server. Try again in a few minutes.",
     "account_export_auth_required": "You must sign in to export your account.",
     "account_export_failed": "The export failed. Try again; if it keeps failing, contact {email}.",
+    "notes_export_failed": "The notes export failed. Try again; if it keeps failing, contact {email}.",
     "course_field_required": "The “{field, select, name {name} code {code} university {university} language {language} examDate {exam date} other {{field}}}” field is required.",
     "course_field_must_be_text": "The “{field, select, name {name} code {code} university {university} language {language} examDate {exam date} other {{field}}}” field must be text.",
     "course_field_too_short": "The “{field, select, name {name} code {code} university {university} language {language} examDate {exam date} other {{field}}}” field is too short.",

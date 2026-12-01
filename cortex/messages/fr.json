@@ -111,6 +111,7 @@
     "export_server_busy": "Trop d’exports en cours sur le serveur : réessaie dans quelques minutes.",
     "account_export_auth_required": "L’export de compte requiert l’authentification.",
     "account_export_failed": "L’export a échoué. Réessaie ; si le problème persiste, écris à {email}.",
+    "notes_export_failed": "L’export des notes a échoué. Réessaie ; si le problème persiste, écris à {email}.",
     "course_field_required": "Le champ « {field, select, name {nom} code {code} university {université} language {langue} examDate {date d'examen} other {{field}}} » est obligatoire.",
     "course_field_must_be_text": "Le champ « {field, select, name {nom} code {code} university {université} language {langue} examDate {date d'examen} other {{field}}} » doit être du texte.",
     "course_field_too_short": "Le champ « {field, select, name {nom} code {code} university {université} language {langue} examDate {date d'examen} other {{field}}} » est trop court.",

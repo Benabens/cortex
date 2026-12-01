@@ -31,7 +31,9 @@ statements, solutions, handouts/slides, past exams (+ solutions), exam instructi
 Files behind a login: download them with the student's session (browser or shell), then send each to Cortex with
 `request_upload` (signed URL) — PDF, annales and solutions must be on Cortex for the exam engine and the tutor.
 Create `Cortex/<course>/` with `README.md`, `cours/`, `series/`, `annales/`, `fiches/`, `notes/` and the notes files
-(each with its YAML header), then `sync_course`.
+(each with its YAML header), then `sync_course`. Record what was collected and when in
+`courses.<id>.sources.collected` (e.g. "series 1-6, finals 2021-2024, 2026-12-02"), so the next sessions and the
+night task only look for what is new.
 
 **Night task** (only if the client can schedule tasks; otherwise skip, nothing breaks): propose to create a
 scheduled task named "Cortex — night", daily around 05:00, with the text returned by `start_session` in
