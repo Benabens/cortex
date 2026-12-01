@@ -1120,6 +1120,22 @@ export async function listWebAssistJobs(type: JobType, withinMs = WEB_ASSIST_REC
  * Le job actif le plus récent (pour réafficher la progression au reload). Sans type : les
  * générations du cours, sans les aides en job (drill) — ni bandeau de l'Accueil, ni attente.
  */
+/**
+ * Indexation du cours après un dépôt hors de l'app (connecteur, envoi par ticket) : réutilise
+ * l'ingestion en cours, sinon en démarre une. Ne lève jamais : un refus (quota d'imports du jour,
+ * démarrage impossible) rend « not_started », le dépôt reste valable et sera indexé plus tard.
+ */
+export async function startIngest(courseId: string): Promise<"started" | "running" | "not_started"> {
+  if (await activeJob("ingest")) return "running";
+  try {
+    const { id } = await createJobExclusive("ingest");
+    await startWorker(id, courseId);
+    return "started";
+  } catch {
+    return "not_started";
+  }
+}
+
 export async function activeJob(type?: JobType): Promise<Job | null> {
   await ensureJobsSchema();
   await reconcileStaleJobs();

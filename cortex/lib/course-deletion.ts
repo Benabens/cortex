@@ -186,6 +186,11 @@ export async function deleteCourseWithData(userId: string, courseId: string, opt
   // Signalements des questions de ce cours (store global, lib/question-reports), quel que soit le pilote.
   try { await authRun(`DELETE FROM question_reports WHERE user_id = ? AND course = ?`, userId, courseId); } catch (e) { residues.push(`question_reports : ${e instanceof Error ? e.message : String(e)}`); }
   try { await authRun(`DELETE FROM index_usage WHERE user_id = ? AND course = ?`, userId, courseId); } catch (e) { residues.push(`index_usage : ${e instanceof Error ? e.message : String(e)}`); }
+  // Envois par ticket vers ce cours (lib/method/upload) : morceaux déjà reçus puis tickets.
+  try {
+    await authRun(`DELETE FROM upload_chunks WHERE token_hash IN (SELECT token_hash FROM upload_tickets WHERE user_id = ? AND course = ?)`, userId, courseId);
+    await authRun(`DELETE FROM upload_tickets WHERE user_id = ? AND course = ?`, userId, courseId);
+  } catch (e) { residues.push(`upload_tickets : ${e instanceof Error ? e.message : String(e)}`); }
   const n = await deleteCourseRow(courseId, userId);
   await reloadCourses();
   await unmarkCourseDeleting(userId, courseId);

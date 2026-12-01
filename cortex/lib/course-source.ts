@@ -59,6 +59,9 @@ export const SOURCE_CATEGORY_LABEL: Record<SourceCategory, string> = {
   sample_questions: "Questions d'exemple officielles", exam_info: "Consignes d'examen",
 };
 
+/** Fichiers acceptés en dépôt (app, connecteur, envoi par ticket). */
+export const SOURCE_FILE_EXTENSIONS = [".pdf", ".md", ".txt", ".html", ".htm"] as const;
+
 /** Même plafond par fichier que l'import de l'app. */
 export const SOURCE_MAX_BYTES = 30 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 30_000;
@@ -138,12 +141,12 @@ async function store(
   throw new SourceError(409, userError("source_duplicate_title"));
 }
 
-/** Fichier déposé depuis l'app (multipart) : mêmes gardes que le connecteur, catégorie imposée. */
-export async function addFileSource(courseId: string, a: { name: string; data: Buffer; category: SourceCategory; contentType: string }): Promise<SavedSource> {
+/** Fichier déposé depuis l'app (multipart) ou par ticket (lib/method/upload) : mêmes gardes que le connecteur ; sans catégorie, le nom décide. */
+export async function addFileSource(courseId: string, a: { name: string; data: Buffer; category?: SourceCategory; contentType: string }): Promise<SavedSource> {
   if (!a.data.length) throw new SourceError(400, userError("source_file_empty"));
   if (a.data.length > SOURCE_MAX_BYTES) throw new SourceError(413, userError("source_file_too_large_plain", { maxMb: SOURCE_MAX_BYTES / 1024 / 1024 }));
   const ext = path.extname(a.name).toLowerCase();
-  if (![".pdf", ".md", ".txt", ".html", ".htm"].includes(ext)) throw new SourceError(415, userError("source_file_formats_accepted"));
+  if (!(SOURCE_FILE_EXTENSIONS as readonly string[]).includes(ext)) throw new SourceError(415, userError("source_file_formats_accepted"));
   if (ext === ".pdf" && a.data.subarray(0, 5).toString("latin1") !== "%PDF-") throw new SourceError(415, userError("source_pdf_invalid"));
   return store(courseId, fileName(path.basename(a.name, ext), null, ext === ".htm" ? ".html" : ext), a.category, a.data, a.contentType, { originalName: a.name, origin: "upload" });
 }

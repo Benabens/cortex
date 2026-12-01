@@ -909,7 +909,9 @@
     "createCourse": "Crée un nouveau cours dans ton compte, gratuitement.",
     "generateMockExam": "Génère un examen blanc au format de ton vrai examen.",
     "listCourses": "Liste tes cours et leurs dates d’examen.",
-    "setExamFormat": "Déclare le format d’examen d’un cours : type, durée, nombre de questions."
+    "setExamFormat": "Déclare le format d’examen d’un cours : type, durée, nombre de questions.",
+    "requestUpload": "Donne à ton assistant un lien d'envoi à usage unique pour déposer un fichier du cours (PDF derrière ta connexion), gratuitement.",
+    "sendUploadChunk": "Envoie un petit fichier en plusieurs morceaux quand l'assistant n'a ni terminal ni navigateur."
   },
   "mcpInstall": {
     "prompt1": "Connecte-toi à mon compte Cortex (mon application de révision d’examens).",

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pythonWasmAvailable, runPythonWasm } from "./pyodide-sandbox";
+import { shQuote } from "./shell-quote";
 
 /**
  * SANDBOX D'EXÉCUTION — pour tout code non fiable (réponses « écris une
@@ -98,10 +99,6 @@ function detectBackend(): Backend | null {
 /** L'isolation est-elle disponible sur cette machine ? */
 export function sandboxAvailable(): boolean {
   return detectBackend() !== null;
-}
-
-function shQuote(s: string): string {
-  return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
 /** Exécute une commande dans le bac à sable. Ne lève jamais : tout échec → ok:false. */

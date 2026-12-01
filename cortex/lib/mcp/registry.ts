@@ -11,7 +11,9 @@ import getWeakPoints from "./tools/get-weak-points";
 import listCourses from "./tools/list-courses";
 import prepareCourse from "./tools/prepare-course";
 import reportQuestion from "./tools/report-question";
+import requestUpload from "./tools/request-upload";
 import searchCourseMaterials from "./tools/search-course-materials";
+import sendUploadChunk from "./tools/send-upload-chunk";
 import setExamFormat from "./tools/set-exam-format";
 import type { ToolDef } from "./tool";
 
@@ -24,7 +26,7 @@ import type { ToolDef } from "./tool";
  */
 const ALL: ToolDef[] = [
   addCourseSource, checkAnswer, createCourse, generateDrill, generateMockExam, getAccountStatus, getJobStatus,
-  getResults, getStudyPlan, getWeakPoints, listCourses, prepareCourse, reportQuestion, searchCourseMaterials, setExamFormat,
+  getResults, getStudyPlan, getWeakPoints, listCourses, prepareCourse, reportQuestion, requestUpload, searchCourseMaterials, sendUploadChunk, setExamFormat,
 ] as unknown as ToolDef[];
 
 export function validateTools(tools: readonly ToolDef[]): ToolDef[] {

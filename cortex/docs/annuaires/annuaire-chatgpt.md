@@ -39,8 +39,8 @@ prod depuis ce chantier.
 
 | Règle (plugin-guidelines) | État |
 |---|---|
-| Les trois indications `readOnlyHint`, `destructiveHint`, `openWorldHint` en booléens explicites, justes | ✓ sur les 15 outils (plus `idempotentHint`) ; test bloquant |
-| `destructiveHint: true` pour les effets irréversibles, `false` seulement pour les ajouts purs | ✓ payants, `set_exam_format`, `report_question` à `true` ; `create_course`, `add_course_source` à `false` |
+| Les trois indications `readOnlyHint`, `destructiveHint`, `openWorldHint` en booléens explicites, justes | ✓ sur les 17 outils (plus `idempotentHint`) ; test bloquant |
+| `destructiveHint: true` pour les effets irréversibles, `false` seulement pour les ajouts purs | ✓ payants, `set_exam_format`, `report_question` à `true` ; `create_course`, `add_course_source`, `request_upload`, `send_upload_chunk` à `false` |
 | Descriptions exactes, sans incitation à appeler l'outil ni consigne cachée | ✓ test anti-injection et anti-marketing |
 | **Pas de vente de produits numériques** (abonnements, crédits, jetons) | ✓ le plugin ne vend rien et ne contient plus de lien d'achat ; il dépense des crédits déjà achetés dans l'app, après accord dans la conversation |
 | Pas de lien direct vers un paiement | ✓ voir § 2 ; reste `get_account_status` qui renvoie un lien vers `/compte#usage` (page d'usage, pas de paiement : à expliquer si le relecteur demande) |

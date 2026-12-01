@@ -152,3 +152,16 @@ test("redactMessage : un nom de code avec « _ » n'est pas pris pour un identif
   const { redactMessage } = await import("../lib/observability");
   assert.equal(redactMessage("échec de worker_heartbeat sur job_queue_state_idx"), "échec de worker_heartbeat sur job_queue_state_idx");
 });
+
+test("un secret Cortex (ticket de dépôt cx_up_…, jeton cx_…) ne part jamais, ni dans le message ni dans l'URL", async () => {
+  const { scrubEvent } = await import("../lib/observability");
+  // Audit prelaunch du 01/12 : la route publique /api/upload/<ticket> porte le secret dans son chemin.
+  const ticket = "cx_up_Ab3-dE_fGh1jKlMn0pQrStUvWxYz_12345";
+  const event = scrubEvent({
+    message: `upload refusé pour ${ticket}`,
+    request: { url: `https://app.cortexexam.com/api/upload/${ticket}?x=1` },
+  } as Parameters<typeof scrubEvent>[0]) as { message?: string; request: { url?: string } };
+  assert.doesNotMatch(`${event.message} ${event.request.url}`, /Ab3-dE|fGh1jKlMn0/);
+  assert.equal(event.request.url, "https://app.cortexexam.com/api/upload/cx_up_<secret>", "la route reste lisible, pas le ticket");
+  assert.match(event.message!, /upload refusé pour cx_up_<secret>/);
+});

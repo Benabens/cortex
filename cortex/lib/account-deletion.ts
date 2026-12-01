@@ -213,7 +213,9 @@ export async function deleteAccount(userId: string, deps: DeletionDeps = {}): Pr
     // Effacer les jetons rend aussitôt inutilisable tout accès encore détenu par un client.
     // Signalements de questions : leurs commentaires sont du texte de l'utilisateur.
     await authRun(`DELETE FROM question_reports WHERE user_id = ?`, userId);
-    for (const table of ["oauth_tokens", "oauth_codes", "oauth_requests", "oauth_grants", "mcp_quotes"]) {
+    // Morceaux d'un envoi en cours (lib/method/upload) : du contenu de cours, rattaché par le ticket.
+    await authRun(`DELETE FROM upload_chunks WHERE token_hash IN (SELECT token_hash FROM upload_tickets WHERE user_id = ?)`, userId);
+    for (const table of ["oauth_tokens", "oauth_codes", "oauth_requests", "oauth_grants", "mcp_quotes", "upload_tickets"]) {
       await authRun(`DELETE FROM ${table} WHERE user_id = ?`, userId);
     }
     await authRun(`DELETE FROM courses WHERE owner_user_id = ?`, userId);

@@ -5,7 +5,7 @@ import crypto from "node:crypto";
  * qu'une fuite dans un log soit reconnaissable (et filtrable). Seule l'empreinte
  * SHA-256 est stockée : une lecture de la base ne donne aucun jeton utilisable.
  */
-export type SecretKind = "at" | "rt" | "code" | "req" | "cs" | "quote";
+export type SecretKind = "at" | "rt" | "code" | "req" | "cs" | "quote" | "up";
 
 export function newSecret(kind: SecretKind): string {
   return `cx_${kind}_${crypto.randomBytes(32).toString("base64url")}`;
