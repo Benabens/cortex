@@ -916,6 +916,9 @@
     "getStudentProfile": "Reads your student profile: semester, courses, exams, way of working.",
     "updateStudentProfile": "Records what your assistant learns about you, each field marked as said by you, deduced, or confirmed.",
     "getCourseFile": "Reads Cortex’s copy of your course notes.",
+    "exportCourse": "Gives you a .zip of all your course notes kept by Cortex.",
+    "compareWithPrevious": "Compares an exercise sheet with last year’s version (same, edited or new).",
+    "importExamCalendar": "Reads your exam calendar (.ics) and fills in the exam dates, to confirm.",
     "syncCourse": "Copies your course notes (.md files on your computer) to Cortex, without ever losing a version.",
     "writeCourseFile": "Writes a course note in Cortex’s copy when your assistant cannot reach your files (phone, web)."
   },

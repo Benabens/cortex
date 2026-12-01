@@ -101,7 +101,9 @@ export async function patchProfile(userId: string, patch: ProfilePatch): Promise
       if (cur) { delete fields[p.key]; changed.push(p.key); }
       continue;
     }
-    if (cur && cur.provenance !== "deduced" && p.provenance === "deduced" && cur.value !== p.value) { kept.push(p.key); continue; }
+    // Même valeur : rien de neuf (rejouable), et une déduction ne rétrograde pas une valeur dite ou confirmée.
+    if (cur && cur.value === p.value && (cur.provenance === p.provenance || p.provenance === "deduced")) continue;
+    if (cur && cur.provenance !== "deduced" && p.provenance === "deduced") { kept.push(p.key); continue; }
     fields[p.key] = { value: p.value, provenance: p.provenance, at: now };
     changed.push(p.key);
   }

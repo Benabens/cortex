@@ -22,7 +22,8 @@ lives, create the course folders, collect what can be collected, and (when the c
    and have it confirmed.
 5. **Exams per course**: date, time, room, duration, format (multiple choice / problems / oral / project, number
    of exercises, grading), penalties, documents allowed, calculator, weight (midterm / final / continuous), special rules.
-   An exam calendar file (.ics) can be read and proposed for confirmation.
+   An exam calendar file (.ics): pass its text to `import_exam_calendar`, which records the dates as `deduced`, then
+   have each one confirmed (a date the student gave is never replaced).
 6. **How they work**: real pace, weekly availability, hint level wanted, diagrams yes/no, target grade per course.
 
 **Collection checklist, per course** (then file everything in the folder format):

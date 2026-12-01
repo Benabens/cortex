@@ -6,7 +6,8 @@ writing the results where the student can read them by accident.
 **Read first**: `notes/avancement.md`, the new sheet in `series/`, last year's version if any, `notes/ce-qui-tombe.md`.
 
 **Produce `series/serieN-preparation.md`** (YAML header `type: preparation`):
-1. **Reference version** and **diff with last year** (compare the two statements): identical, small edits (list them), or new.
+1. **Reference version** and **diff with last year**: `compare_with_previous` when both sheets are on Cortex (else
+   compare the two statements yourself): identical, small edits (list them, changed numbers included), or new.
 2. **Lecture needed**: a table notion → exact section/pages → which exercise it serves. Say what is missing from the handout.
 3. **Exercise by exercise — the expected method, without the results**: the moves, the trap to avoid.
 4. **Errata** of the official solution, if any.

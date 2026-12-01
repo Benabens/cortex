@@ -105,7 +105,8 @@ défaut de la spec (destructif, monde ouvert) seraient fausses. Règles, vérifi
 | `request_upload` | false | false | false | false | ajout pur : rend un ticket d'envoi à usage unique |
 | `send_upload_chunk` | false | false | **true** | false | renvoyer un morceau le remplace ; le dernier range le fichier |
 | `start_session`, `get_student_profile`, `get_course_file` | true | false | true | false | lecture (méthode, fiche, copie des notes) |
-| `update_student_profile`, `sync_course`, `write_course_file` | false | **true** | true | false | remplacent un champ ou la copie d'une note (jamais sans garder l'autre version en cas de conflit) ; rejouables |
+| `export_course`, `compare_with_previous` | true | false | true | false | lecture (archive des notes, comparaison de deux documents du cours) |
+| `update_student_profile`, `sync_course`, `write_course_file`, `import_exam_calendar` | false | **true** | true | false | remplacent un champ ou la copie d'une note (jamais sans garder l'autre version en cas de conflit) ; rejouables |
 
 Chaque outil porte aussi un `userSummary` (une phrase en français) affiché par la page Assistants.
 Seuls les outils d'ajout écrivent (créer un cours, y ranger un fichier, l'envoyer par ticket, lancer sa
@@ -184,10 +185,11 @@ garde son seul privilège : rien ne lui est débité ni compté (devis à 0 cré
 
 ### La méthode (portées `cortex.read` / `cortex.write`, sans crédit ; Pro avec la facturation, D9) — `docs/METHODE.md`
 
-La méthode de travail embarquée dans l'assistant de l'étudiant (spec `methode-claude-mcp-v1`, phase 1).
+La méthode de travail embarquée dans l'assistant de l'étudiant (spec `methode-claude-mcp-v1`, phases 1-2).
 Le métier vit dans `lib/method/` ; les outils n'en sont que des adaptateurs. Avec `BILLING_ENABLED=1`,
-`start_session`, `sync_course`, `write_course_file` et `update_student_profile` répondent `plan_required` au plan
-gratuit (`lib/method/access.ts`, `METHOD_FOR_ALL=1` pour l'ouvrir) ; lire sa fiche et ses notes reste permis.
+`start_session`, `sync_course`, `write_course_file`, `update_student_profile`, `compare_with_previous` et
+`import_exam_calendar` répondent `plan_required` au plan gratuit (`lib/method/access.ts`, `METHOD_FOR_ALL=1` pour
+l'ouvrir) ; lire sa fiche et ses notes, et les exporter, reste permis.
 
 | Outil | Arguments | Comportement |
 |---|---|---|
@@ -196,6 +198,9 @@ gratuit (`lib/method/access.ts`, `METHOD_FOR_ALL=1` pour l'ouvrir) ; lire sa fic
 | `sync_course` | `course`, `files[{path, content, hash?, mtime?, base_hash?}]` (40 fichiers, 200 Ko par appel) | copie des notes .md du dossier matière dans le schéma du cours (`course_notes`), idempotente, fichier par fichier (un refus n'empêche pas les autres) ; conflit = les deux versions gardées (`.conflit-AAAA-MM-JJ.md`) |
 | `write_course_file` | `course`, `path`, `content` | écriture sans fichiers locaux (téléphone, web) : la copie devient « à rapatrier » (`to_pull`) |
 | `get_course_file` | `course`, `path?`, `offset?` | liste **par pages** de 120, ou un fichier **par tranches** de 12 000 caractères (un résultat d'outil est borné : tronquer perdrait des données au rapatriement) ; `start_session` ne liste que les 60 copies les plus récentes |
+| `export_course` | `course` | lien vers `GET /api/notes/export?course=` : archive .zip de toute la copie (`<matière>/<chemin>`), autorisée par la seule session de l'app (aucun secret dans l'URL) ; tous les plans |
+| `compare_with_previous` | `course`, `item`, `previous?` | compare un document du cours (numéro, ou morceau de titre / nom de fichier) à sa version d'une année précédente, sur le texte extrait (`items`) : `identical` / `edited` / `new`, similarité (trigrammes de mots), différences ligne à ligne avec les nombres changés ; sans `previous`, le plus proche du même type (antérieur d'abord) ; déterministe, sans modèle |
+| `import_exam_calendar` | `ics`, `timezone?`, `all_events?` | lit un calendrier .ics, garde les événements d'examen, les rapproche des cours de la fiche et des cours Cortex (code = 3 points, nom = 2, égalité = sans cours) et écrit `courses.<id>.exam.{date,time,room,duration_min}` en `deduced` (+ `cortex_course` pour un cours Cortex) ; une date dite ou confirmée est gardée ; rejouable |
 
 Prompts MCP (B3, `lib/mcp/prompts.ts`) : `onboarding`, `semestre`, `cours`, `serie`, `preparer-matiere`,
 `point-du-jour` ; chacun ne fait qu'appeler `start_session` avec son rôle, donc un client sans prompts
