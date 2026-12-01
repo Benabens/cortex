@@ -24,6 +24,9 @@
     "kind_prepare": "{count, plural, one {# préparation de cours} other {# préparations de cours}}",
     "kind_check": "{count, plural, one {# vérification de réponse} other {# vérifications}}",
     "kind_drill": "{count, plural, one {# question d’entraînement} other {# questions d’entraînement}}",
+    "kind_hint": "{count, plural, one {# indice du tuteur} other {# indices du tuteur}}",
+    "kind_series": "{count, plural, one {# préparation de série} other {# préparations de séries}}",
+    "kind_figure": "{count, plural, one {# schéma} other {# schémas}}",
     "credits": "{count, plural, one {# crédit} other {# crédits}}",
     "credits_debited": "{count, plural, one {# crédit débité} other {# crédits débités}}",
     "remaining": "Il te reste {count}{reset}",
@@ -838,7 +841,10 @@
         "exercise": "Exercice",
         "prepare": "Préparation de cours",
         "check": "Vérification de réponse",
-        "drill": "Question d’entraînement"
+        "drill": "Question d’entraînement",
+        "hint": "Indice du tuteur",
+        "series": "Préparation de série",
+        "figure": "Schéma"
       }
     },
     "connectedApps": {
@@ -920,6 +926,12 @@
     "exportCourse": "Te donne une archive .zip de toutes tes notes de cours gardées par Cortex.",
     "compareWithPrevious": "Compare une série avec la version de l’an dernier (identique, retouchée ou nouvelle).",
     "importExamCalendar": "Lit ton calendrier d’examens (.ics) et remplit les dates d’examen, à confirmer.",
+    "getExercise": "Te donne l’énoncé d’un exercice de série, sans son corrigé.",
+    "getHint": "Te donne un indice gradué sur un exercice, sans la réponse.",
+    "revealSolution": "Te montre le corrigé d’un exercice après ta tentative (compté comme raté).",
+    "prepareSeries": "Prépare une série : cours à revoir, méthode sans les résultats, pièges.",
+    "generateFigure": "Dessine un schéma d’un exercice ou d’une notion, sans la réponse.",
+    "getSemesterOverview": "Fait le point sur toutes tes matières : retard, risque, et quoi faire aujourd’hui.",
     "syncCourse": "Copie tes notes de cours (fichiers .md sur ton ordinateur) chez Cortex, sans jamais perdre une version.",
     "writeCourseFile": "Écrit une note de cours dans la copie de Cortex quand ton assistant n'accède pas à tes fichiers (téléphone, web)."
   },

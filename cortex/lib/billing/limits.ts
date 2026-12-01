@@ -62,6 +62,10 @@ export const LAUNCH_KINDS: Record<LaunchKind, { label: string; plural: string; b
   prepare: { label: "préparation de cours", plural: "préparations de cours", bucket: "gen", jobType: "prepare" },
   check: { label: "vérification de réponse", plural: "vérifications", bucket: "assist", jobType: null },
   drill: { label: "question d'entraînement", plural: "questions d'entraînement", bucket: "assist", jobType: null },
+  // Tuteur de la méthode (get_hint, B15) : une aide au tarif « assist », comme check et drill.
+  hint: { label: "indice du tuteur", plural: "indices du tuteur", bucket: "assist", jobType: null },
+  series: { label: "préparation de série", plural: "préparations de séries", bucket: "gen", jobType: "series" },
+  figure: { label: "schéma", plural: "schémas", bucket: "assist", jobType: null },
 };
 
 /** Spécification d'un job (coût proportionnel à sa taille, cf. lib/jobs costForJob). */

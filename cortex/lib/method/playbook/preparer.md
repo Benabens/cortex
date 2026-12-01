@@ -5,6 +5,9 @@ writing the results where the student can read them by accident.
 
 **Read first**: `notes/avancement.md`, the new sheet in `series/`, last year's version if any, `notes/ce-qui-tombe.md`.
 
+**When the sheet is on Cortex**, `prepare_series(sheet)` writes this file for you on Cortex (a paid job, with the
+student's yes; follow it with `get_job_status`, then bring the note back with `sync_course`). Otherwise write it yourself.
+
 **Produce `series/serieN-preparation.md`** (YAML header `type: preparation`):
 1. **Reference version** and **diff with last year**: `compare_with_previous` when both sheets are on Cortex (else
    compare the two statements yourself): identical, small edits (list them, changed numbers included), or new.

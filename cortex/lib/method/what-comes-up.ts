@@ -1,12 +1,10 @@
-import crypto from "node:crypto";
 import { currentUser } from "@/db/context";
 import { getCourse } from "@/lib/courses";
 import { getExamDna, type ExamDna } from "@/lib/exam-dna";
 import { resolveExamFormat, type AnswerMode, type BlockPartKind, type DocumentRule, type ExamFormat, type ExamKind, type FormatBasis } from "@/lib/exam-format";
 import type { MoldKind } from "@/lib/molds";
 import { listExamSourceRows } from "@/lib/sources";
-import { parseHeader } from "./note-format";
-import { readNote, writeNote } from "./notes";
+import { besidePath, stampGenerated, writeGenerated } from "./generated-note";
 import { examFieldsFor, getProfile, type FieldValue } from "./profile";
 
 /**
@@ -23,8 +21,7 @@ import { examFieldsFor, getProfile, type FieldValue } from "./profile";
  */
 
 export const WHAT_COMES_UP_PATH = "notes/ce-qui-tombe.md";
-export const WHAT_COMES_UP_BESIDE_PATH = "notes/ce-qui-tombe-cortex.md";
-const GENERATED_BY = "cortex";
+export const WHAT_COMES_UP_BESIDE_PATH = besidePath(WHAT_COMES_UP_PATH);
 /** Champs de la fiche (`courses.<id>.exam.*`) repris tels quels : ce que l'étudiant a dit des règles. */
 const PROFILE_RULES = ["grading", "penalty", "allowed_documents", "calculator", "weight", "rules"] as const;
 
@@ -139,22 +136,8 @@ export function renderWhatComesUp({ matiere, format, dna, exams, day, rules = {}
     out.push(`## ${t.exams}`, "", ...exams.slice(0, 30).map((e) => `- ${e.title} (${e.year ?? t.noYear})`), "");
   }
   out.push(t.footer(day), "");
-  const body = out.join("\n") + "\n";
-  const header = ["---", `matiere: ${matiere}`, "type: ce-qui-tombe", "semaine: -", `maj: ${day}`, `genere_par: ${GENERATED_BY}`];
-  return `${header.join("\n")}\nempreinte: ${fingerprint(`${header.join("\n")}\n---\n\n${body}`)}\n---\n\n${body}`;
+  return stampGenerated([`matiere: ${matiere}`, "type: ce-qui-tombe", "semaine: -", `maj: ${day}`], out.join("\n"));
 }
-
-const fingerprint = (s: string) => crypto.createHash("sha256").update(s, "utf8").digest("hex").slice(0, 16);
-const EMPREINTE_LINE = /^empreinte: .*\n/m;
-
-/** Encore exactement ce que Cortex a écrit : son en-tête le dit et l'empreinte du reste tient. */
-function untouchedByStudent(content: string): boolean {
-  const h = parseHeader(content);
-  return h?.genere_par === GENERATED_BY && !!h.empreinte && fingerprint(content.replace(EMPREINTE_LINE, "")) === h.empreinte;
-}
-
-/** Même note au jour près : la date seule ne justifie pas une nouvelle version à rapatrier. */
-const withoutDay = (s: string) => s.replace(/^maj: .*$/m, "").replace(EMPREINTE_LINE, "").replace(/^_(?:Écrit par|Written by) Cortex .*$/m, "");
 
 /**
  * Écrit « ce qui tombe » dans la copie du cours COURANT (compte courant : sa fiche donne les règles
@@ -168,13 +151,5 @@ export async function writeWhatComesUp(courseId: string, day = new Date().toISOS
   ]);
   const rules = profile ? examFieldsFor(profile, course) : {};
   const text = renderWhatComesUp({ matiere: course.examCode || course.name || course.id, format, dna, exams, day, rules });
-  if (!text) return null;
-  for (const path of [WHAT_COMES_UP_PATH, WHAT_COMES_UP_BESIDE_PATH]) {
-    const cur = await readNote(path);
-    if (cur && !untouchedByStudent(cur.content)) continue;
-    if (cur && withoutDay(cur.content) === withoutDay(text)) return null;
-    await writeNote(path, text);
-    return path;
-  }
-  return null;
+  return text ? writeGenerated(WHAT_COMES_UP_PATH, text) : null;
 }

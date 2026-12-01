@@ -150,14 +150,20 @@ export function profileCourses(p: Profile): Array<{ id: string; name: string | n
 }
 
 /** Champs `exam.*` de la fiche pour un cours Cortex (cours de la fiche reliés, cf. profileCoursesFor). */
-export function examFieldsFor(p: Profile, course: { id: string; examCode?: string | null }): Record<string, FieldValue> {
+/** Champs `courses.<id>.*` de la fiche (clé sans le préfixe) pour les cours de la fiche liés à ce cours Cortex. */
+export function courseFieldsFor(p: Profile, course: { id: string; examCode?: string | null }): Record<string, FieldValue> {
   const ids = profileCoursesFor(p, course);
   const out: Record<string, FieldValue> = {};
   for (const [k, f] of Object.entries(p.fields)) {
-    const m = /^courses\.([^.]+)\.exam\.(.+)$/.exec(k);
+    const m = /^courses\.([^.]+)\.(.+)$/.exec(k);
     if (m && ids.has(m[1])) out[m[2]] = f.value;
   }
   return out;
+}
+
+/** Champs `exam.*` de la fiche (clé sans `exam.`) pour ce cours Cortex. */
+export function examFieldsFor(p: Profile, course: { id: string; examCode?: string | null }): Record<string, FieldValue> {
+  return Object.fromEntries(Object.entries(courseFieldsFor(p, course)).filter(([k]) => k.startsWith("exam.")).map(([k, v]) => [k.slice(5), v]));
 }
 
 /** Fiche résumée, un champ par ligne ; avec `courses`, seuls ces cours-là parmi les champs `courses.*`. */

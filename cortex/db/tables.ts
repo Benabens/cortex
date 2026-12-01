@@ -503,6 +503,20 @@ export const TABLES: TableSpec[] = [
     ],
   },
   {
+    // Tentatives sur un exercice d'une feuille du cours (lib/method/exercises, tuteur B15) : `kind`
+    // attempt (travail envoyé avec un indice) | check (réponse corrigée) | revealed (corrigé montré : raté).
+    name: "exercise_attempts",
+    cols: [
+      { name: "id", type: "int", pk: true, ai: true },
+      { name: "sheet_id", type: "int", nn: true },
+      { name: "n", type: "int", nn: true },
+      { name: "kind", type: "text", nn: true },
+      { name: "verdict", type: "text" },
+      { name: "answer", type: "text" },
+      { name: "created_at", type: "text", def: now },
+    ],
+  },
+  {
     // Cache LLM par hash de contenu — dédup des appels identiques.
     name: "llm_cache",
     cols: [

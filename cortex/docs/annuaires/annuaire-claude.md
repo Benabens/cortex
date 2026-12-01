@@ -107,8 +107,8 @@ transfert d'argent (§ 3), aucune génération d'image, de vidéo ou d'audio, do
 
 | Critère (review-criteria) | État | Où c'est vérifié |
 |---|---|---|
-| Chaque outil a un `title` et les indications applicables | ✓ les 4 indications, explicites, sur les 26 outils | `tests/mcp-identity.test.ts` |
-| `readOnlyHint: true` pour la lecture | ✓ 7 outils de lecture | idem |
+| Chaque outil a un `title` et les indications applicables | ✓ les 4 indications, explicites, sur les 32 outils | `tests/mcp-identity.test.ts` |
+| `readOnlyHint: true` pour la lecture | ✓ 14 outils de lecture | idem |
 | `destructiveHint: true` pour ce qui modifie ou supprime | ✓ voir ci-dessous | idem |
 | Noms d'outils ≤ 64 caractères, sans injection dans les descriptions | ✓ | idem |
 | Erreurs exploitables (pas de message générique) | ✓ codes `_meta["com.cortexexam/error"]` + message précis (solde, quota, cours introuvable, format manquant) ; générique seulement pour une panne interne | `tests/mcp-tools.test.ts` |

@@ -24,6 +24,9 @@
     "kind_prepare": "{count, plural, one {# course preparation} other {# course preparations}}",
     "kind_check": "{count, plural, one {# answer check} other {# answer checks}}",
     "kind_drill": "{count, plural, one {# practice question} other {# practice questions}}",
+    "kind_hint": "{count, plural, one {# tutor hint} other {# tutor hints}}",
+    "kind_series": "{count, plural, one {# sheet preparation} other {# sheet preparations}}",
+    "kind_figure": "{count, plural, one {# diagram} other {# diagrams}}",
     "credits": "{count, plural, one {# credit} other {# credits}}",
     "credits_debited": "{count, plural, one {# credit charged} other {# credits charged}}",
     "remaining": "You have {count} left{reset}",
@@ -838,7 +841,10 @@
         "exercise": "Exercise",
         "prepare": "Course preparation",
         "check": "Answer check",
-        "drill": "Practice question"
+        "drill": "Practice question",
+        "hint": "Tutor hint",
+        "series": "Sheet preparation",
+        "figure": "Diagram"
       }
     },
     "connectedApps": {
@@ -920,6 +926,12 @@
     "exportCourse": "Gives you a .zip of all your course notes kept by Cortex.",
     "compareWithPrevious": "Compares an exercise sheet with last year’s version (same, edited or new).",
     "importExamCalendar": "Reads your exam calendar (.ics) and fills in the exam dates, to confirm.",
+    "getExercise": "Gives you the statement of a sheet exercise, without its solution.",
+    "getHint": "Gives you a graded hint on an exercise, never the answer.",
+    "revealSolution": "Shows an exercise’s solution after your attempt (counted as missed).",
+    "prepareSeries": "Prepares an exercise sheet: what to review, the method without results, the traps.",
+    "generateFigure": "Draws a diagram of an exercise or a notion, never the answer.",
+    "getSemesterOverview": "Reviews all your courses: delay, risk, and what to do today.",
     "syncCourse": "Copies your course notes (.md files on your computer) to Cortex, without ever losing a version.",
     "writeCourseFile": "Writes a course note in Cortex’s copy when your assistant cannot reach your files (phone, web)."
   },

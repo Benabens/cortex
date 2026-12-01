@@ -55,6 +55,8 @@ export type FigureRender = {
   ok: boolean;
   reason?: string;
   pngB64?: string;
+  /** Avec `format: "svg"` (schémas de la méthode, B17) : le SVG, texte vectoriel au lieu du PNG. */
+  svg?: string;
   truth?: Record<string, number>;
 };
 
@@ -182,8 +184,14 @@ except Exception as e:
     fail(f"truth error: {e}")
 
 buf = io.BytesIO()
-fig.savefig(buf, format="png")
-print(json.dumps({"ok": True, "png_b64": base64.b64encode(buf.getvalue()).decode("ascii"), "truth": truth}))
+if spec.get("_format") == "svg":
+    plt.rcParams["svg.fonttype"] = "none"
+    plt.rcParams["svg.hashsalt"] = "cortex"
+    fig.savefig(buf, format="svg", metadata={"Date": None})
+    print(json.dumps({"ok": True, "svg": buf.getvalue().decode("utf-8"), "truth": truth}))
+else:
+    fig.savefig(buf, format="png")
+    print(json.dumps({"ok": True, "png_b64": base64.b64encode(buf.getvalue()).decode("ascii"), "truth": truth}))
 `;
 
 function pyBin(): string {
@@ -194,7 +202,7 @@ function pyBin(): string {
  * Rend un FIGURE SPEC en PNG (+ valeurs truth) DANS LA SANDBOX. Refuse sans isolation
  * (cohérent docs/SANDBOX.md : jamais d'exécution non isolée). Déterministe (seed).
  */
-export async function renderFigure(spec: FigureSpec): Promise<FigureRender> {
+export async function renderFigure(spec: FigureSpec, opts: { format?: "png" | "svg" } = {}): Promise<FigureRender> {
   if (!spec || spec.kind !== "plot" || !Array.isArray(spec.elements) || spec.elements.length === 0) {
     return { ok: false, reason: "spec invalide (kind='plot' + elements requis)" };
   }
@@ -204,7 +212,7 @@ export async function renderFigure(spec: FigureSpec): Promise<FigureRender> {
     cmd: pyBin(),
     args: ["fig.py"],
     files: { "fig.py": PY_RENDER },
-    stdin: JSON.stringify(spec),
+    stdin: JSON.stringify(opts.format === "svg" ? { ...spec, _format: "svg" } : spec),
     timeoutMs: 30_000,
     cpuSeconds: 20,
     maxOutputBytes: 4_000_000,
@@ -212,9 +220,9 @@ export async function renderFigure(spec: FigureSpec): Promise<FigureRender> {
   if (!res.ok) return { ok: false, reason: res.reason ?? `exit ${res.exitCode}` };
   const last = res.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
   try {
-    const out = JSON.parse(last) as { ok: boolean; error?: string; png_b64?: string; truth?: Record<string, number> };
-    if (!out.ok || !out.png_b64) return { ok: false, reason: out.error ?? "rendu vide" };
-    return { ok: true, pngB64: out.png_b64, truth: out.truth ?? {} };
+    const out = JSON.parse(last) as { ok: boolean; error?: string; png_b64?: string; svg?: string; truth?: Record<string, number> };
+    if (!out.ok || !(out.png_b64 || out.svg)) return { ok: false, reason: out.error ?? "rendu vide" };
+    return out.svg ? { ok: true, svg: out.svg, truth: out.truth ?? {} } : { ok: true, pngB64: out.png_b64, truth: out.truth ?? {} };
   } catch {
     return { ok: false, reason: `sortie illisible: ${last.slice(0, 120)}` };
   }

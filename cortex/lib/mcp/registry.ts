@@ -4,18 +4,24 @@ import compareWithPrevious from "./tools/compare-with-previous";
 import createCourse from "./tools/create-course";
 import exportCourse from "./tools/export-course";
 import generateDrill from "./tools/generate-drill";
+import generateFigure from "./tools/generate-figure";
 import generateMockExam from "./tools/generate-mock-exam";
 import getAccountStatus from "./tools/get-account-status";
 import getCourseFile from "./tools/get-course-file";
+import getExercise from "./tools/get-exercise";
+import getHint from "./tools/get-hint";
 import getJobStatus from "./tools/get-job-status";
 import getResults from "./tools/get-results";
+import getSemesterOverview from "./tools/get-semester-overview";
 import getStudentProfile from "./tools/get-student-profile";
 import getStudyPlan from "./tools/get-study-plan";
 import getWeakPoints from "./tools/get-weak-points";
 import importExamCalendar from "./tools/import-exam-calendar";
 import listCourses from "./tools/list-courses";
 import prepareCourse from "./tools/prepare-course";
+import prepareSeries from "./tools/prepare-series";
 import reportQuestion from "./tools/report-question";
+import revealSolution from "./tools/reveal-solution";
 import requestUpload from "./tools/request-upload";
 import searchCourseMaterials from "./tools/search-course-materials";
 import sendUploadChunk from "./tools/send-upload-chunk";
@@ -34,10 +40,10 @@ import type { ToolDef } from "./tool";
  * ou en double fait échouer le démarrage plutôt qu'un appel chez le client.
  */
 const ALL: ToolDef[] = [
-  addCourseSource, checkAnswer, compareWithPrevious, createCourse, exportCourse, generateDrill, generateMockExam, getAccountStatus,
-  getCourseFile, getJobStatus, getResults, getStudentProfile, getStudyPlan, getWeakPoints, importExamCalendar, listCourses, prepareCourse,
-  reportQuestion, requestUpload, searchCourseMaterials, sendUploadChunk, setExamFormat, startSession, syncCourse, updateStudentProfile,
-  writeCourseFile,
+  addCourseSource, checkAnswer, compareWithPrevious, createCourse, exportCourse, generateDrill, generateFigure, generateMockExam, getAccountStatus,
+  getCourseFile, getExercise, getHint, getJobStatus, getResults, getSemesterOverview, getStudentProfile, getStudyPlan, getWeakPoints, importExamCalendar,
+  listCourses, prepareCourse, prepareSeries, reportQuestion, requestUpload, revealSolution, searchCourseMaterials, sendUploadChunk, setExamFormat,
+  startSession, syncCourse, updateStudentProfile, writeCourseFile,
 ] as unknown as ToolDef[];
 
 export function validateTools(tools: readonly ToolDef[]): ToolDef[] {

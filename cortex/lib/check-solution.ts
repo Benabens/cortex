@@ -17,6 +17,10 @@ export type CheckResult = {
   correct_solution: string;
   criteria: CheckCriterion[];
   score: { earned: number; total: number };
+  /** Exercice d'une feuille du cours (tuteur, B15) : corrigé retenu tant qu'il n'est pas révélé. */
+  solution_withheld?: boolean;
+  /** Erreur jugée sur un exercice de feuille : l'entrée prête pour notes/journal-erreurs.md. */
+  journal_entry?: string | null;
 };
 
 export type CheckCriterion = {
@@ -207,7 +211,7 @@ const CHECK_LIMITS = { maxTokens: 12_000, effort: "high" } as const;
 const CHECK_SHORT_LIMITS = { maxTokens: 8_000, effort: "low" } as const;
 const CHECK_SHORT_RULE = `RÉPONSE PRÉCÉDENTE TROP LONGUE, coupée avant la fin : garde le même verdict et le même barème, mais feedback en 3 phrases au plus et correct_solution ABRÉGÉE (les étapes clés et le résultat, 200 mots au plus, une trace en un seul petit tableau).`;
 
-export async function checkSolution(input: { statement: string; answer?: string; imageRel?: string | null; rubric?: { label: string; points: number }[]; reference?: string }): Promise<CheckResult> {
+export async function checkSolution(input: { statement: string; answer?: string; imageRel?: string | null; rubric?: { label: string; points: number }[]; reference?: string; official?: string | null }): Promise<CheckResult> {
   const c = getCourse(currentCourse());
   // Langue de l'examen : celle de la correction quand la réponse ne permet pas d'en juger.
   const language = await courseLanguage();
@@ -223,6 +227,16 @@ export async function checkSolution(input: { statement: string; answer?: string;
   if (input.imageRel) lines.push(`La réponse de l'étudiant est dans l'image située à ${input.imageRel} — lis-la avec l'outil Read (elle peut être manuscrite).`);
   if (input.answer) lines.push(`RÉPONSE DE L'ÉTUDIANT (texte) : « ${input.answer} »`);
   const rubric = input.rubric?.length ? input.rubric : null;
+  // Exercice d'une feuille (tuteur, B15) : le corrigé officiel fait foi, et le feedback ne le dévoile
+  // pas (l'étudiant le demandera après ses tentatives). Le filtre du worker (lib/check-job) reste la garantie.
+  const official = input.official?.trim() || null;
+  if (official) {
+    lines.push(
+      DATA_RULE,
+      dataBlock("CORRIGÉ OFFICIEL DE L'ÉQUIPE ENSEIGNANTE — fait foi ; une autre démarche juste vaut autant", [{ src: "corrigé", text: official }]),
+      `Le feedback et les critères NE DONNENT NI le résultat NI les étapes du corrigé : ils disent où la réponse coince et quelle notion revoir.`,
+    );
+  }
   lines.push(
     ``,
     `Procède ainsi :`,
@@ -249,7 +263,8 @@ export async function checkSolution(input: { statement: string; answer?: string;
   const prompt = lines.join("\n");
   // Relecture courte (lib/assist-review) : la question est re-résolue EN PARALLÈLE de la correction,
   // sans la réponse de l'étudiant — le correcteur, qui la lit, s'y ancrait (CORTEX_CHECK_REVIEW=0 la coupe).
-  const reviewOn = checkReviewEnabled();
+  // Avec un corrigé officiel, la relecture à l'aveugle n'a plus d'objet : la référence est donnée.
+  const reviewOn = checkReviewEnabled() && !official;
   const blindP = reviewOn ? blindSolve(input.statement, { matiere, passages }) : Promise.resolve(null);
   const parsed = await completeJson<unknown>(
     { prompt, model: "opus", timeoutMs: 200_000, json: { schema: CHECK_SCHEMA }, ...CHECK_LIMITS },

@@ -144,7 +144,7 @@ const HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHi
 
 test("annotations : chaque outil a un titre et les quatre indications EXPLICITES, cohérentes avec ce qu'il fait", async () => {
   const { TOOLS } = await import("../lib/mcp/registry");
-  assert.equal(TOOLS.length, 26);
+  assert.equal(TOOLS.length, 32);
   for (const t of TOOLS) {
     const a = t.annotations as Record<string, unknown>;
     assert.ok(t.title && t.title.length <= 60, `${t.name} : titre`);

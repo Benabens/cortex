@@ -36,6 +36,11 @@ export type CheckTarget = {
   question?: { examId: number; questionId: number };
   /** Lancée par l'app : suivie par la pastille (lib/jobs ASSIST_FROM_WEB). */
   from?: "web";
+  /**
+   * Exercice d'une feuille du cours (tuteur de la méthode, B15) : énoncé et corrigé officiel relus par
+   * le worker (lib/method/exercises) ; le résultat est filtré avant d'être gardé (D7) et la tentative notée.
+   */
+  exercise?: { sheetId: number; n: number };
 };
 type CheckCheckpoint = { check?: CheckResult };
 
@@ -100,10 +105,18 @@ async function runCheck(job: Pick<Job, "id" | "target">, creditRef: string | nul
     ({ statement } = part);
     rubric = part;
   }
+  const sheetEx = target.exercise ? await exerciseOfTarget(target.exercise) : null;
+  if (target.exercise && !sheetEx) {
+    const { refundGeneration } = await import("@/lib/billing/credits");
+    const backCenti = await refundGeneration(`assist ${KIND}`, creditRef).catch(() => 0);
+    return { ok: false, error: new UserFacingError(userError("job_failed"), 404), backCenti };
+  }
+  if (sheetEx) statement = sheetEx.statement;
   const { runWithLlmAuthorization } = await import("@/lib/llm/authorization");
   try {
-    const check = await runWithLlmAuthorization({ kind: "assist", ref: creditRef }, () =>
-      checkSolution({ statement, answer, imageRel, ...(rubric ? { rubric: rubric.rubric, reference: rubric.reference } : {}) }));
+    const raw = await runWithLlmAuthorization({ kind: "assist", ref: creditRef }, () =>
+      checkSolution({ statement, answer, imageRel, ...(rubric ? { rubric: rubric.rubric, reference: rubric.reference } : {}), official: sheetEx?.solution }));
+    const check = sheetEx ? await (await import("@/lib/method/exercises")).judgedAttempt(sheetEx, answer, raw) : raw;
     await saveJobCheckpoint(job.id, { check } satisfies CheckCheckpoint);
     return { ok: true, check };
   } catch (e) {
@@ -111,6 +124,12 @@ async function runCheck(job: Pick<Job, "id" | "target">, creditRef: string | nul
     const backCenti = await refundAssistFailure(KIND, creditRef, e).catch(() => 0);
     return { ok: false, error: e, backCenti };
   }
+}
+
+/** L'exercice visé, relu dans le cours du job ; null s'il a disparu (feuille supprimée, re-découpée). */
+async function exerciseOfTarget(t: { sheetId: number; n: number }) {
+  const { exerciseForServer } = await import("@/lib/method/exercises");
+  return exerciseForServer(String(Number(t.sheetId)), Number(t.n)).catch(() => null);
 }
 
 /** Exécute le job de correction (scripts/run-job.ts, dans le cours et le compte du job). */

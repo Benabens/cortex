@@ -15,7 +15,7 @@ export type LimitKey =
   | "credits" | "daily_generations" | "daily_assistance" | "rate" | "active_jobs"
   | "free_capacity" | "free_budget" | "daily_compute" | "monthly_capacity" | "storage";
 
-export type LaunchKind = "exam" | "qcm" | "exercise" | "prepare" | "check" | "drill";
+export type LaunchKind = "exam" | "qcm" | "exercise" | "prepare" | "check" | "drill" | "hint" | "series" | "figure";
 
 /** Une limite qui peut bloquer l'étudiant. `unit` : crédits, générations, aides, %, Mo… (jamais de dollars). */
 export type UsageLimit = {
@@ -97,7 +97,7 @@ const DAILY: ReadonlySet<LimitKey> = new Set(["daily_generations", "daily_assist
 /** « 3 examens QCM aujourd'hui », « 1 vérification avec ton solde » : un nombre, ce qu'il compte, sur quelle période. */
 function countPhrase(n: number, u: KindUsage, locale: Locale): string {
   const t = translator(locale) as unknown as (key: string, values?: Record<string, string | number>) => string;
-  const known = new Set<string>(["exam", "qcm", "exercise", "prepare", "check", "drill", "format", "lab_exercise"]);
+  const known = new Set<string>(["exam", "qcm", "exercise", "prepare", "check", "drill", "hint", "series", "figure", "format", "lab_exercise"]);
   const key = u.kind.replace(/-/g, "_");
   const counted = known.has(key)
     ? t(`limits.kind_${key}`, { count: n })

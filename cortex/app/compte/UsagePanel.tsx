@@ -17,7 +17,7 @@ import { useFmt } from "@/lib/i18n/use-fmt";
  * ce qui est écrit ici est ce que la génération appliquera.
  */
 
-const ORDER: LaunchKind[] = ["exam", "qcm", "exercise", "prepare", "check", "drill"];
+const ORDER: LaunchKind[] = ["exam", "qcm", "exercise", "prepare", "check", "drill", "hint", "series", "figure"];
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }

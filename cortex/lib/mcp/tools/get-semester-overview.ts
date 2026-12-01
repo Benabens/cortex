@@ -1,0 +1,54 @@
+import * as z from "zod/v4";
+import { semesterOverview } from "@/lib/method/overview";
+import { defineTool, READ_ONLY_HINTS } from "../tool";
+import { requireMethodTool } from "./method-errors";
+
+const risk = z.enum(["high", "medium", "low", "unknown"]);
+const output = z.object({
+  day: z.string(),
+  semester_week: z.number().nullable().describe("Week of the semester (from student.semester_start), null when unknown."),
+  rhythm: z.string().nullable().describe("The working rhythm the student declared (work.rhythm), to respect when planning."),
+  weekly_hours: z.number().nullable().describe("Hours per week the student declared (work.weekly_availability)."),
+  rules: z.object({ hours_per_sheet: z.number() }).describe("Estimation rules used below."),
+  courses: z.array(z.object({
+    course: z.object({ cortex_id: z.string().nullable(), profile_id: z.string().nullable(), name: z.string(), code: z.string().nullable() }),
+    exam: z.object({ date: z.string().nullable(), days_left: z.number().nullable() }),
+    sheets: z.object({
+      total: z.number(), worked: z.number(), missed_exercises: z.number(),
+      next_sheet: z.object({ id: z.number(), title: z.string() }).nullable(),
+    }).nullable().describe("Exercise sheets on Cortex and the student's work on them; null when the course is only in the profile."),
+    last_exercise: z.object({ sheet_id: z.number(), exercise: z.number(), on: z.string(), days_ago: z.number() }).nullable(),
+    weeks: z.object({ current: z.number().nullable(), covered: z.number().nullable(), behind: z.number().nullable() })
+      .describe("Semester week, latest week covered by the lecture notes, and the gap."),
+    hours_needed: z.number().nullable().describe("Unworked sheets × hours_per_sheet."),
+    risk: risk.describe("Hours needed against the hours available before the exam, shared among the courses still to sit: high above 100%, medium above 70%."),
+    points_per_hour: z.number().nullable().describe("Ranking score: the course weight from the profile (1 when unknown) × share of sheets not yet worked ÷ hours needed. Not a predicted grade."),
+    credits: z.number().nullable(),
+    grade_goal: z.string().nullable(),
+  })).describe("Every course of the account and of the profile (dropped ones and past exams left out), riskiest first."),
+  today: z.array(z.string()).describe("Up to 3 concrete actions for the day, one per course, riskiest first."),
+});
+
+export default defineTool({
+  name: "get_semester_overview",
+  title: "Semester overview",
+  description:
+    "Overview of every course of the student at once: exam date and days left, real delay (last exercise worked, lecture weeks not covered " +
+    "by the notes), hours still needed, risk, exam points per hour of work, and a 3-line plan for the day. Deterministic, from the student " +
+    "profile, the exercise sheets and the recorded attempts; the estimation rules are returned with the result. day (YYYY-MM-DD) plans " +
+    "another day, e.g. tomorrow. Complements get_study_plan, which plans one course. Free of credits, read-only; part of the Pro plan.",
+  kind: "read",
+  annotations: READ_ONLY_HINTS,
+  userSummary: "getSemesterOverview",
+  input: z.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Day to plan (YYYY-MM-DD); default today.") }),
+  output,
+  async run(args, ctx) {
+    await requireMethodTool(ctx.principal.userId);
+    return semesterOverview(ctx.principal.userId, args.day);
+  },
+  // Les noms de cours viennent de la fiche de l'étudiant : ils restent dans le bloc de données.
+  summarize: (o) => {
+    const high = o.courses.filter((c) => c.risk === "high").length;
+    return `Semester overview for ${o.day}: ${o.courses.length} course(s)${high ? `, ${high} at high risk` : ""}; ${o.today.length} action(s) for the day in "today".`;
+  },
+});
