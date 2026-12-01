@@ -80,10 +80,16 @@ test("MCP OAuth appelle chaque outil et lie les confirmations au bon compte", as
   args.send_upload_chunk = { upload_url: structured(ticket)?.upload_url, part: 0, parts: 2, data_base64: Buffer.from("# Notes").toString("base64") };
   const results = new Map<string, CallToolResult>();
   const expectedBusinessErrors = new Set(["check_answer", "generate_drill", "generate_mock_exam", "prepare_course", "report_question"]);
+  // La méthode est réservée à Pro (D9) : Alice est au plan gratuit ; lire sa fiche et ses notes reste permis.
+  const methodPro = new Set(["start_session", "sync_course", "update_student_profile", "write_course_file"]);
   for (const tool of tools.tools) {
     const result = await alice.client.callTool({ name: tool.name, arguments: args[tool.name] }) as CallToolResult;
     results.set(tool.name, result); expect(result.content.length).toBeGreaterThan(0);
-    if (result.isError && expectedBusinessErrors.has(tool.name)) {
+    if (methodPro.has(tool.name)) {
+      expect(result.isError, tool.name).toBe(true);
+      expect(JSON.stringify(result.content)).toMatch(/comes with the Pro plan/);
+      expect(JSON.stringify(result.content)).not.toMatch(/https?:|\bbuy\b|purchase|upgrade/i);
+    } else if (result.isError && expectedBusinessErrors.has(tool.name)) {
       const body = JSON.stringify(result.content);
       // Le connecteur répond en anglais (le modèle traduit pour l'étudiant).
       expect(body).toMatch(tool.name === "report_question" ? /has no question/i : /Insufficient balance/);

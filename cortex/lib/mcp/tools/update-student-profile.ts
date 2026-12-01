@@ -1,6 +1,7 @@
 import * as z from "zod/v4";
-import { COURSE_KEYS, PROFILE_KEYS, PROVENANCES, ProfileError, patchProfile } from "@/lib/method/profile";
-import { ToolError, defineTool } from "../tool";
+import { COURSE_KEYS, PROFILE_KEYS, PROVENANCES, patchProfile } from "@/lib/method/profile";
+import { defineTool } from "../tool";
+import { methodToolError, requireMethodTool } from "./method-errors";
 
 const output = z.object({
   changed: z.array(z.string()),
@@ -16,7 +17,8 @@ export default defineTool({
     "declared (said by the student), deduced (inferred, e.g. from a timetable; not certain) or confirmed (inferred, then confirmed by the student). " +
     "A deduction never overwrites a declared or confirmed value: those fields come back in kept. Keys: " +
     Object.entries(PROFILE_KEYS).map(([s, k]) => `${s}.{${k.join(",")}}`).join(" ") +
-    ` courses.COURSE.{${COURSE_KEYS.join(",")}} where COURSE is a short lowercase id of the course (letters, digits, dashes). Free.`,
+    ` courses.COURSE.{${COURSE_KEYS.join(",")}} where COURSE is a short lowercase id of the course (letters, digits, dashes); ` +
+    "courses.COURSE.cortex_course holds the code or id of the matching Cortex course. Free of credits; part of the Pro plan.",
   kind: "write",
   // Remplace ou efface des champs de la fiche : destructif au sens MCP, rejouable à l'identique.
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
@@ -30,12 +32,12 @@ export default defineTool({
   }),
   output,
   async run(args, ctx) {
+    await requireMethodTool(ctx.principal.userId);
     try {
       const r = await patchProfile(ctx.principal.userId, args.changes);
       return { changed: r.changed, kept: r.kept, fields: Object.keys(r.profile.fields).length };
     } catch (e) {
-      if (e instanceof ProfileError) throw new ToolError("invalid_input", e.message);
-      throw e;
+      throw methodToolError(e);
     }
   },
   summarize: (o) => `Profile updated: ${o.changed.length} field(s) changed${o.kept.length ? `, ${o.kept.length} kept (confirmed or declared values are not overwritten by a deduction: ask the student)` : ""}.`,

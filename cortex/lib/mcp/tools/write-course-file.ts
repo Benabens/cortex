@@ -1,8 +1,9 @@
 import * as z from "zod/v4";
 import { NOTE_MAX_BYTES } from "@/lib/method/note-format";
-import { NotesError, writeNote } from "@/lib/method/notes";
+import { writeNote } from "@/lib/method/notes";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
-import { ToolError, codeForStatus, defineTool } from "../tool";
+import { defineTool } from "../tool";
+import { methodToolError, requireMethodTool } from "./method-errors";
 
 const output = z.object({
   course: courseRef,
@@ -18,7 +19,7 @@ export default defineTool({
   description:
     "Writes one note file of the course in Cortex's copy, for sessions without access to the student's files (phone, web). start_session then " +
     "lists it in to_pull until a session with the course folder brings it back locally; with local files, the path is sync_course. Full content " +
-    `of the file, Markdown with its YAML header, ${NOTE_MAX_BYTES / 1024} KB at most. Free.`,
+    `of the file, Markdown with its YAML header, ${NOTE_MAX_BYTES / 1024} KB at most. Free of credits; part of the Pro plan.`,
   kind: "write",
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   userSummary: "writeCourseFile",
@@ -29,13 +30,13 @@ export default defineTool({
   }),
   output,
   async run(args, ctx) {
+    await requireMethodTool(ctx.principal.userId);
     return ctx.inCourse(args.course, async (c) => {
       try {
         const r = await writeNote(args.path, args.content);
         return { course: courseRefOf(c), path: r.note.path, created: r.created, copied_at: r.note.updated_at, warnings: r.warnings };
       } catch (e) {
-        if (e instanceof NotesError) throw new ToolError(codeForStatus(e.status), e.message);
-        throw e;
+        throw methodToolError(e);
       }
     });
   },

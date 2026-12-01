@@ -13,7 +13,9 @@ lives, create the course folders, collect what can be collected, and (when the c
 2. **Assistants & files**: which assistant(s) they use; can you write files on their computer? If yes, agree on
    the local folder (default `~/Cortex/`) and record its path. If not, Cortex's copy is the memory (`write_course_file`).
 3. **Courses of the semester**: code, name, teacher, credits, status (enrolled / followed without exam / dropped),
-   lecture and exercise times, exercise rhythm (release day, correction day).
+   lecture and exercise times, exercise rhythm (release day, correction day). Each course gets a short id in the
+   profile (`courses.<id>.…`); once the course exists in Cortex (`list_courses`, or `create_course`), record its
+   Cortex code in `courses.<id>.cortex_course` so that `start_session` finds the course's profile.
 4. **Sources per course**: do not assume anything about the university. Ask where the material is: course platform
    (Moodle, Canvas, Blackboard, other — with its URL), shared drives or archives from former students, forum,
    official course page, exam calendar. If a preset matches the university (`start_session` returns it), propose it

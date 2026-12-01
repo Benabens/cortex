@@ -1,8 +1,9 @@
 import * as z from "zod/v4";
 import { NOTE_SCHEMA_DOC, NOTE_TYPES } from "@/lib/method/note-format";
-import { NotesError, listNotes, readNote } from "@/lib/method/notes";
+import { listNotes, readNote } from "@/lib/method/notes";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
-import { ToolError, codeForStatus, defineTool, READ_ONLY_HINTS } from "../tool";
+import { defineTool, READ_ONLY_HINTS } from "../tool";
+import { methodToolError } from "./method-errors";
 
 const meta = z.object({
   path: z.string(), type: z.enum(NOTE_TYPES), semaine: z.number().nullable(), maj: z.string(),
@@ -16,10 +17,14 @@ const meta = z.object({
  * `next_offset: null`, puis vérifie l'empreinte du tout.
  */
 export const FILE_SLICE_CHARS = 12_000;
+/** Liste paginée de même : 400 notes au plus par cours, ≈ 200 caractères chacune. */
+export const LIST_PAGE = 120;
 
 const output = z.object({
   course: courseRef,
-  files: z.array(meta).describe("Without path: every note file of the course."),
+  files: z.array(meta).describe("Without path: the note files of the course, from offset."),
+  files_total: z.number().describe("Number of note files Cortex keeps for the course."),
+  files_next_offset: z.number().nullable().describe("Not null: the list continues, call again without path with this offset."),
   file: meta.extend({
     content: z.string().describe("The file content from offset (a slice of the whole file when next_offset is not null)."),
     offset: z.number(),
@@ -39,7 +44,7 @@ export default defineTool({
   title: "Read the course notes kept by Cortex",
   description:
     "Reads Cortex's copy of the student's course notes (the .md files of the course folder: README.md, cours/, series/, annales/, fiches/, notes/). " +
-    "Without path: every file with its copy date. With path (e.g. notes/avancement.md): that file; a long file comes in slices (offset = " +
+    "Without path: the list of files with their copy date (in pages for a large folder). With path (e.g. notes/avancement.md): that file; a long file comes in slices (offset = " +
     "next_offset of the previous call, until next_offset is null). Serves sessions without access to the student's files, and the files " +
     "listed in to_pull by start_session. Free, read-only.",
   kind: "read",
@@ -48,7 +53,7 @@ export default defineTool({
   input: z.object({
     course: courseArg,
     path: z.string().min(1).max(160).optional().describe("Path relative to the course folder, e.g. notes/a-revoir.md."),
-    offset: z.number().int().min(0).optional().describe("With path: where to continue reading a long file (next_offset of the previous call)."),
+    offset: z.number().int().min(0).optional().describe("With path: where to continue reading a long file (file.next_offset of the previous call). Without path: where to continue the list (files_next_offset)."),
   }),
   output,
   async run(args, ctx) {
@@ -57,22 +62,30 @@ export default defineTool({
         path: n.path, type: n.type, semaine: n.semaine, maj: n.maj, bytes: n.bytes, hash: n.hash, copied_at: n.updated_at, origin: n.origin,
       });
       try {
-        if (!args.path) return { course: courseRefOf(c), files: (await listNotes()).map(view), file: null, format: NOTE_SCHEMA_DOC };
+        if (!args.path) {
+          const all = await listNotes();
+          const from = Math.min(args.offset ?? 0, all.length);
+          const to = Math.min(from + LIST_PAGE, all.length);
+          return {
+            course: courseRefOf(c), files: all.slice(from, to).map(view), files_total: all.length,
+            files_next_offset: to < all.length ? to : null, file: null, format: NOTE_SCHEMA_DOC,
+          };
+        }
         const n = await readNote(args.path);
-        if (!n) return { course: courseRefOf(c), files: [], file: null, format: NOTE_SCHEMA_DOC };
+        const none = { files: [], files_total: 0, files_next_offset: null, format: NOTE_SCHEMA_DOC };
+        if (!n) return { course: courseRefOf(c), ...none, file: null };
         const offset = sliceStart(n.content, Math.min(args.offset ?? 0, n.content.length));
         const end = sliceStart(n.content, Math.min(offset + FILE_SLICE_CHARS, n.content.length));
         return {
-          course: courseRefOf(c), files: [], format: NOTE_SCHEMA_DOC,
+          course: courseRefOf(c), ...none,
           file: { ...view(n), content: n.content.slice(offset, end), offset, total_chars: n.content.length, next_offset: end < n.content.length ? end : null },
         };
       } catch (e) {
-        if (e instanceof NotesError) throw new ToolError(codeForStatus(e.status), e.message);
-        throw e;
+        throw methodToolError(e);
       }
     });
   },
   summarize: (o) => o.file
     ? `${o.file.path} (${o.course.label}), copy of ${o.file.copied_at}.${o.file.next_offset === null ? "" : ` Slice ${o.file.offset}-${o.file.next_offset} of ${o.file.total_chars} characters: call again with offset ${o.file.next_offset}.`}`
-    : o.files.length ? `${o.files.length} note file(s) for ${o.course.label}.` : `Cortex has no notes yet for ${o.course.label}.`,
+    : o.files_total ? `${o.files_total} note file(s) for ${o.course.label}${o.files_next_offset === null ? "" : `; ${o.files.length} listed here, call again with offset ${o.files_next_offset} for the rest`}.` : `Cortex has no notes yet for ${o.course.label}.`,
 });

@@ -1,11 +1,15 @@
 import * as z from "zod/v4";
 import { listCoursesOf } from "@/lib/courses";
-import { getProfile, profileSummary } from "@/lib/method/profile";
+import { getProfile, profileCoursesFor, profileSummary } from "@/lib/method/profile";
 import { PLAYBOOK_VERSION, ROLES, nightTaskText, playbookFor, presetFor, type Role } from "@/lib/method/playbook";
 import { courseState, coursesNotesOverview } from "@/lib/method/session";
 import { clip } from "../content";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
 import { defineTool, READ_ONLY_HINTS } from "../tool";
+import { requireMethodTool } from "./method-errors";
+
+/** Résultat borné (MAX_RESULT_CHARS) : la consigne du rôle y prend déjà une bonne part. */
+const SESSION_LIST = 60;
 
 const fileOut = z.object({
   path: z.string(),
@@ -23,8 +27,10 @@ const output = z.object({
   course: courseRef.nullable(),
   progress: z.string().nullable().describe("Last entry of notes/avancement.md in Cortex's copy (null = none yet)."),
   next_step: z.string(),
-  files: z.array(fileOut).describe("Every note file Cortex keeps a copy of for this course, with its copy date."),
+  files: z.array(fileOut).describe(`The ${SESSION_LIST} most recently copied note files of this course, with their copy date; the full list comes from get_course_file without path.`),
+  files_total: z.number(),
   to_pull: z.array(z.object({ path: z.string(), updated_at: z.string() })).describe("Files to fetch with get_course_file and write locally before anything else."),
+  to_pull_total: z.number(),
   courses: z.array(z.object({ course: courseRef, files: z.number(), last_copy: z.string().nullable() })).describe("All the student's courses with their notes (roles without a course)."),
   preset: z.string().nullable().describe("Collection preset for the student's institution, when one is known (onboarding only)."),
   night_task: z.string().nullable().describe("Text of the scheduled night task to create in the client (onboarding only)."),
@@ -38,7 +44,7 @@ export default defineTool({
     "lecture: one week of a lecture; exercises: an exercise sheet; preparer: preparing a course or a sheet ahead of the student; onboarding: setting up " +
     "the student, their courses and their sources), a summary of the student profile, the course state (last progress entry, next step) and the date " +
     "of Cortex's copy of every note file: local files newer than their copy go to sync_course, copies missing locally (to_pull) are read with " +
-    "get_course_file. Free, read-only.",
+    "get_course_file. Free of credits, read-only; part of the Pro plan.",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "startSession",
@@ -48,6 +54,7 @@ export default defineTool({
   }),
   output,
   async run(args, ctx) {
+    await requireMethodTool(ctx.principal.userId);
     const role = args.role as Role;
     const profile = await getProfile(ctx.principal.userId);
     const profileEmpty = Object.keys(profile.fields).length === 0;
@@ -66,7 +73,7 @@ export default defineTool({
       return {
         ...base,
         profile_summary: clip(profileSummary(profile), 6000),
-        course: null, progress: null, files: [], to_pull: [],
+        course: null, progress: null, files: [], files_total: 0, to_pull: [], to_pull_total: 0,
         courses: courses.map((c) => ({ course: courseRefOf(c.course), files: c.files, last_copy: c.lastCopy })),
         next_step: profileEmpty && !onboarding
           ? "The student profile is empty: start the onboarding (start_session with role onboarding)."
@@ -77,14 +84,16 @@ export default defineTool({
     }
     return ctx.inCourse(args.course, async (c) => {
       const st = await courseState();
-      const slug = (c.examCode || c.id).toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
       return {
         ...base,
-        profile_summary: clip(profileSummary(profile, slug), 6000),
+        profile_summary: clip(profileSummary(profile, profileCoursesFor(profile, c)), 6000),
         course: courseRefOf(c),
         progress: st.progress ? clip(st.progress, 4000) : null,
-        files: st.files.map((f) => ({ path: f.path, hash: f.hash, copied_at: f.updated_at, origin: f.origin })),
-        to_pull: st.toPull.map((f) => ({ path: f.path, updated_at: f.updated_at })),
+        files: [...st.files].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, SESSION_LIST)
+          .map((f) => ({ path: f.path, hash: f.hash, copied_at: f.updated_at, origin: f.origin })),
+        files_total: st.files.length,
+        to_pull: st.toPull.slice(0, SESSION_LIST).map((f) => ({ path: f.path, updated_at: f.updated_at })),
+        to_pull_total: st.toPull.length,
         courses: [],
         next_step: st.toPull.length
           ? `First bring back ${st.toPull.length} file(s) written without local files: get_course_file for each path of to_pull, write it locally, then sync_course.`

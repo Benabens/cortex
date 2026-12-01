@@ -85,9 +85,10 @@ export function parseHeader(content: string): Record<string, string> | null {
 }
 
 /**
- * Valide un fichier : chemin, texte (pas de binaire), taille, en-tête. Un en-tête absent ou
- * incomplet n'empêche PAS la copie (la note de l'étudiant compte plus que la forme) : il est
- * signalé, et l'en-tête déduit est rendu pour que l'assistant le pose au prochain passage.
+ * Valide un fichier : chemin, texte (pas de binaire), taille, en-tête. L'en-tête est OBLIGATOIRE (B5 :
+ * sans lui Cortex ne sait pas afficher la note) : absent ou incomplet, le fichier est refusé avec
+ * l'en-tête à poser dans le message ; le fichier local reste la source de vérité, rien n'est perdu.
+ * Seul un type qui ne correspond pas à l'emplacement habituel n'est qu'un avertissement.
  */
 export function checkNote(rawPath: string, content: string): { path: string; header: NoteHeader; warnings: NoteProblem[] } | { problem: NoteProblem } {
   const n = normalizeNotePath(rawPath);
@@ -97,18 +98,25 @@ export function checkNote(rawPath: string, content: string): { path: string; hea
   if (/\u0000/.test(content) || /[\u0001-\u0008\u000e-\u001f]{4,}/.test(content)) {
     return { problem: { path: p, code: "binary", message: "This looks like a binary file, not Markdown text." } };
   }
-  const warnings: NoteProblem[] = [];
-  const h = parseHeader(content);
   const expected = typeForPath(p);
-  if (!h) warnings.push({ path: p, code: "header_missing", message: "Missing YAML header (matiere, type, semaine, maj): add it at the top of the file." });
-  const type = h?.type && (NOTE_TYPES as readonly string[]).includes(h.type) ? h.type as NoteType : expected;
-  if (h && h.type && type !== h.type) warnings.push({ path: p, code: "header_invalid", message: `Unknown type "${h.type}"; expected one of: ${NOTE_TYPES.join(", ")}.` });
-  const week = h?.semaine && /^\d{1,2}$/.test(h.semaine) ? Number(h.semaine) : null;
-  if (h && h.semaine && week === null && h.semaine !== "-") warnings.push({ path: p, code: "header_invalid", message: "semaine must be a week number (1-16) or '-'." });
-  const maj = h?.maj && /^\d{4}-\d{2}-\d{2}/.test(h.maj) ? h.maj.slice(0, 10) : "";
-  if (h && !maj) warnings.push({ path: p, code: "header_invalid", message: "maj must be a date YYYY-MM-DD." });
-  if (h && !h.matiere) warnings.push({ path: p, code: "header_invalid", message: "matiere is missing." });
-  return { path: p, header: { matiere: h?.matiere ?? "", type, semaine: week, maj }, warnings };
+  const header = (why: string, code: NoteProblemCode = "header_invalid") => ({
+    problem: {
+      path: p, code,
+      message: `${why} The YAML header is required; start the file with:\n---\nmatiere: <course code or name>\ntype: ${expected === "conflit" ? "<type>" : expected}\nsemaine: <week number, or ->\nmaj: <YYYY-MM-DD>\n---`,
+    },
+  });
+  const h = parseHeader(content);
+  if (!h) return header("Missing YAML header.", "header_missing");
+  if (!h.matiere) return header("matiere is missing.");
+  if (!h.type || !(NOTE_TYPES as readonly string[]).includes(h.type) || h.type === "conflit") return header(`type must be one of: ${NOTE_TYPES.filter((t) => t !== "conflit").join(", ")}.`);
+  const type = h.type as NoteType;
+  if (!h.semaine || (h.semaine !== "-" && !/^\d{1,2}$/.test(h.semaine))) return header("semaine must be a week number (1-16) or '-'.");
+  if (!h.maj || !/^\d{4}-\d{2}-\d{2}/.test(h.maj)) return header("maj must be a date YYYY-MM-DD.");
+  const warnings: NoteProblem[] = [];
+  if (type !== expected && expected !== "autre" && expected !== "conflit") {
+    warnings.push({ path: p, code: "header_invalid", message: `type "${type}" differs from the usual type "${expected}" for this path.` });
+  }
+  return { path: p, header: { matiere: h.matiere, type, semaine: h.semaine === "-" ? null : Number(h.semaine), maj: h.maj.slice(0, 10) }, warnings };
 }
 
 /** Le schéma, tel que le playbook et get_course_file le montrent à l'assistant. */

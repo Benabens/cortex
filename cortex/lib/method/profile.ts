@@ -1,5 +1,6 @@
 import { authGet, authRun } from "@/db/auth-store";
 import { nowStr } from "@/db/q";
+import { slugify } from "@/lib/course-create";
 
 /**
  * FICHE ÉTUDIANT (B0, méthode) — ce que l'assistant sait de l'étudiant, par compte (table globale
@@ -113,8 +114,24 @@ export async function patchProfile(userId: string, patch: ProfilePatch): Promise
 }
 
 /** Résumé court pour start_session : une ligne par champ, les déductions signalées « to confirm ». */
-export function profileSummary(p: Profile, course?: string): string {
-  const keys = Object.keys(p.fields).sort().filter((k) => !course || !k.startsWith("courses.") || k.startsWith(`courses.${course}.`));
+/**
+ * Identifiants `courses.<id>` de la fiche qui désignent ce cours Cortex. L'assistant choisit
+ * l'identifiant pendant l'onboarding, souvent avant que le cours existe chez Cortex : il le
+ * relie ensuite par le champ `cortex_course`. Un même nom (code ou id passés par slugify) relie aussi.
+ */
+export function profileCoursesFor(p: Profile, course: { id: string; examCode?: string | null }): Set<string> {
+  const names = new Set([course.id, course.examCode ?? ""].map(slugify).filter(Boolean));
+  const ids = new Set<string>();
+  for (const [k, f] of Object.entries(p.fields)) {
+    const m = /^courses\.([^.]+)\.(.+)$/.exec(k);
+    if (m && (names.has(m[1]) || (m[2] === "cortex_course" && names.has(slugify(String(f.value)))))) ids.add(m[1]);
+  }
+  return ids;
+}
+
+/** Fiche résumée, un champ par ligne ; avec `courses`, seuls ces cours-là parmi les champs `courses.*`. */
+export function profileSummary(p: Profile, courses?: Set<string>): string {
+  const keys = Object.keys(p.fields).sort().filter((k) => !courses || !k.startsWith("courses.") || courses.has(k.split(".")[1]));
   if (!keys.length) return "Empty profile: run the onboarding (start_session role onboarding) to fill it, a question or two at a time.";
   return keys.map((k) => {
     const f = p.fields[k];

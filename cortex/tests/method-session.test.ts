@@ -159,7 +159,7 @@ test("synchro : le dernier compte rendu de l'avancement et sa ligne Next arriven
   assert.match(s.progress!, /^## 2026-11-30 — exercises/);
   assert.doesNotMatch(s.progress!, /2026-11-28/);
   assert.equal(s.next_step, "préparer le cours 10");
-  assert.deepEqual(s.files.map((f) => f.path), ["notes/a-revoir.md", "notes/avancement.md"]);
+  assert.deepEqual(s.files.map((f) => f.path).sort(), ["notes/a-revoir.md", "notes/avancement.md"]);
   assert.equal(s.to_pull.length, 0);
 });
 
@@ -228,17 +228,21 @@ test("conflit où la copie est la plus récente : elle garde le chemin, la versi
   assert.deepEqual(c.to_pull.map((f) => f.path).filter((p) => p.startsWith("notes/infos-cours")).sort(), ["notes/infos-cours.conflit-" + keptAs.slice(-13, -3) + ".md", "notes/infos-cours.md"].sort());
 });
 
-test("refus fichier par fichier : chemin hors du dossier, PDF, binaire ; en-tête absent = copié avec un avertissement", async () => {
-  const r = out<Sync>(await call(alice, "sync_course", { course: "PROB-1", files: [
+test("refus fichier par fichier : chemin hors du dossier, PDF, binaire, en-tête absent ou incomplet (l'en-tête à poser est dans le message)", async () => {
+  const r = out<Sync & { rejected: Array<{ message: string }> }>(await call(alice, "sync_course", { course: "PROB-1", files: [
     { path: "../secret.md", content: "x" },
     { path: "series/serie9.pdf", content: "%PDF-1.4" },
     { path: "fiches/bayes.md", content: "\u0000\u0001\u0002\u0003\u0004binaire" },
     { path: "/Users/alice/Cortex/PROB-1/notes/x.md", content: "x" },
     { path: "fiches/bayes-v2.md", content: "# Bayes\nsans en-tête" },
+    { path: "fiches/bayes-v3.md", content: "---\nmatiere: PROB-1\ntype: fiche\nmaj: 2026-12-01\n---\n\n# Bayes\n" },
+    { path: "notes/ce-qui-tombe.md", content: note("fiche", "- Bayes à chaque examen") },
   ] }));
-  assert.deepEqual(r.rejected.map((p) => p.code), ["path_invalid", "not_markdown", "binary", "path_invalid"]);
-  assert.deepEqual(r.stored, ["fiches/bayes-v2.md"]);
-  assert.ok(r.warnings.some((w) => w.code === "header_missing"));
+  assert.deepEqual(r.rejected.map((p) => p.code), ["path_invalid", "not_markdown", "binary", "path_invalid", "header_missing", "header_invalid"]);
+  assert.match(r.rejected[4].message, /\n---\nmatiere: .+\ntype: fiche\nsemaine: .+\nmaj: .+\n---/, "l'en-tête à poser, au type du dossier");
+  assert.match(r.rejected[5].message, /semaine/);
+  assert.deepEqual(r.stored, ["notes/ce-qui-tombe.md"], "un type inhabituel pour l'emplacement n'empêche pas la copie");
+  assert.deepEqual(r.warnings.map((w) => w.code), ["header_invalid"]);
   const big = "a".repeat(120 * 1024);
   assert.equal(errorCode(await call(alice, "sync_course", { course: "PROB-1", files: [
     { path: "fiches/a.md", content: big }, { path: "fiches/b.md", content: big },
@@ -285,6 +289,62 @@ test("rapatriement d'un long fichier : par tranches, rien de perdu, l'empreinte 
   assert.equal(offset, null);
   assert.equal(got, long);
   assert.equal(sha(got), hash);
+});
+
+test("fiche ↔ cours : l'identifiant choisi à l'onboarding est relié au cours Cortex par cortex_course", async () => {
+  out(await call(alice, "update_student_profile", { changes: [
+    { key: "courses.proba.name", value: "Probabilités et statistique", provenance: "declared" },
+    { key: "courses.proba.cortex_course", value: "PROB-1", provenance: "declared" },
+    { key: "courses.analyse.name", value: "Analyse", provenance: "declared" },
+  ] }));
+  const s = out<{ profile_summary: string }>(await call(alice, "start_session", { role: "lecture", course: "PROB-1" }));
+  assert.match(s.profile_summary, /^courses\.proba\.name: Probabilités et statistique$/m, "relié par cortex_course");
+  assert.match(s.profile_summary, /^courses\.prob-1\.exam\.date: /m, "relié par le même nom que le code");
+  assert.doesNotMatch(s.profile_summary, /courses\.analyse\./, "un autre cours n'y est pas");
+});
+
+test("listes bornées : la liste des notes vient par pages, start_session ne donne que les plus récentes", async () => {
+  out(await call(alice, "create_course", { name: "Pagination", code: "PAG-1" }));
+  for (let b = 0; b < 4; b++) {
+    const files = Array.from({ length: 35 }, (_, i) => ({ path: `fiches/f-${b * 35 + i}.md`, content: note("fiche", `fiche ${b * 35 + i}`) }));
+    assert.equal(out<Sync>(await call(alice, "sync_course", { course: "PAG-1", files })).stored.length, 35);
+  }
+  type List = { files: Array<{ path: string }>; files_total: number; files_next_offset: number | null };
+  const p1 = out<List>(await call(alice, "get_course_file", { course: "PAG-1" }));
+  assert.deepEqual([p1.files.length, p1.files_total, p1.files_next_offset], [120, 140, 120]);
+  const p2 = out<List>(await call(alice, "get_course_file", { course: "PAG-1", offset: p1.files_next_offset }));
+  assert.deepEqual([p2.files.length, p2.files_total, p2.files_next_offset], [20, 140, null]);
+  assert.equal(new Set([...p1.files, ...p2.files].map((f) => f.path)).size, 140, "chaque note une fois");
+  const s = out<{ files: unknown[]; files_total: number }>(await call(alice, "start_session", { role: "lecture", course: "PAG-1" }));
+  assert.deepEqual([s.files.length, s.files_total], [60, 140]);
+});
+
+test("D9 : avec la facturation, la méthode est réservée à Pro ; lire sa fiche et ses notes reste permis ; METHOD_FOR_ALL l'ouvre", async () => {
+  process.env.BILLING_ENABLED = "1";
+  try {
+    const gated: Array<[string, Record<string, unknown>]> = [
+      ["start_session", { role: "lecture", course: "PROB-1" }],
+      ["sync_course", { course: "PROB-1", files: [{ path: "fiches/d9.md", content: note("fiche", "x") }] }],
+      ["write_course_file", { course: "PROB-1", path: "fiches/d9.md", content: note("fiche", "x") }],
+      ["update_student_profile", { changes: [{ key: "work.notes", value: "x", provenance: "declared" }] }],
+    ];
+    for (const [name, args] of gated) {
+      const r = await call(alice, name, args);
+      assert.equal(errorCode(r), "plan_required", name);
+      assert.doesNotMatch(r.content?.[0]?.text ?? "", /https?:|buy|purchase|upgrade/i, "aucun lien ni appel à l'achat vers l'assistant");
+    }
+    assert.ok(out<{ fields: unknown[] }>(await call(alice, "get_student_profile")).fields.length > 0, "sa fiche reste lisible");
+    assert.ok(out<{ files_total: number }>(await call(alice, "get_course_file", { course: "PROB-1" })).files_total > 0, "ses notes restent lisibles");
+    const { grantSubscriptionMonth } = await import("../lib/billing/credits");
+    await grantSubscriptionMonth({ userId: ALICE, customerId: "cus_alice_m", subscriptionId: "sub_alice_m", plan: "pro_monthly", periodStart: "2026-11-01 00:00:00", periodEnd: "2099-01-01 00:00:00" });
+    out(await call(alice, "start_session", { role: "lecture", course: "PROB-1" }));
+    assert.equal(errorCode(await call(bob, "start_session", { role: "orchestrator" })), "plan_required");
+    process.env.METHOD_FOR_ALL = "1";
+    out(await call(bob, "start_session", { role: "orchestrator" }));
+  } finally {
+    delete process.env.BILLING_ENABLED;
+    delete process.env.METHOD_FOR_ALL;
+  }
 });
 
 test("suppression du compte : la fiche part avec lui", async () => {

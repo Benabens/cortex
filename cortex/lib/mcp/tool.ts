@@ -44,6 +44,7 @@ export type ToolErrorCode =
   | "unavailable"
   | "too_large"
   | "format_required"
+  | "plan_required"
   | "internal";
 
 /**

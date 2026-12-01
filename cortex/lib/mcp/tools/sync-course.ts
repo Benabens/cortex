@@ -1,8 +1,9 @@
 import * as z from "zod/v4";
 import { NOTE_MAX_BYTES } from "@/lib/method/note-format";
-import { NotesError, SYNC_MAX_BYTES, SYNC_MAX_FILES, syncNotes } from "@/lib/method/notes";
+import { SYNC_MAX_BYTES, SYNC_MAX_FILES, syncNotes } from "@/lib/method/notes";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
-import { ToolError, codeForStatus, defineTool } from "../tool";
+import { defineTool } from "../tool";
+import { methodToolError, requireMethodTool } from "./method-errors";
 
 const problem = z.object({ path: z.string(), code: z.string(), message: z.string() });
 const output = z.object({
@@ -12,7 +13,7 @@ const output = z.object({
   conflicts: z.array(z.object({ path: z.string(), kept_as: z.string(), winner: z.enum(["local", "cortex"]) }))
     .describe("Both versions kept: the most recent stays at path, the other at kept_as. Bring both back locally (to_pull)."),
   rejected: z.array(problem),
-  warnings: z.array(problem).describe("Copied anyway; fix the YAML header next time."),
+  warnings: z.array(problem).describe("Copied; the header type differs from the usual one for this path."),
   to_pull: z.array(z.object({ path: z.string(), hash: z.string(), updated_at: z.string() })).describe("Fetch with get_course_file and write locally."),
 });
 
@@ -24,7 +25,8 @@ export default defineTool({
     "Each file: its path relative to the course folder and its full content; optional sha256 hash, modification time (ISO) and base_hash (hash of " +
     `Cortex's copy it was last pulled from). ${SYNC_MAX_FILES} files and ${SYNC_MAX_BYTES / 1024} KB per call at most (${NOTE_MAX_BYTES / 1024} KB ` +
     "per file); larger sets take several calls. Markdown only; PDFs go through request_upload. Same content twice = unchanged. When Cortex holds a " +
-    "version written elsewhere that was never brought back, both are kept: the most recent at its path, the other as NAME.conflit-YYYY-MM-DD.md. Free.",
+    "version written elsewhere that was never brought back, both are kept: the most recent at its path, the other as NAME.conflit-YYYY-MM-DD.md. " +
+    "Free of credits; part of the Pro plan.",
   kind: "write",
   // Remplace la copie d'un fichier (jamais sans garder l'autre version en cas de conflit) ; rejouable.
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
@@ -41,12 +43,12 @@ export default defineTool({
   }),
   output,
   async run(args, ctx) {
+    await requireMethodTool(ctx.principal.userId);
     return ctx.inCourse(args.course, async (c) => {
       try {
         return { course: courseRefOf(c), ...(await syncNotes(args.files)) };
       } catch (e) {
-        if (e instanceof NotesError) throw new ToolError(codeForStatus(e.status), e.message);
-        throw e;
+        throw methodToolError(e);
       }
     });
   },

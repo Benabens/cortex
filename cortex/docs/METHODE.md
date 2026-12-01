@@ -34,9 +34,11 @@ maj: <AAAA-MM-JJ>
 ---
 ```
 
-Validateur : `checkNote` (`lib/method/note-format.ts`). Chemin relatif au dossier matière, dans un des dossiers
-connus, Markdown seulement (les PDF passent par `request_upload`), 200 Ko par fichier, pas de binaire. Un
-en-tête absent ou faux n'empêche pas la copie (la note compte plus que la forme) : il revient en avertissement.
+Validateur : `checkNote` (`lib/method/note-format.ts`, dont `NOTE_SCHEMA_DOC` est le texte de référence montré à
+l'assistant). Chemin relatif au dossier matière, dans un des dossiers connus, Markdown seulement (les PDF passent
+par `request_upload`), 200 Ko par fichier, pas de binaire. **En-tête obligatoire** (spec B5) : absent ou incomplet,
+le fichier est refusé avec l'en-tête à poser dans le message (le fichier local reste la source de vérité, rien
+n'est perdu) ; seul un type inhabituel pour l'emplacement passe, avec un avertissement.
 
 ## Synchro (B6-B8) — l'ordinateur est la source de vérité (D3)
 
@@ -54,11 +56,20 @@ sans fichiers locaux, ou mise de côté par un conflit : à rapatrier, listée d
   locale faite à partir de la copie (`base_hash` = empreinte de la copie) n'est pas un conflit.
 - **App en lecture seule** (D8) : elle affiche la copie, ne la modifie pas.
 
+## Qui a la méthode (D9, décision par défaut à confirmer par Ben)
+
+`lib/method/access.ts` : avec la facturation (`BILLING_ENABLED=1`), la méthode est réservée à **Pro** (propriétaire
+de l'instance ou abonnement en règle) : `start_session`, `sync_course`, `write_course_file`, `update_student_profile`
+répondent `plan_required` au plan gratuit, sans lien ni appel à l'achat. Lire sa fiche et ses notes
+(`get_student_profile`, `get_course_file`, l'export) reste toujours permis. `METHOD_FOR_ALL=1` ouvre la méthode au
+gratuit sans changer de code. Sans facturation (dev local, instance perso) : tout le monde l'a.
+
 ## Fiche étudiant (B0)
 
 Une ligne JSON par compte (`student_profiles`, store global, effacée avec le compte). Champs plats
 `student.*`, `work.*`, `tech.*`, `courses.<id>.*` (liste fermée dans `lib/method/profile.ts`, aucun
-établissement nommé). Provenance par champ : `declared`, `deduced` (jamais sûr), `confirmed`. Une déduction
+établissement nommé). L'identifiant `<id>` est choisi à l'onboarding, souvent avant que le cours existe chez
+Cortex ; `courses.<id>.cortex_course` le relie au cours Cortex (`profileCoursesFor`), un même nom relie aussi. Provenance par champ : `declared`, `deduced` (jamais sûr), `confirmed`. Une déduction
 n'écrase pas un champ dit ou confirmé.
 
 ## Playbook (B2) et préréglages (D6)
