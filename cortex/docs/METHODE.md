@@ -1,0 +1,80 @@
+# La méthode dans l'assistant de l'étudiant
+
+Spec : `briefs/methode-claude-mcp-v1.md` (hors dépôt). Cortex embarque une méthode de travail de semestre dans
+le Claude ou le ChatGPT de l'étudiant, par le serveur MCP : consignes (playbook), mémoire (notes .md locales +
+copie chez Cortex), fiche étudiant. Outils : `docs/MCP.md` § 3.
+
+## Modules (`lib/method/`)
+
+| Module | Interface | Brique |
+|---|---|---|
+| `upload` | `issueUpload`, `receiveUpload`, `putChunk` | B10 |
+| `profile` | `getProfile`, `patchProfile`, `profileSummary`, `checkKey` | B0, B14 |
+| `playbook` | `playbookFor(role)`, `nightTaskText()`, `presetFor(university)` | B1-B3, B19 |
+| `note-format` | `checkNote`, `normalizeNotePath`, `NOTE_SCHEMA_DOC` (module pur) | B5 |
+| `notes` | `listNotes`, `readNote`, `syncNotes`, `writeNote`, `toPull` (dans le cours courant) | B6-B8 |
+| `session` | `courseState`, `coursesNotesOverview`, `lastEntry`, `nextOf` | B1 |
+
+Les outils MCP (`lib/mcp/tools/*`) ne font que valider, appeler ces modules et traduire leurs erreurs.
+
+## Le dossier matière (B5) — sur l'ordinateur de l'étudiant
+
+`Cortex/<matière>/` : `README.md`, `cours/`, `series/`, `annales/`, `fiches/`, `notes/`. Fichiers clés de
+`notes/` : `avancement.md` (lu en premier, écrit en dernier), `a-revoir.md` (cumulatif, avec compteurs),
+`journal-erreurs.md` (✗ écrit · ✓ attendu · règle), `ce-qui-tombe.md`, `infos-cours.md`, `cours-sXX.md`.
+
+Chaque .md commence par un en-tête YAML plat :
+
+```yaml
+---
+matiere: <code ou nom>
+type: readme | avancement | a-revoir | journal-erreurs | ce-qui-tombe | infos-cours | cours | serie | preparation | annale | fiche | autre
+semaine: <numéro, ou ->
+maj: <AAAA-MM-JJ>
+---
+```
+
+Validateur : `checkNote` (`lib/method/note-format.ts`, dont `NOTE_SCHEMA_DOC` est le texte de référence montré à
+l'assistant). Chemin relatif au dossier matière, dans un des dossiers connus, Markdown seulement (les PDF passent
+par `request_upload`), 200 Ko par fichier, pas de binaire. **En-tête obligatoire** (spec B5) : absent ou incomplet,
+le fichier est refusé avec l'en-tête à poser dans le message (le fichier local reste la source de vérité, rien
+n'est perdu) ; seul un type inhabituel pour l'emplacement passe, avec un avertissement.
+
+## Synchro (B6-B8) — l'ordinateur est la source de vérité (D3)
+
+Copie par cours dans le schéma du tenant (`course_notes`), avec empreinte sha256 et date. Chaque copie a une
+origine : `local` (arrivée par `sync_course`, l'ordinateur l'a) ou `cortex` (écrite par `write_course_file`
+sans fichiers locaux, ou mise de côté par un conflit : à rapatrier, listée dans `to_pull`).
+
+- **Début de séance** : `start_session` rend la date de chaque copie et `to_pull`. Rattrapage d'une séance
+  interrompue sans synchro de fin : les fichiers locaux plus récents que leur copie repartent par `sync_course`.
+- **Fin de séance** : `sync_course` des fichiers modifiés. Même contenu = inchangé (rejouable).
+- **Rapatriement** : `get_course_file` (par tranches), écriture locale, puis `sync_course` du même contenu :
+  la copie repasse `local`.
+- **Conflit** (copie `cortex` jamais rapatriée ET version locale différente) : la plus récente garde le chemin,
+  l'autre est gardée en `<nom>.conflit-AAAA-MM-JJ.md` (« -2 », « -3 » si pris). Jamais de perte. Une version
+  locale faite à partir de la copie (`base_hash` = empreinte de la copie) n'est pas un conflit.
+- **App en lecture seule** (D8) : elle affiche la copie, ne la modifie pas.
+
+## Qui a la méthode (D9, décision par défaut à confirmer par Ben)
+
+`lib/method/access.ts` : avec la facturation (`BILLING_ENABLED=1`), la méthode est réservée à **Pro** (propriétaire
+de l'instance ou abonnement en règle) : `start_session`, `sync_course`, `write_course_file`, `update_student_profile`
+répondent `plan_required` au plan gratuit, sans lien ni appel à l'achat. Lire sa fiche et ses notes
+(`get_student_profile`, `get_course_file`, l'export) reste toujours permis. `METHOD_FOR_ALL=1` ouvre la méthode au
+gratuit sans changer de code. Sans facturation (dev local, instance perso) : tout le monde l'a.
+
+## Fiche étudiant (B0)
+
+Une ligne JSON par compte (`student_profiles`, store global, effacée avec le compte). Champs plats
+`student.*`, `work.*`, `tech.*`, `courses.<id>.*` (liste fermée dans `lib/method/profile.ts`, aucun
+établissement nommé). L'identifiant `<id>` est choisi à l'onboarding, souvent avant que le cours existe chez
+Cortex ; `courses.<id>.cortex_course` le relie au cours Cortex (`profileCoursesFor`), un même nom relie aussi. Provenance par champ : `declared`, `deduced` (jamais sûr), `confirmed`. Une déduction
+n'écrase pas un champ dit ou confirmé.
+
+## Playbook (B2) et préréglages (D6)
+
+`lib/method/playbook/*.md` : principes communs, un fichier par rôle, les 8 formats de révision, la tâche de
+nuit. Générique : aucun établissement, aucun enseignant. Un établissement = un préréglage dans `presets/`
+(ligne `aliases:` + texte), servi à l'onboarding seulement quand l'université déclarée en est un alias.
+`tests/method-playbook.test.ts` vérifie que chaque rôle a son contenu minimal et que tout outil cité existe.

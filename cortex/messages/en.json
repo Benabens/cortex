@@ -911,7 +911,13 @@
     "listCourses": "Lists your courses and their exam dates.",
     "setExamFormat": "Sets a course’s exam format: type, duration and number of questions.",
     "requestUpload": "Gives your assistant a single-use upload link to send a course file (a PDF behind your login), for free.",
-    "sendUploadChunk": "Sends a small file in parts when the assistant has neither a terminal nor a browser."
+    "sendUploadChunk": "Sends a small file in parts when the assistant has neither a terminal nor a browser.",
+    "startSession": "Starts each work session with Cortex’s method for the role (lecture, exercises, planning…) and where your course stands.",
+    "getStudentProfile": "Reads your student profile: semester, courses, exams, way of working.",
+    "updateStudentProfile": "Records what your assistant learns about you, each field marked as said by you, deduced, or confirmed.",
+    "getCourseFile": "Reads Cortex’s copy of your course notes.",
+    "syncCourse": "Copies your course notes (.md files on your computer) to Cortex, without ever losing a version.",
+    "writeCourseFile": "Writes a course note in Cortex’s copy when your assistant cannot reach your files (phone, web)."
   },
   "mcpInstall": {
     "prompt1": "Connect to my Cortex account (my exam revision app).",

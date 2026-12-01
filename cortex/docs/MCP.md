@@ -104,10 +104,13 @@ défaut de la spec (destructif, monde ouvert) seraient fausses. Règles, vérifi
 | `add_course_source` | false | false | false | **true** | ajout pur (jamais d'écrasement) ; lit une URL fournie |
 | `request_upload` | false | false | false | false | ajout pur : rend un ticket d'envoi à usage unique |
 | `send_upload_chunk` | false | false | **true** | false | renvoyer un morceau le remplace ; le dernier range le fichier |
+| `start_session`, `get_student_profile`, `get_course_file` | true | false | true | false | lecture (méthode, fiche, copie des notes) |
+| `update_student_profile`, `sync_course`, `write_course_file` | false | **true** | true | false | remplacent un champ ou la copie d'une note (jamais sans garder l'autre version en cas de conflit) ; rejouables |
 
 Chaque outil porte aussi un `userSummary` (une phrase en français) affiché par la page Assistants.
 Seuls les outils d'ajout écrivent (créer un cours, y ranger un fichier, l'envoyer par ticket, lancer sa
-préparation) ; aucun outil ne supprime un cours ou un document, ni ne touche au paiement.
+préparation), plus ceux de la méthode (fiche étudiant, copie des notes .md : remplacées, jamais perdues) ;
+aucun outil ne supprime un cours ou un document, ni ne touche au paiement.
 
 Schémas de sortie : chaque `outputSchema` est publié **tolérant aux champs en plus** (pas de
 `additionalProperties: false`), et la sortie est validée strictement côté serveur avant l'envoi.
@@ -178,6 +181,25 @@ garde son seul privilège : rien ne lui est débité ni compté (devis à 0 cré
 | `send_upload_chunk` | `upload_url`, `part`, `parts`, `data_base64` (≤ 16 000 car.) | secours sans shell ni navigateur, pour les **petits** fichiers (256 Ko au plus : le modèle recopie chaque caractère, ≈ 5 000 jetons par morceau) : base64 par morceaux, dans le désordre et renvoyables ; le dernier morceau manquant range le fichier par le même chemin que l'envoi HTTP. Ticket d'un autre compte = « introuvable ». Morceaux en table globale `upload_chunks`, effacés à l'assemblage, avec le cours ou le compte, et dès que leur ticket n'est plus ouvert (purge au fil des envois) |
 | | | **Ce qui marche selon le client** (preuves du 01/12/2026, `docs/plans/methode-mcp.md` côté Ben) : shell local (Claude Code) : `curl -T` et `curl -F` → 201, fichier indexé ; Codex CLI : bac à sable réseau coupé par défaut (curl code 7), 201 dès que `sandbox_workspace_write.network_access=true` ; navigateur d'une autre origine (Chromium headless, `fetch` PUT) : 201, CORS respecté. Non prouvés sans Ben : bac à sable de claude.ai / Claude desktop (le domaine de Cortex doit être ajouté aux domaines autorisés), Claude in Chrome réel (une page avec une politique `connect-src` stricte bloquerait le PUT : repli `how_to.small_files` ou `how_to.app`), ChatGPT (fichier joint passé à `add_course_source.file`). `how_to.if_blocked` dit à l'assistant quoi faire dans chaque cas |
 | `prepare_course` | `course?`, `confirmation_token?` | devis puis confirmation (tarif `prepare`, 1 génération du jour), puis le job `prepare` (ingestion → format → plan), le même que le bouton de l'app (`startPrepareJob`) ; une préparation déjà en cours est réutilisée sans devis ni débit ; suivi avec `get_job_status` |
+
+### La méthode (portées `cortex.read` / `cortex.write`, sans crédit ; Pro avec la facturation, D9) — `docs/METHODE.md`
+
+La méthode de travail embarquée dans l'assistant de l'étudiant (spec `methode-claude-mcp-v1`, phase 1).
+Le métier vit dans `lib/method/` ; les outils n'en sont que des adaptateurs. Avec `BILLING_ENABLED=1`,
+`start_session`, `sync_course`, `write_course_file` et `update_student_profile` répondent `plan_required` au plan
+gratuit (`lib/method/access.ts`, `METHOD_FOR_ALL=1` pour l'ouvrir) ; lire sa fiche et ses notes reste permis.
+
+| Outil | Arguments | Comportement |
+|---|---|---|
+| `start_session` | `role` (orchestrator, lecture, exercises, preparer, onboarding), `course?` | consigne du rôle (playbook `lib/method/playbook/*.md`), résumé de la fiche, dernier compte rendu de `notes/avancement.md` et sa ligne « Next », date de la copie de chaque note, `to_pull` ; à l'onboarding : le préréglage de l'établissement déclaré et le texte de la tâche de nuit |
+| `get_student_profile` / `update_student_profile` | — / `changes[{key, value, provenance}]` | fiche par compte (table globale `student_profiles`), clés fixées dans `lib/method/profile.ts`, chaque champ avec sa provenance (`declared`, `deduced`, `confirmed`) et sa date ; une déduction n'écrase jamais un champ dit ou confirmé (`kept`) ; tout ou rien |
+| `sync_course` | `course`, `files[{path, content, hash?, mtime?, base_hash?}]` (40 fichiers, 200 Ko par appel) | copie des notes .md du dossier matière dans le schéma du cours (`course_notes`), idempotente, fichier par fichier (un refus n'empêche pas les autres) ; conflit = les deux versions gardées (`.conflit-AAAA-MM-JJ.md`) |
+| `write_course_file` | `course`, `path`, `content` | écriture sans fichiers locaux (téléphone, web) : la copie devient « à rapatrier » (`to_pull`) |
+| `get_course_file` | `course`, `path?`, `offset?` | liste **par pages** de 120, ou un fichier **par tranches** de 12 000 caractères (un résultat d'outil est borné : tronquer perdrait des données au rapatriement) ; `start_session` ne liste que les 60 copies les plus récentes |
+
+Prompts MCP (B3, `lib/mcp/prompts.ts`) : `onboarding`, `semestre`, `cours`, `serie`, `preparer-matiere`,
+`point-du-jour` ; chacun ne fait qu'appeler `start_session` avec son rôle, donc un client sans prompts
+(ChatGPT) obtient le même effet par l'outil seul.
 
 ### Confirmation d'un coût
 

@@ -911,7 +911,13 @@
     "listCourses": "Liste tes cours et leurs dates d’examen.",
     "setExamFormat": "Déclare le format d’examen d’un cours : type, durée, nombre de questions.",
     "requestUpload": "Donne à ton assistant un lien d'envoi à usage unique pour déposer un fichier du cours (PDF derrière ta connexion), gratuitement.",
-    "sendUploadChunk": "Envoie un petit fichier en plusieurs morceaux quand l'assistant n'a ni terminal ni navigateur."
+    "sendUploadChunk": "Envoie un petit fichier en plusieurs morceaux quand l'assistant n'a ni terminal ni navigateur.",
+    "startSession": "Ouvre chaque séance avec la méthode Cortex du rôle (cours, séries, planning…) et l'état de ta matière.",
+    "getStudentProfile": "Lit ta fiche étudiant : semestre, matières, examens, façon de travailler.",
+    "updateStudentProfile": "Enregistre ce que ton assistant apprend de toi, chaque champ marqué dit par toi, déduit ou confirmé.",
+    "getCourseFile": "Lit la copie de tes notes de cours gardée par Cortex.",
+    "syncCourse": "Copie tes notes de cours (fichiers .md sur ton ordinateur) chez Cortex, sans jamais perdre une version.",
+    "writeCourseFile": "Écrit une note de cours dans la copie de Cortex quand ton assistant n'accède pas à tes fichiers (téléphone, web)."
   },
   "mcpInstall": {
     "prompt1": "Connecte-toi à mon compte Cortex (mon application de révision d’examens).",
