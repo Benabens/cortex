@@ -50,7 +50,7 @@ export function checkKey(raw: string): { key: string } | { error: string } {
   const [section, ...rest] = key.split(".");
   if (section === "courses") {
     const [slug, ...field] = rest;
-    if (!slug || !COURSE_SLUG.test(slug)) return { error: `"${key}": after courses. put a short lowercase id of the course (letters, digits, dashes), e.g. courses.math-101.exam.date.` };
+    if (!slug || !COURSE_SLUG.test(slug)) return { error: `"${key}": after courses. put a short lowercase id of the course (letters, digits, dashes), e.g. courses.course-1.exam.date.` };
     if (!(COURSE_KEYS as readonly string[]).includes(field.join("."))) return { error: `"${key}": unknown course field; use one of ${COURSE_KEYS.join(", ")}.` };
     return { key };
   }
