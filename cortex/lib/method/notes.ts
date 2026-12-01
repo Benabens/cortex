@@ -57,6 +57,12 @@ export async function listNotes(): Promise<NoteMeta[]> {
   return (await q.all<Row>(`SELECT ${COLS} FROM course_notes ORDER BY path`)).map(meta);
 }
 
+/** Toutes les notes du cours, contenu compris (export). */
+export async function readAllNotes(): Promise<Note[]> {
+  await ready();
+  return (await q.all<Row & { content: string }>(`SELECT ${COLS}, content FROM course_notes ORDER BY path`)).map((r) => ({ ...meta(r), content: r.content }));
+}
+
 export async function readNote(rawPath: string): Promise<Note | null> {
   const n = normalizeNotePath(rawPath);
   if ("problem" in n) throw new NotesError(400, n.problem.code, n.problem.message);

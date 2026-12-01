@@ -256,6 +256,8 @@ async function main() {
       const { rebuildBlueprintFromIndex } = await import("../lib/program");
       const r = await rebuildBlueprintFromIndex({ onStep: async (s, p) => { await setJob(jobId, { currentStep: `Blueprint : ${s}`, progress: 50 + Math.round(p * 0.48) }); } });
       await settleAfterPages();
+      // « Ce qui tombe » dans la copie des notes (méthode, B13) : jamais une raison d'échouer la préparation.
+      await (await import("../lib/method/what-comes-up")).writeWhatComesUp(COURSE).catch((e) => logJob(jobId, `ce-qui-tombe non écrit : ${(e as Error).message}`));
       await setJob(jobId, { status: "done", progress: 100, currentStep: `Cours prêt ✓ — refs ${refsN}, ${r.exercises} exos indexés (${r.exams} finals) → ${r.types} types` });
       return finish(0);
     } catch (e) { await failWith(e); }

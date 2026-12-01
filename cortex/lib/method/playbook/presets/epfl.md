@@ -9,9 +9,10 @@ the student profile (`courses.<course>.sources.*`) once the student agrees.
   then `request_upload`.
 - **Former students' archive**: the student association drive (CERES), when the student has access: previous years'
   sheets and solutions, finals with solutions, cheat sheets of former students. Compare this year's sheets with last
-  year's: recycled sheets are frequent.
-- **Exam dates and rooms**: IS-Academia or the EPFL app (personal exam schedule). Ask the student to read it or to
-  export it; record each date as `declared`.
+  year's (`compare_with_previous` once both are on Cortex): recycled sheets are frequent.
+- **Exam dates and rooms**: IS-Academia or the EPFL app (personal exam schedule). Ask the student to export it as
+  .ics and pass it to `import_exam_calendar` (dates recorded as `deduced`, to confirm one by one), or to read it out:
+  what they read out is `declared`.
 - **Forum**: Ed Discussion, when the course uses it (teacher announcements, e.g. "no multiple choice this year").
 - **Official course page**: the course book (`edu.epfl.ch`): credits, teacher, exam form (written / oral, session or semester).
 - **Semester**: autumn semester from mid-September to late December, winter exam session in January-February;

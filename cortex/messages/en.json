@@ -111,6 +111,7 @@
     "export_server_busy": "Too many exports are running on the server. Try again in a few minutes.",
     "account_export_auth_required": "You must sign in to export your account.",
     "account_export_failed": "The export failed. Try again; if it keeps failing, contact {email}.",
+    "notes_export_failed": "The notes export failed. Try again; if it keeps failing, contact {email}.",
     "course_field_required": "The “{field, select, name {name} code {code} university {university} language {language} examDate {exam date} other {{field}}}” field is required.",
     "course_field_must_be_text": "The “{field, select, name {name} code {code} university {university} language {language} examDate {exam date} other {{field}}}” field must be text.",
     "course_field_too_short": "The “{field, select, name {name} code {code} university {university} language {language} examDate {exam date} other {{field}}}” field is too short.",
@@ -916,6 +917,9 @@
     "getStudentProfile": "Reads your student profile: semester, courses, exams, way of working.",
     "updateStudentProfile": "Records what your assistant learns about you, each field marked as said by you, deduced, or confirmed.",
     "getCourseFile": "Reads Cortex’s copy of your course notes.",
+    "exportCourse": "Gives you a .zip of all your course notes kept by Cortex.",
+    "compareWithPrevious": "Compares an exercise sheet with last year’s version (same, edited or new).",
+    "importExamCalendar": "Reads your exam calendar (.ics) and fills in the exam dates, to confirm.",
     "syncCourse": "Copies your course notes (.md files on your computer) to Cortex, without ever losing a version.",
     "writeCourseFile": "Writes a course note in Cortex’s copy when your assistant cannot reach your files (phone, web)."
   },

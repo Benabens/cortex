@@ -111,6 +111,7 @@
     "export_server_busy": "Trop d’exports en cours sur le serveur : réessaie dans quelques minutes.",
     "account_export_auth_required": "L’export de compte requiert l’authentification.",
     "account_export_failed": "L’export a échoué. Réessaie ; si le problème persiste, écris à {email}.",
+    "notes_export_failed": "L’export des notes a échoué. Réessaie ; si le problème persiste, écris à {email}.",
     "course_field_required": "Le champ « {field, select, name {nom} code {code} university {université} language {langue} examDate {date d'examen} other {{field}}} » est obligatoire.",
     "course_field_must_be_text": "Le champ « {field, select, name {nom} code {code} university {université} language {langue} examDate {date d'examen} other {{field}}} » doit être du texte.",
     "course_field_too_short": "Le champ « {field, select, name {nom} code {code} university {université} language {langue} examDate {date d'examen} other {{field}}} » est trop court.",
@@ -916,6 +917,9 @@
     "getStudentProfile": "Lit ta fiche étudiant : semestre, matières, examens, façon de travailler.",
     "updateStudentProfile": "Enregistre ce que ton assistant apprend de toi, chaque champ marqué dit par toi, déduit ou confirmé.",
     "getCourseFile": "Lit la copie de tes notes de cours gardée par Cortex.",
+    "exportCourse": "Te donne une archive .zip de toutes tes notes de cours gardées par Cortex.",
+    "compareWithPrevious": "Compare une série avec la version de l’an dernier (identique, retouchée ou nouvelle).",
+    "importExamCalendar": "Lit ton calendrier d’examens (.ics) et remplit les dates d’examen, à confirmer.",
     "syncCourse": "Copie tes notes de cours (fichiers .md sur ton ordinateur) chez Cortex, sans jamais perdre une version.",
     "writeCourseFile": "Écrit une note de cours dans la copie de Cortex quand ton assistant n'accède pas à tes fichiers (téléphone, web)."
   },

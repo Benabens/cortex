@@ -14,6 +14,10 @@ copie chez Cortex), fiche étudiant. Outils : `docs/MCP.md` § 3.
 | `note-format` | `checkNote`, `normalizeNotePath`, `NOTE_SCHEMA_DOC` (module pur) | B5 |
 | `notes` | `listNotes`, `readNote`, `syncNotes`, `writeNote`, `toPull` (dans le cours courant) | B6-B8 |
 | `session` | `courseState`, `coursesNotesOverview`, `lastEntry`, `nextOf` | B1 |
+| `export` | `exportNotes(folder)`, `exportFolderName(course)` | B9 |
+| `compare`, `previous` | `compareTexts`, `similarity` (module pur) ; `compareWithPrevious(item, previous?)` | B12 |
+| `what-comes-up` | `renderWhatComesUp` (pur), `writeWhatComesUp(courseId)` | B13 |
+| `ics`, `exam-calendar` | `parseIcs`, `looksLikeExam`, `matchCourse` (module pur) ; `importExamCalendar(userId, ics)` | B14 |
 
 Les outils MCP (`lib/mcp/tools/*`) ne font que valider, appeler ces modules et traduire leurs erreurs.
 
@@ -56,11 +60,29 @@ sans fichiers locaux, ou mise de côté par un conflit : à rapatrier, listée d
   locale faite à partir de la copie (`base_hash` = empreinte de la copie) n'est pas un conflit.
 - **App en lecture seule** (D8) : elle affiche la copie, ne la modifie pas.
 
+## Collecte (phase 2 : B9, B11-B14)
+
+- **Export (B9)** : `export_course` donne un lien vers `/api/notes/export` (session de l'app, tous les plans) :
+  une archive .zip de la copie, rangée `<matière>/<chemin>`.
+- **Série N / N−1 (B12)** : `compare_with_previous` compare deux énoncés ingérés du cours, sans modèle ; un corrigé
+  n'est jamais comparé (son texte ne sort pas par là, D7). L'année vient de la colonne ou, à défaut, du nom.
+  Le préparateur s'en sert pour la ligne « diff avec l'an dernier » de `serieN-preparation.md`.
+- **Ce qui tombe (B13)** : en fin de préparation du cours (`scripts/run-job.ts`, job `prepare`), Cortex écrit
+  `notes/ce-qui-tombe.md` depuis le format résolu, l'ADN d'examen, la liste des annales et les règles dites dans
+  la fiche (`courses.<id>.exam.grading|penalty|…`) ; aucun appel de modèle, jamais une raison d'échouer la
+  préparation. En-tête `genere_par: cortex` + `empreinte:` (sha256 du reste) : la note arrive dans `to_pull`, et
+  n'est remplacée que si elle est encore exactement celle de Cortex. Retouchée (même en gardant l'en-tête), elle ne
+  l'est jamais : l'analyse va dans `notes/ce-qui-tombe-cortex.md` (même règle pour lui). Même contenu à la date
+  près : rien de réécrit. Un cours déjà préparé l'obtient à sa prochaine préparation.
+- **Calendrier d'examens (B14)** : `import_exam_calendar` lit un .ics (heure murale du fuseau du calendrier ; les
+  heures UTC dans `timezone` ou `student.timezone`) et écrit les dates en `deduced`, à faire confirmer.
+- **Checklist de collecte (B11)** : dans le playbook d'onboarding.
+
 ## Qui a la méthode (D9, décision par défaut à confirmer par Ben)
 
 `lib/method/access.ts` : avec la facturation (`BILLING_ENABLED=1`), la méthode est réservée à **Pro** (propriétaire
-de l'instance ou abonnement en règle) : `start_session`, `sync_course`, `write_course_file`, `update_student_profile`
-répondent `plan_required` au plan gratuit, sans lien ni appel à l'achat. Lire sa fiche et ses notes
+de l'instance ou abonnement en règle) : `start_session`, `sync_course`, `write_course_file`, `update_student_profile`,
+`compare_with_previous`, `import_exam_calendar` répondent `plan_required` au plan gratuit, sans lien ni appel à l'achat. Lire sa fiche et ses notes
 (`get_student_profile`, `get_course_file`, l'export) reste toujours permis. `METHOD_FOR_ALL=1` ouvre la méthode au
 gratuit sans changer de code. Sans facturation (dev local, instance perso) : tout le monde l'a.
 
@@ -70,7 +92,7 @@ Une ligne JSON par compte (`student_profiles`, store global, effacée avec le co
 `student.*`, `work.*`, `tech.*`, `courses.<id>.*` (liste fermée dans `lib/method/profile.ts`, aucun
 établissement nommé). L'identifiant `<id>` est choisi à l'onboarding, souvent avant que le cours existe chez
 Cortex ; `courses.<id>.cortex_course` le relie au cours Cortex (`profileCoursesFor`), un même nom relie aussi. Provenance par champ : `declared`, `deduced` (jamais sûr), `confirmed`. Une déduction
-n'écrase pas un champ dit ou confirmé.
+n'écrase pas un champ dit ou confirmé ; réécrire la même valeur ne change rien (ni date, ni provenance rétrogradée).
 
 ## Playbook (B2) et préréglages (D6)
 
