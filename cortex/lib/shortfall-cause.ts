@@ -52,10 +52,13 @@ export function generationShortfallCause(lastError: unknown, rejected: number): 
   return rejected > 0 ? "verification_failed" : "unknown";
 }
 
-/** Cause la plus fréquente parmi les questions perdues (à égalité, la première rencontrée). */
+/**
+ * Cause la plus fréquente parmi les questions perdues (à égalité, la première rencontrée) ;
+ * « unknown » seulement si aucune n'a de cause connue.
+ */
 export function dominantCause(causes: ShortfallCause[]): ShortfallCause {
   const n = new Map<ShortfallCause, number>();
-  for (const c of causes) n.set(c, (n.get(c) ?? 0) + 1);
+  for (const c of causes) if (c !== "unknown") n.set(c, (n.get(c) ?? 0) + 1);
   let best: ShortfallCause = "unknown";
   for (const [c, k] of n) if (k > (n.get(best) ?? 0)) best = c;
   return best;

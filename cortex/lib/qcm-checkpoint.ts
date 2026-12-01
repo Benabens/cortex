@@ -4,6 +4,7 @@ import type { ExamQuestion } from "@/lib/exam";
 import type { MoldKind } from "@/lib/molds";
 import type { CovTopic, QcmItem, QcmSlot } from "@/lib/qcm";
 import type { CourseFact } from "@/lib/qcm-facts";
+import { asShortfallCause, type ShortfallCause } from "@/lib/shortfall-cause";
 
 /**
  * POINT DE REPRISE D'UN EXAMEN QCM — constat prod du 14-15/11/2026 : un job QCM tué par un
@@ -16,7 +17,11 @@ import type { CourseFact } from "@/lib/qcm-facts";
  *  - `designed` : après chaque lot conçu, les lots prévus (marge comprise) et les QCM déjà conçus ;
  *  - `verified` : les candidats vérifiés à l'aveugle et réparés, avant la revue finale ;
  *  - `final`    : l'ensemble passé par la porte de sortie (#90), puis l'examen enregistré ;
- *  - `open`     : chaque question ouverte terminée.
+ *  - `open`     : chaque question ouverte terminée ;
+ *  - `causes`   : la cause de chaque perte, dès qu'elle est connue (limite de #17 : un examen
+ *                 repris perdait la panne relevée avant la coupure, et tombait à « unknown ») : lots
+ *                 de la conception en échec, cause du manque de QCM arrêtée avec `final`, dernier
+ *                 essai de chaque ouverte manquante.
  * La reprise saute ce qui est acquis et refait le reste ; revue finale (audit et doublons),
  * plafonds et porte de sortie portent toujours sur l'ENSEMBLE, repris compris : seul un ensemble
  * qui les a déjà franchis (`final`) ne les repasse pas.
@@ -63,6 +68,20 @@ export type QcmVerifiedState = QcmReserveState & {
   qualityDropped: number;
 };
 
+/**
+ * Causes des questions perdues (lib/shortfall-cause) : `qcm`, la panne de la partie QCM (dernière
+ * erreur du modèle ; une fois l'ensemble arrêté, à défaut, les contrôles) ; `open`, la dernière
+ * cause relevée pour chaque question ouverte, par place.
+ */
+export type QcmCauses = {
+  /** Lots de la conception en échec : rang, cause, nombre de QCM du lot. Un lot refait avec succès en sort. */
+  lots?: [number, ShortfallCause, number][];
+  /** Cause du manque de QCM, arrêtée avec l'ensemble final. */
+  qcm?: ShortfallCause;
+  /** Ouvertes en échec : place, cause de son dernier essai. */
+  open?: [number, ShortfallCause][];
+};
+
 export type QcmCheckpoint = {
   v: 2;
   /** Composition demandée : un point de reprise d'une autre composition est ignoré. */
@@ -72,6 +91,7 @@ export type QcmCheckpoint = {
   verified?: QcmVerifiedState;
   final?: { items: QcmItem[]; examId?: number };
   open: [number, ExamQuestion][];
+  causes?: QcmCauses;
 };
 
 export function qcmCheckpointKey(c: { count: number; openCount: number; focus?: string }): string {
@@ -86,7 +106,19 @@ export function readQcmCheckpoint(raw: unknown, key: string): QcmCheckpoint | nu
   const open = Array.isArray(c.open) ? c.open : [];
   // v1 : ses étapes intermédiaires (comblement par rondes, audit séparé) n'existent plus.
   if (c.v === 1) return { v: 2, key: c.key, plan: c.plan, open, ...(c.final ? { final: c.final } : {}) };
-  return { ...c, v: 2, open } as QcmCheckpoint;
+  return { ...c, v: 2, open, causes: readCauses(c.causes) } as QcmCheckpoint;
+}
+
+/** Causes relues de la base : seul le vocabulaire passe (lib/shortfall-cause), le reste est oublié. */
+function readCauses(raw: unknown): QcmCauses {
+  const c = (raw && typeof raw === "object" ? raw : {}) as { lots?: unknown; qcm?: unknown; open?: unknown };
+  const entries = (v: unknown) => (Array.isArray(v) ? v : []).filter((e): e is unknown[] => Array.isArray(e) && Number.isInteger(e[0]) && e[0] >= 0);
+  const lots = entries(c.lots)
+    .filter((e) => Number.isInteger(e[2]) && (e[2] as number) > 0)
+    .map(([k, cause, n]): [number, ShortfallCause, number] => [k as number, asShortfallCause(cause), n as number]);
+  const qcm = asShortfallCause(c.qcm);
+  const open = entries(c.open).map(([i, cause]): [number, ShortfallCause] => [i as number, asShortfallCause(cause)]);
+  return { lots, ...(qcm !== "unknown" ? { qcm } : {}), open };
 }
 
 /**

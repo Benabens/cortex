@@ -35,7 +35,7 @@ import { JUSTIFICATION_SCHEMA, assembleExplanation, distractorIndices, fillRatio
 import { dropSectionCallouts, texToHtml } from "@/lib/exam-latex";
 import { log } from "@/lib/metrics";
 import { keysConfirmedEnabled, verifyV2Enabled } from "@/lib/verif-switches";
-import { generationShortfallCause, type ShortfallCause } from "@/lib/shortfall-cause";
+import { dominantCause, shortfallCauseOf, type ShortfallCause } from "@/lib/shortfall-cause";
 import { selfContainedLines } from "@/lib/self-contained";
 import { qcmCheckpointKey, readQcmCheckpoint, withFigurePresent, type QcmBatchState, type QcmCheckpoint, type QcmCheckpointStore, type QcmMissingState, type QcmPlan, type QcmReserveState } from "@/lib/qcm-checkpoint";
 
@@ -2141,12 +2141,23 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     });
   };
   let lastError: unknown = null;
+  /**
+   * CAUSES DES QUESTIONS PERDUES (lib/shortfall-cause), gardées par le point de reprise dès qu'elles
+   * sont connues : un examen repris après une coupure dit encore ce qui l'a laissé incomplet (avant,
+   * « unknown »). `designFailed` : les lots de la conception en échec (un lot refait avec succès en
+   * sort) ; `qcmCause` : la cause du manque de QCM, arrêtée avec l'ensemble final
+   * (qcmShortfallCause) ; `openCauses` : la cause du dernier essai par place d'ouverte.
+   */
+  type LotLoss = { cause: ShortfallCause; n: number };
+  const designFailed = new Map<number, LotLoss>((ck?.causes?.lots ?? []).map(([k, cause, n]) => [k, { cause, n }]));
+  let qcmCause: ShortfallCause | null = ck?.causes?.qcm ?? null;
+  const openCauses = new Map<number, ShortfallCause>(ck?.causes?.open ?? []);
+  /** La ronde de comblement, si elle a eu lieu : ses lots en échec, et les écartés d'avant elle. */
+  let topUpRound: { failed: Map<number, LotLoss>; dropsBefore: number } | null = null;
   /** Faits posés aux examens précédents du cours (plan) ; reprises gardées en réserve (plus bas). */
   const askedBefore = new Set(plan.askedFacts ?? []);
   /** QCM conçus puis écartés par les contrôles (rejet, distracteur trivial) : la cause d'un examen vide n'est pas alors une réponse illisible. */
   let qualityDropped = 0;
-  /** Questions ouvertes au corrigé non confirmé : retirées par le contrôle, pas par une panne. */
-  let openUnconfirmed = 0;
   const all: QcmItem[] = [];
   /** Candidats vérifiés déjà payés : l'examen en retient `count`, les autres remplacent une question écartée. */
   const verifiedCandidates: QcmItem[] = [];
@@ -2154,6 +2165,8 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   const auditDuplicates = new Set<string>();
   const historicalRepeats = new Set<string>();
   const auditRejected = new Set<string>();
+  /** QCM écartés par les contrôles jusqu'ici (vérification, revue, plafonds). */
+  const checksDropped = () => qualityDropped + auditRejected.size + auditDuplicates.size;
   /**
    * REPRISES D'UN EXAMEN PRÉCÉDENT GARDÉES EN RÉSERVE — job 26 (15/11/2026, HUM-285, 11e examen du
    * cours) : 9 QCM livrés sur 20. Le contrôle range dans « repeats » toute question qui reprend le
@@ -2252,6 +2265,23 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     return !!code && HARD_STOP_CODES.has(code);
   };
   /**
+   * Cause du manque de QCM. Un arrêt net (plafond de dépense, accès refusé…) a empêché de combler :
+   * c'est lui. Sinon, la plus fréquente parmi les pertes de la dernière ronde (un lot en échec pèse
+   * ses questions, un QCM écarté par les contrôles une) : le comblement redemande tout ce qui manquait
+   * avant lui, son manque vient de ce qui lui est arrivé. Sans perte relevée dans la ronde, toutes.
+   */
+  const qcmShortfallCause = (): ShortfallCause => {
+    if (hardStop()) return shortfallCauseOf(lastError);
+    const losses = (failed: Map<number, LotLoss>, dropped: number): ShortfallCause[] => [
+      ...[...failed.values()].flatMap((l) => Array<ShortfallCause>(l.n).fill(l.cause)),
+      ...Array<ShortfallCause>(Math.max(0, dropped)).fill("verification_failed"),
+    ];
+    const whole = dominantCause(losses(designFailed, checksDropped()));
+    if (!topUpRound) return whole;
+    const last = dominantCause(losses(topUpRound.failed, checksDropped() - topUpRound.dropsBefore));
+    return last !== "unknown" ? last : whole;
+  };
+  /**
    * selectWithinTrivialBudget sans franchir les plafonds par notion : un candidat qui les
    * dépasserait (notion du programme, notion de la bonne réponse) est écarté et la sélection refaite.
    * Les questions déjà retenues (`current`) passent en premier et restent.
@@ -2317,7 +2347,12 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     if (!store) return persistChain;
     persistChain = persistChain.then(async () => {
       const stage = ckFinal ? { final: ckFinal } : ckVerified ? { verified: ckVerified } : ckDesigned ? { designed: ckDesigned } : {};
-      const data: QcmCheckpoint = { v: 2, key: ckKey, plan, open: [...openBySlot.entries()], ...stage };
+      const causes = {
+        lots: [...designFailed].map(([k, l]): [number, ShortfallCause, number] => [k, l.cause, l.n]),
+        ...(qcmCause ? { qcm: qcmCause } : {}),
+        open: [...openCauses.entries()],
+      };
+      const data: QcmCheckpoint = { v: 2, key: ckKey, plan, open: [...openBySlot.entries()], ...stage, causes };
       try {
         await store.save(data);
       } catch (e) {
@@ -2364,8 +2399,10 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
           const oq = keysConfirmedEnabled() ? await confirmedOpen({ ...r.q, points: 15 }, (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i)) : { ...r.q, points: 15 };
           if (!oq) {
             // Corrigé non confirmé : la question est refaite au tour suivant, jamais livrée.
-            openUnconfirmed++;
             failed.push(i);
+            // Retirée par le contrôle, pas par une panne.
+            openCauses.set(i, "verification_failed");
+            await persist();
             step(`Question ouverte ${i + 1} retirée : son corrigé n'a pas été confirmé par une seconde résolution`, 82 + i);
             return;
           }
@@ -2374,6 +2411,8 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
         } catch (e) {
           lastError = e;
           failed.push(i);
+          openCauses.set(i, shortfallCauseOf(e));
+          await persist();
           step(`Question ouverte ${i + 1} ignorée : ${llmFailureReason(e).slice(0, 120)}`, 82 + i);
         } finally {
           progress.done("Questions ouvertes");
@@ -2406,7 +2445,8 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
    * sujets attendent le comblement. `onLot` suit chaque lot terminé (point de reprise).
    */
   /** `weigh` : la conception compte dans l'avancement (pas celle de la ronde de comblement, comptée dans la phase finale). */
-  const designLots = async (group: Batch[], done: (QcmItem[] | null)[], { onLot = async () => {}, weigh = true }: { onLot?: () => Promise<void>; weigh?: boolean } = {}) => {
+  /** `failed` : les lots en échec de `group`, avec leur cause ; un lot refait avec succès en sort. */
+  const designLots = async (group: Batch[], done: (QcmItem[] | null)[], { onLot = async () => {}, weigh = true, failed = new Map<number, LotLoss>() }: { onLot?: () => Promise<void>; weigh?: boolean; failed?: Map<number, LotLoss> } = {}) => {
     const todo = group.map((_, k) => k).filter((k) => !done[k]);
     // La conception (lots en parallèle) se partage entre ses lots ; chacun avance avec son temps.
     const share = weigh && group.length ? designMs(group) / group.length : 0;
@@ -2416,8 +2456,10 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
       const end = progress.begin("QCM", share, lotMs(bt));
       try {
         done[k] = tagged(bt, await generateQcmBatch(bt.topics, bt.topics.length, step, undefined, bt.guidance, { ...shared, molds: bt.molds }));
+        failed.delete(k);
       } catch (e) {
         lastError = e;
+        failed.set(k, { cause: shortfallCauseOf(e), n: bt.topics.length });
         done[k] = null;
         step(`Lot QCM échoué (${(e as Error).message.slice(0, 80)})`, 0);
       } finally {
@@ -2567,7 +2609,9 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     // La ronde est comptée dans la phase finale (QCM_STEP_MS.final), prévue dès le départ : la barre
     // ne recule ni ne se fige quand elle s'ajoute.
     step(`${short} QCM manquant(s) → ${extra.length} lot(s) de comblement${angle ? " (notions reprises sous un autre angle)" : ""}`, 80);
-    const done = await designLots(extra, [], { weigh: false });
+    // Chaque perte d'avant est redemandée : le manque qui restera vient de cette ronde.
+    topUpRound = { failed: new Map(), dropsBefore: checksDropped() };
+    const done = await designLots(extra, [], { weigh: false, failed: topUpRound.failed });
     const { candidates } = await vet(extra, done, all);
     verifiedCandidates.push(...candidates);
     // Notions reprises sous un autre angle : le critère strict (une notion = une question) ne tient plus.
@@ -2801,7 +2845,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
         ckDesigned = frozen({ lots, items: done, nextSpare, used: [...used], usedFacts: [...usedFacts] });
         return persist();
       };
-      await designLots(lots, done, { onLot: saveDesigned });
+      await designLots(lots, done, { onLot: saveDesigned, failed: designFailed });
       const vetted = await timed(vetMs(roundQuestions), () => vet(lots, done, []));
       verifiedCandidates.push(...vetted.candidates);
       missing = vetted.missing;
@@ -2867,6 +2911,8 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   logPhase("QCM", tQcm);
   // L'ensemble a franchi la porte de sortie : une coupure à partir d'ici ne le refait plus.
   if (!ckFinal) {
+    // Les QCM sont arrêtés : la cause de leur manque l'est avec eux.
+    if (all.length < count) qcmCause = qcmShortfallCause();
     ckFinal = { items: frozen(all) };
     await persist();
   }
@@ -2957,9 +3003,17 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   logPhase("PDF", tPdf);
   logPhase("Total", tStart);
   report(`Examen QCM #${examId} prêt : ${qcmExamSummary({ count: all.length, requested: count, verified, open: openQs.length, openRequested: openCount })} ✓`, 100);
-  // Examen incomplet : la panne qui a empêché de combler (Sentry, bilan d'exploitation).
+  // Examen incomplet : la panne qui a empêché de combler (Sentry, bilan d'exploitation). La cause
+  // de chaque question manquante (celle de la partie QCM, celle de sa place pour une ouverte), la
+  // plus fréquente l'emporte ; à défaut, une cause relevée en route ; « unknown » s'il n'y en a aucune.
   const short = all.length + openQs.length < count + openCount;
-  const shortfallCause = short ? generationShortfallCause(lastError, qualityDropped + openUnconfirmed + auditRejected.size + auditDuplicates.size) : undefined;
+  const lost: ShortfallCause[] = [
+    ...Array.from({ length: Math.max(0, count - all.length) }, () => qcmCause ?? "unknown"),
+    ...Array.from({ length: openCount }, (_, i) => i).filter((i) => !openBySlot.has(i)).map((i) => openCauses.get(i) ?? "unknown"),
+  ];
+  const anyRecorded = () => dominantCause([qcmCause ?? "unknown", ...[...designFailed.values()].map((l) => l.cause), ...openCauses.values()]);
+  const lostCause = dominantCause(lost);
+  const shortfallCause = short ? (lostCause === "unknown" ? anyRecorded() : lostCause) : undefined;
   return { id: examId, count: all.length, requested: count, verified, open: openQs.length, openRequested: openCount, pdf, texError, ...(shortfallCause ? { shortfallCause } : {}) };
 }
 

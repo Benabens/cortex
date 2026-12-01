@@ -249,6 +249,15 @@ test("cause d'un manque tirée d'une exception : le code seul, jamais le message
   for (const c of captured) assertNoPersonalData(c, "Zorglub", "graphes bleus", "Extrait fictif");
 });
 
+test("cause d'un examen incomplet : la plus fréquente des questions perdues, la première à égalité, « unknown » en dernier recours", async () => {
+  const { dominantCause } = await import("../lib/shortfall-cause");
+  assert.equal(dominantCause(["verification_failed", "llm_timeout", "llm_timeout"]), "llm_timeout");
+  assert.equal(dominantCause(["llm_bad_output", "llm_timeout"]), "llm_bad_output", "à égalité : la première relevée");
+  assert.equal(dominantCause(["unknown", "unknown", "llm_timeout"]), "llm_timeout", "une cause relevée l'emporte sur l'inconnu");
+  assert.equal(dominantCause(["unknown"]), "unknown");
+  assert.equal(dominantCause([]), "unknown");
+});
+
 test("remboursement dû qui lève (base indisponible) : UN événement refund_failed, et l'appelant reçoit 0 comme avant", async () => {
   billing();
   await asStudent(async () => {
