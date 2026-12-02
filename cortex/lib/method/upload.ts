@@ -125,6 +125,15 @@ export function setIngestStarterForTests(fn: ((courseId: string) => Promise<Uplo
   startIngest = fn ?? startCourseIngest;
 }
 
+/**
+ * Un support vient d'arriver hors de l'app (ticket ou add_course_source) : son texte est indexé tout de
+ * suite, gratuitement (aucun modèle), quel que soit le compte, pour que les outils de la méthode (énoncés,
+ * recherche, indices) le lisent sans attendre prepare_course, qui reste l'analyse payante du cours.
+ */
+export function indexNewMaterial(courseId: string): Promise<UploadReceipt["indexing"]> {
+  return startIngest(courseId);
+}
+
 /** Réponse lisible par l'assistant après un dépôt (anglais, comme les outils MCP). */
 export function receiptMessage(r: UploadReceipt): string {
   return `Stored in the course (${r.folder}/${r.name}). ${indexingNote(r.indexing, r.home)}`;
@@ -166,7 +175,7 @@ export async function receiveUpload(
       if (!body || !body.data.length) throw new UploadError(400, "no_file", "The request carried no file: send the bytes as the body (PUT) or as the multipart field “file” (POST).");
       const saved = await addFileSource(t.course, { name: t.filename, data: body.data, category: t.category ?? undefined, contentType: body.contentType });
       await authRun(`UPDATE upload_tickets SET stored_as = ? WHERE token_hash = ?`, `${saved.folder}/${saved.name}`, digest(token));
-      return { ...saved, course: t.course, indexing: await startIngest(t.course) };
+      return { ...saved, course: t.course, indexing: await indexNewMaterial(t.course) };
     }));
   } catch (e) {
     // Le fichier lui-même est refusé (format, taille, quota, corps illisible) : le ticket reste valable.

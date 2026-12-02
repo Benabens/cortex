@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { journalEntry, rankedRules } from "../lib/method/error-log";
 import { ROLES, nightTaskText, playbookFor, presetFor } from "../lib/method/playbook";
 import { TOOLS } from "../lib/mcp/registry";
 
@@ -67,4 +68,11 @@ test("aucun établissement nommé dans les consignes générales ; préréglage 
   assert.equal(presetFor(undefined), null);
   assert.equal(presetFor("Université de Nulle-Part"), null);
   assert.ok(nightTaskText().length > 100);
+});
+
+test("journal d'erreurs : la ligne de reveal_solution n'a pas de règle (⇒ ?), le playbook fait écrire la règle avant de la coller", () => {
+  const line = journalEntry({ day: "2026-12-02", sheet: { title: "Serie 1" }, n: 2, wrote: "0.6", expected: "0.4", rule: "" });
+  assert.match(line, /⇒ \? \(×1\)$/);
+  assert.deepEqual(rankedRules(line), [], "telle quelle, la ligne ne compte pas dans le journal");
+  assert.match(playbookFor("exercises"), /“⇒ \?”[^.]*rule[^.]*with the student/i, "le playbook dit de remplacer ⇒ ? par la règle");
 });

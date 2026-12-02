@@ -22,7 +22,9 @@ by hand, without ever opening the solution file in front of the student.
 4. Only after at least one attempt, and if the student asks, show the solution — the exercise counts as missed.
 5. Every mistake becomes an entry of `notes/journal-erreurs.md`
    (✗ written · ✓ expected · rule; the `journal_entry` of `check_answer` or `reveal_solution` is ready to paste):
-   write it locally (and sync). A mistake already in the log: increase its counter.
+   write it locally (and sync). The entry of `reveal_solution` ends with “⇒ ?”: replace it with the rule, one sentence
+   written with the student (what to do next time), or the line never counts in the error log. A mistake already in
+   the log: increase its counter.
 
 **Re-test**: `generate_drill` without a concept practises the costliest rule of the error log (synced), or a trap of
 `notes/ce-qui-tombe.md` with `target: "what_comes_up"`; `generate_mock_exam(target: "error_log")` puts the top rules

@@ -3,7 +3,7 @@ import { getUsageLimits } from "@/lib/billing/limits";
 import { SOURCE_CATEGORIES, SourceError, addTextSource, addUrlSource } from "@/lib/course-source";
 import { trackLoopsEvent } from "@/lib/loops";
 import { errorText } from "@/lib/i18n/user-error";
-import { indexingNote } from "@/lib/method/upload";
+import { indexNewMaterial, indexingNote } from "@/lib/method/upload";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
 import { ToolError, codeForStatus, defineTool } from "../tool";
 
@@ -27,8 +27,8 @@ export default defineTool({
     "from pasted text, or from a file of the conversation when the client passes one (file). For a file behind the student's login, use request_upload instead. Free; the file counts toward the account's storage quota. category says what the material is: past_exam (an exam from a previous year; " +
     "Cortex learns the exam format from it), lecture, exercises, notes, sample_questions (official example questions published by the teacher, whose style is imitated " +
     "when there are no past exams) or exam_info (exam instructions such as a syllabus or course page, e.g. \"MCQ, 45 min\"); when omitted, it is guessed from the file name. " +
-    "The material is only stored: it is ingested when the course is prepared (prepare_course). On a free account, Cortex keeps only the material's text index, " +
-    "not the file (Premium keeps originals in the cloud), and its indexing starts right away, at no cost.",
+    "Its text is indexed right away, at no cost, so search and the exercise tools can read it; prepare_course then analyses the whole course. On a free account, Cortex keeps only the material's text index, " +
+    "not the file (Premium keeps originals in the cloud).",
   kind: "write",
   // Ajout pur (jamais d'écrasement : « -2 », « -3 »…) ; lit une URL hors de Cortex.
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -65,16 +65,16 @@ export default defineTool({
         if (e instanceof SourceError) throw new ToolError(codeForStatus(e.status), errorText("en", e), undefined, e.code);
         throw e;
       }
-      // Compte gratuit : l'original ne reste pas sur le serveur (lib/originals). Son texte est lu
-      // tout de suite par une ingestion gratuite, sinon il partirait sans index.
-      const local = saved.home === "local" ? await startFreeIngest(c.id) : null;
+      // Indexé tout de suite, comme un envoi par ticket (lib/method/upload) : la méthode le lit sans attendre
+      // prepare_course. Compte gratuit : l'original ne reste pas sur le serveur, il partirait sans index.
+      const indexing = indexingNote(await indexNewMaterial(c.id), saved.home);
       void trackLoopsEvent({ userId: ctx.principal.userId }, "sources_added", { course: c.id, count: 1 }).catch(() => {});
       const steps = saved.folder === "refs" ? await pastExamNextSteps(ctx.principal.userId) : "Add the other materials the same way, then call prepare_course to (re)build the course.";
       return {
         status: "added" as const,
         course: courseRefOf(c),
         source: { file: saved.name, folder: saved.folder, bytes: saved.bytes, content_type: saved.contentType },
-        next_steps: local ? `${local} ${steps}` : steps,
+        next_steps: `${indexing} ${steps}`,
       };
     });
   },
@@ -101,14 +101,4 @@ async function pastExamNextSteps(userId: string): Promise<string> {
     ? `prepare_course reads its exam format: it costs ${price}, quoted before anything is charged.`
     : "prepare_course reads its exam format (nothing is charged or counted on this account).";
   return `Past exam stored for free. ${cost} Add the other materials first, then call prepare_course once.`;
-}
-
-/**
- * Compte gratuit : lance l'ingestion (gratuite) du support qui vient d'arriver ; une ingestion déjà
- * en cours le lira aussi (scripts/run-job relit les fichiers arrivés pendant). Rend la phrase dite
- * à l'assistant.
- */
-async function startFreeIngest(courseId: string): Promise<string> {
-  const { startIngest } = await import("@/lib/jobs");
-  return indexingNote(await startIngest(courseId), "local");
 }

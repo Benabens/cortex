@@ -312,3 +312,13 @@ test("add_course_source publie l'indication de fichier de ChatGPT, sans changer 
   assert.deepEqual(Object.keys(file.properties ?? {}).sort(), ["download_url", "file_id", "file_name", "mime_type"]);
   assert.deepEqual([...(file.required ?? [])].sort(), ["download_url", "file_id"]);
 });
+
+test("add_course_source (texte), compte qui garde ses originaux : l'indexation gratuite démarre comme pour un envoi, la séance de séries n'attend pas prepare_course", async () => {
+  const before = ingests.length;
+  const r = await call(alice, "add_course_source", { course: "PROB-1", title: "Serie 5", category: "exercises", text: "Exercice 1 : Calculer P(A ∩ B)." });
+  assert.equal(r.isError, undefined, JSON.stringify(r.content));
+  assert.deepEqual(ingests.slice(before), [courseId], "une ingestion lancée pour ce cours");
+  const next = (r.structuredContent as { next_steps: string }).next_steps;
+  assert.match(next, /indexing has started \(free\)/);
+  assert.doesNotMatch(next, /Free account/, "rien n'est dit d'un compte gratuit à un compte qui garde ses originaux");
+});
