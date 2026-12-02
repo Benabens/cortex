@@ -405,13 +405,17 @@ export async function sheetOf(sheetRef: string | number): Promise<{ sheet: Sheet
   return { sheet: ref(l.sheet), exercises: l.parts.map((p) => p.n) };
 }
 
-/** Les séries d'exercices du cours (`isExerciseSheet`) ; le texte n'est lu que pour les documents qui en ont besoin. */
+/** Les séries d'exercices du cours (`isExerciseSheet`) ; le texte n'est lu, en une requête, que pour les documents qui en ont besoin. */
 export async function listSheets(): Promise<SheetRef[]> {
-  const out: SheetRef[] = [];
-  for (const s of await sources()) {
-    if (isExerciseSheet(s, needsText(s) ? await textOf(s.id) : "")) out.push(ref(s));
+  const all = await sources();
+  const ids = all.filter(needsText).map((s) => s.id);
+  const texts = new Map<number, string>();
+  if (ids.length) {
+    await q.ensureTable("items");
+    const rows = await q.all<{ source_id: number; text: string | null }>(`SELECT source_id, text FROM items WHERE source_id IN (${ids.map(() => "?").join(",")}) ORDER BY id`, ...ids);
+    for (const r of rows) texts.set(Number(r.source_id), `${texts.get(Number(r.source_id)) ?? ""}${r.text ?? ""}\n`);
   }
-  return out;
+  return all.filter((s) => isExerciseSheet(s, texts.get(s.id) ?? "")).map(ref);
 }
 
 // ── Tentatives ───────────────────────────────────────────────────────────────
