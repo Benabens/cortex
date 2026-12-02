@@ -138,6 +138,19 @@ test("règle : un titre qui n'est que le nom de son fichier n'est pas un sujet ;
   assert.equal(isFileNameTitle("Serie 3 thermo", "series/Serie_3_thermo.md"), true);
   assert.equal(isFileNameTitle("Exercises — Estimation", "series/Exercises.pdf"), false);
   assert.equal(isFileNameTitle("Cours 4 — souveraineté numérique", "course_pdf/1/Cours 4 — souveraineté numérique"), false, "titre écrit à l'ajout d'un texte : gardé");
+  assert.equal(isFileNameTitle("Chapter 1.10", "notes/Chapter 1.pdf"), false, "« .10 » est un numéro, pas une extension");
+});
+
+test("une notion analysée du cours n'est jamais écartée parce qu'un fichier porte son nom", async () => {
+  const id = await bankCourse();
+  const { runWithCourse } = await import("../db/client");
+  const { q } = await import("../db/q");
+  const { fileNameTitles, isFileTitleLabel } = await import("../lib/source-scope");
+  const before = await runWithCourse(id, () => fileNameTitles());
+  assert.ok(isFileTitleLabel("Exercises", before));
+  await runWithCourse(id, () => q.run(`INSERT INTO topics (label, method, exam_weight, exam_count) VALUES (?,?,?,?)`, "Exercises", null, 1, 1));
+  const after = await runWithCourse(id, () => fileNameTitles());
+  assert.equal(isFileTitleLabel("Exercises", after), false);
 });
 
 test("le concepteur recopie le nom du fichier : la notion affichée est celle que la revue tire du contenu", async () => {

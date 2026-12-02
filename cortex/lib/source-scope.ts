@@ -83,8 +83,11 @@ export function materialLabel(title: string): string | null {
   return t;
 }
 
+/** Extension d'un support (pas « Chapter 1.10 », qui finit par un numéro). */
+const DOC_EXT = /\.(pdf|md|markdown|txt|docx?|pptx?|odt|rtf|html?|tex|ipynb)$/i;
+
 /** Un titre comparé à un nom de fichier : minuscules, « _ » et « - » en espaces, sans extension. */
-const fileKey = (s: string) => s.normalize("NFC").toLowerCase().replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+const fileKey = (s: string) => s.normalize("NFC").toLowerCase().replace(DOC_EXT, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 
 /**
  * Le titre d'une source n'est que le nom de son fichier (« Exercises » pour `series/Exercises.pdf`) :
@@ -95,14 +98,22 @@ const fileKey = (s: string) => s.normalize("NFC").toLowerCase().replace(/\.[a-z0
 export function isFileNameTitle(title: string, sourcePath: string): boolean {
   const base = (sourcePath ?? "").split(/[\\/]/).pop() ?? "";
   // Un chemin sans extension est un titre écrit à l'ajout d'un texte, rangé sous ce titre
-  return /\.[a-z0-9]{2,5}$/i.test(base) && !!fileKey(title) && fileKey(title) === fileKey(base);
+  return DOC_EXT.test(base) && !!fileKey(title) && fileKey(title) === fileKey(base);
 }
 
-/** Titres (forme de `fileKey`) des sources du cours courant qui ne sont que le nom de leur fichier. */
+/**
+ * Titres (forme de `fileKey`) des sources du cours courant qui ne sont que le nom de leur fichier,
+ * moins les notions analysées du cours : « Regression.pdf » n'écarte pas la notion « Regression ».
+ * Base illisible → aucun (l'étiquette reste celle d'avant).
+ */
 export async function fileNameTitles(): Promise<Set<string>> {
   try {
     const rows = await q.all<{ title: string | null; path: string | null }>(`SELECT title, path FROM sources`);
-    return new Set(rows.filter((r) => isFileNameTitle(r.title ?? "", r.path ?? "")).map((r) => fileKey(r.title ?? "")));
+    const titles = new Set(rows.filter((r) => isFileNameTitle(r.title ?? "", r.path ?? "")).map((r) => fileKey(r.title ?? "")));
+    if (!titles.size) return titles;
+    const notions = await q.all<{ label: string | null }>(`SELECT label FROM topics`).catch(() => []);
+    for (const n of notions) titles.delete(fileKey(n.label ?? ""));
+    return titles;
   } catch {
     return new Set();
   }

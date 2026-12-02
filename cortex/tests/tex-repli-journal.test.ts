@@ -46,7 +46,7 @@ after(() => {
 
 const DOC = (body: string) => `\\documentclass{article}\n\\begin{document}\n${body}\n\\end{document}\n`;
 
-test("une compilation en échec dit la nature de l'erreur TeX et la commande inconnue, jamais le texte de la ligne", async (t) => {
+test("une compilation en échec porte la nature de l'erreur TeX et la commande inconnue, hors du message public", async (t) => {
   const { texAvailable, compileExamPdf } = await import("../lib/exam-latex");
   if (!texAvailable()) return t.skip("tectonic/pdflatex absent");
   const { runWithCourse } = await import("../db/client");
@@ -54,10 +54,11 @@ test("une compilation en échec dit la nature de l'erreur TeX et la commande inc
   const err = await runWithCourse(course, async () => {
     fs.mkdirSync(examsDir(), { recursive: true });
     fs.writeFileSync(path.join(examsDir(), "panne.tex"), DOC(String.raw`Texte secret du cours et $\barX$.`));
-    return compileExamPdf("panne").then(() => null, (e: Error & { texCommand?: string }) => e);
+    return compileExamPdf("panne").then(() => null, (e: Error & { texKind?: string; texCommand?: string }) => e);
   });
   assert.ok(err, "la compilation aurait dû échouer");
-  assert.match(err.message, /Undefined control sequence/);
+  assert.equal(err.texKind, "Undefined control sequence");
+  assert.doesNotMatch(err.message, /Undefined|barX/, "rien du journal dans le message public (audit du 14/11)");
   assert.equal(err.texCommand, String.raw`\barX`);
   assert.ok(!err.message.includes("secret"), "le texte de la ligne fautive ne sort pas du module");
 });

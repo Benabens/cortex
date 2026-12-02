@@ -2084,14 +2084,14 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   const { notionCount, recent, covAll, cov, qcmTopics, spareTopics, qcmMolds } = plan;
   /** Examen conçu par faits testables : chaque question (hors accent) teste un fait distinct. */
   const factMode = !!plan.facts?.length && qcmTopics.some((t) => !!t.fact);
+  /** Titres de supports qui ne sont que le nom de leur fichier : jamais l'étiquette d'une question. */
+  const fileTitles = await fileNameTitles();
   /**
    * Notion du fait testable qu'une question teste (lib/qcm-facts), ou null. C'est l'étiquette
    * affichée : examen #15 (16/11, job 30), une question sur une notion précise portait l'étiquette
    * d'une autre notion du programme, le sujet que le concepteur avait recopié, pas la notion du fait
    * qu'elle teste ; les points faibles de l'étudiant se rangeaient sous la mauvaise notion.
    */
-  /** Titres de supports qui ne sont que le nom de leur fichier : jamais l'étiquette d'une question. */
-  const fileTitles = await fileNameTitles();
   const factNotion = (id: string | null | undefined): string | null => (factMode && id ? plan.facts?.find((f) => f.id === id)?.notion ?? null : null);
   /** Aligne la notion et l'étiquette affichée (topic) d'une question sur le fait qu'elle teste. */
   const labelFromFact = (it: QcmItem): void => {
