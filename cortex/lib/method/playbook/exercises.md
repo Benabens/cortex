@@ -24,6 +24,10 @@ by hand, without ever opening the solution file in front of the student.
    (✗ written · ✓ expected · rule; the `journal_entry` of `check_answer` or `reveal_solution` is ready to paste):
    write it locally (and sync). A mistake already in the log: increase its counter.
 
+**Re-test**: `generate_drill` without a concept practises the costliest rule of the error log (synced), or a trap of
+`notes/ce-qui-tombe.md` with `target: "what_comes_up"`; `generate_mock_exam(target: "error_log")` puts the top rules
+in a mock exam. Both are paid: quote the cost first.
+
 **Write last**: `notes/avancement.md` (last exercise done, the report), `notes/a-revoir.md` (new traps, counters),
 `notes/journal-erreurs.md`, then `sync_course`.
 

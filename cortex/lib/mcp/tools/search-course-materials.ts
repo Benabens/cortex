@@ -1,6 +1,7 @@
 import * as z from "zod/v4";
 import { q } from "@/db/q";
 import { isSheetSolution } from "@/lib/method/exercises";
+import { searchNotes } from "@/lib/method/notes";
 import { search } from "@/lib/search";
 import { sourceHeads } from "@/lib/source-scope";
 import { clip, htmlToText } from "../content";
@@ -17,6 +18,7 @@ const SOURCE_TYPE_LABELS: Record<string, string> = {
   exercise: "Exercises",
   cheatsheet: "Cheat sheets",
   note: "Notes",
+  student_note: "Student's notes (synced folder)",
   exam_info: "Exam instructions",
   sample_questions: "Official sample questions",
 };
@@ -38,9 +40,9 @@ export default defineTool({
   name: "search_course_materials",
   title: "Search my course materials",
   description:
-    "Full-text search in the documents the student uploaded for a course (slides, past exams, exercise sets, notes). " +
+    "Full-text search in the documents the student uploaded for a course (slides, past exams, exercise sets, notes) and in the copy of the student's synced .md notes. " +
     "Accent- and typo-tolerant; all words must match. Returns excerpts of about 300 characters with their source; " +
-    "material marked as outside the syllabus comes after the course material. Read-only and free.",
+    "the student's notes come after the course material, then material marked as outside the syllabus. Read-only and free.",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "searchCourseMaterials",
@@ -58,7 +60,8 @@ export default defineTool({
       const texts = await itemTexts(flat.map(({ h }) => Number(h.itemId)));
       const offProgram = await offProgramSources(flat.map(({ h }) => Number(h.sourceId)));
       const ranked = [...flat.filter(({ h }) => !offProgram.has(Number(h.sourceId))), ...flat.filter(({ h }) => offProgram.has(Number(h.sourceId)))];
-      const hits = ranked.map(({ g, h }) => {
+      const inProgram = ranked.filter(({ h }) => !offProgram.has(Number(h.sourceId))).length;
+      const course = ranked.map(({ g, h }) => {
         const body = texts.get(Number(h.itemId));
         const engine = htmlToText(h.snippet);
         return {
@@ -69,6 +72,14 @@ export default defineTool({
           snippet: clip(body ? contextExcerpt(body, query) : engine, EXCERPT_CHARS + 40),
         };
       });
+      // Notes .md de l'étudiant (B22) : après le cours, avant le hors programme.
+      const notes = (await searchNotes(query, limit ?? 10)).map((n) => ({
+        source_title: clip(n.path, 200),
+        source_type: SOURCE_TYPE_LABELS.student_note,
+        title: n.title ? clip(n.title, 200) : null,
+        snippet: clip(contextExcerpt(withoutFrontMatter(n.content), query), EXCERPT_CHARS + 40),
+      }));
+      const hits = [...course.slice(0, inProgram), ...notes, ...course.slice(inProgram)];
       return {
         course: courseRefOf(c),
         query,
@@ -82,6 +93,11 @@ export default defineTool({
     ? `${o.course.label}: ${o.total} passage(s) found for “${clip(o.query, 60)}”.`
     : `${o.course.label}: nothing found for “${clip(o.query, 60)}” in the course materials.`,
 });
+
+/** Le corps d'une note, sans son en-tête YAML (B5). */
+function withoutFrontMatter(content: string): string {
+  return content.replace(/^---\n[\s\S]*?\n---\n?/, "");
+}
 
 /** Texte brut des items trouvés (le moteur ne rend qu'un surlignage de quelques mots). */
 async function itemTexts(ids: number[]): Promise<Map<number, string>> {

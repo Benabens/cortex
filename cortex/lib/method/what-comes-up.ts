@@ -155,3 +155,24 @@ export async function writeWhatComesUp(courseId: string, day = today()): Promise
   const w = await writeGenerated(WHAT_COMES_UP_PATH, text);
   return w.written ? w.path : null;
 }
+
+/** Sections que Cortex écrit et qui ne sont pas des thèmes (format, barème, gestes, figures, annales). */
+const NOT_THEMES = new Set((["fr", "en"] as const).flatMap((l) => [T[l].format, T[l].sections, T[l].rules, T[l].molds, T[l].figures, T[l].exams]));
+
+/**
+ * Les thèmes que « ce qui tombe » met en avant, pour cibler un examen blanc ou un exercice (B20-B21) :
+ * les pièges typiques, puis toute section ajoutée par l'étudiant (« Annoncé par le prof »…). Une puce
+ * = un thème ; le format, le barème et les gestes restent au moteur, qui les suit déjà.
+ */
+export function themesOfWhatComesUp(content: string): string[] {
+  const out: string[] = [];
+  let keep = false;
+  for (const line of content.split("\n")) {
+    const h = /^#{2,4}\s+(.+?)\s*$/.exec(line);
+    if (h) { keep = !NOT_THEMES.has(h[1]); continue; }
+    if (/^#\s/.test(line)) { keep = false; continue; }
+    const bullet = /^\s*[-*+]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$/.exec(line);
+    if (keep && bullet) out.push(bullet[1].replace(/\*\*/g, "").replace(/\s+/g, " "));
+  }
+  return [...new Set(out)];
+}

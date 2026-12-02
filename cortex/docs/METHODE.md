@@ -19,7 +19,11 @@ copie chez Cortex), fiche étudiant. Outils : `docs/MCP.md` § 3.
 | `what-comes-up` | `renderWhatComesUp` (pur), `writeWhatComesUp(courseId)` | B13 |
 | `ics`, `exam-calendar` | `parseIcs`, `looksLikeExam`, `matchCourse` (module pur) ; `importExamCalendar(userId, ics)` | B14 |
 | `exercises` | `getExercise`, `revealSolution`, `judgedAttempt`, `guardText` (D7), `listSheets`, `attemptsSummary` | B15 |
-| `tutor` | `hintFor(sheet, n, level, attempt?)`, `journalEntry` | B15 |
+| `tutor` | `hintFor(sheet, n, level, attempt?)` | B15 |
+| `error-log` | `journalEntry`, `rankedRules(content)` (module pur : format du journal, écrit et relu au même endroit) | B15, B20 |
+| `targets` | `studyThemes(error_log \| what_comes_up, max?)`, `focusOf(themes, limit)` | B20, B21 |
+| `revision` | `revisionKit(format, {topic, chapter, sheet, exercise})` | B23 |
+| `md-blocks`, `cheat-sheet` | `parseMarkdown` (module pur, sans HTML brut) ; `renderCheatSheet(markdown, title, day)`, `cheatSheetTex` | B23, B24 |
 | `generated-note` | `stampGenerated`, `writeGenerated` (D3 : jamais par-dessus une note retouchée) | B13, B16 |
 | `series-prep` | `prepareSeries(courseId, sheetId)` (job `series`) | B16 |
 | `figure` | `figureFor({sheetRef, n} \| {notion})` → SVG | B17 |
@@ -113,12 +117,30 @@ sans fichiers locaux, ou mise de côté par un conflit : à rapatrier, listée d
 - **Tâche de nuit (B19)** : texte `lib/method/playbook/night-task.md`, proposé à l'onboarding ; jamais d'outil
   payant la nuit ; plan du lendemain par `get_semester_overview`.
 
+## L'entraînement depuis le dossier (phase 4, couche E : B20-B23)
+
+- **Journal d'erreurs classé (B20)** : `rankedRules` lit `notes/journal-erreurs.md` (copie synchronisée) ; une
+  règle par erreur distincte (mêmes mots = même règle, compteurs additionnés), classée par compteur `(×N)` puis
+  récence ; une ligne retouchée sans compteur vaut ×1, sans règle elle est ignorée. `generate_drill` sans concept
+  vise la règle la plus coûteuse, puis le point faible le plus grave, puis un piège de « ce qui tombe ».
+- **Cibles (B21)** : `target` (`error_log`, `what_comes_up`) sur `generate_drill` et `generate_mock_exam` passe par
+  le `focus` habituel du moteur (`lib/exam.ts`, `lib/qcm.ts` inchangés) : top 3 des règles ou des pièges, ajouté
+  au chapitre et au thème demandés, borné à `FIELD_LIMITS.focus`. Sans `target`, l'examen blanc reste fidèle au
+  format. Rien de synchronisé : refus `invalid_input` qui renvoie à `sync_course`.
+- **Recherche dans les notes (B22)** : `search_course_materials` cherche aussi dans `course_notes` (colonne
+  `text_norm`, normalisée comme l'index du cours, remplie à l'écriture et rattrapée par lots) ; les notes passent
+  après le cours, avant le hors programme ; jamais une copie de conflit.
+- **Les 8 formats (B23)** : `build_revision_page` rend le kit d'une page (chemin et en-tête B5, gabarit, consigne
+  de `formats.md`, matière en données) ; l'assistant l'écrit chez l'étudiant (D3), Cortex ne génère rien. D7 : un
+  corrigé n'y entre que pour un exercice réussi ou révélé. `render_cheat_sheet` compose la fiche validée en PDF
+  (chaîne LaTeX des examens, sans modèle, 20 par cours et par jour, table `cheat_sheets` du cours).
+
 ## Qui a la méthode (D9, décision par défaut à confirmer par Ben)
 
 `lib/method/access.ts` : avec la facturation (`BILLING_ENABLED=1`), la méthode est réservée à **Pro** (propriétaire
 de l'instance ou abonnement en règle) : `start_session`, `sync_course`, `write_course_file`, `update_student_profile`,
 `compare_with_previous`, `import_exam_calendar`, `get_exercise`, `get_hint`, `reveal_solution`, `prepare_series`,
-`generate_figure`, `get_semester_overview` répondent `plan_required` au plan gratuit, sans lien ni appel à l'achat. Lire sa fiche et ses notes
+`generate_figure`, `get_semester_overview`, `build_revision_page`, `render_cheat_sheet` répondent `plan_required` au plan gratuit, sans lien ni appel à l'achat. Lire sa fiche et ses notes
 (`get_student_profile`, `get_course_file`, l'export) reste toujours permis. `METHOD_FOR_ALL=1` ouvre la méthode au
 gratuit sans changer de code. Sans facturation (dev local, instance perso) : tout le monde l'a.
 

@@ -500,6 +500,8 @@ export const TABLES: TableSpec[] = [
       { name: "updated_at", type: "text", nn: true },
       { name: "mtime", type: "text" },
       { name: "origin", type: "text", nn: true },
+      // Ombre normalisée du contenu (minuscules, sans accents) pour search_course_materials (B22).
+      { name: "text_norm", type: "text" },
     ],
   },
   {
@@ -513,6 +515,17 @@ export const TABLES: TableSpec[] = [
       { name: "kind", type: "text", nn: true },
       { name: "verdict", type: "text" },
       { name: "answer", type: "text" },
+      { name: "created_at", type: "text", def: now },
+    ],
+  },
+  {
+    // Cheat sheets composées en PDF (lib/method/cheat-sheet, B23) : le fichier `fiche-<id>.pdf` du
+    // dossier des examens du cours n'est servi que si sa ligne existe dans le tenant du demandeur.
+    name: "cheat_sheets",
+    cols: [
+      { name: "id", type: "int", pk: true, ai: true },
+      { name: "title", type: "text", nn: true },
+      { name: "file", type: "text" },
       { name: "created_at", type: "text", def: now },
     ],
   },

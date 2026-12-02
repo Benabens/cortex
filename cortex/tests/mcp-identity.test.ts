@@ -144,7 +144,7 @@ const HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHi
 
 test("annotations : chaque outil a un titre et les quatre indications EXPLICITES, cohérentes avec ce qu'il fait", async () => {
   const { TOOLS } = await import("../lib/mcp/registry");
-  assert.equal(TOOLS.length, 32);
+  assert.equal(TOOLS.length, 34);
   for (const t of TOOLS) {
     const a = t.annotations as Record<string, unknown>;
     assert.ok(t.title && t.title.length <= 60, `${t.name} : titre`);
@@ -169,6 +169,7 @@ test("annotations : chaque outil a un titre et les quatre indications EXPLICITES
   assert.equal(byName.report_question.destructiveHint, true, "retire la question des révisions");
   assert.equal(byName.request_upload.destructiveHint, false, "ajout pur : rend un ticket d'envoi");
   assert.equal(byName.send_upload_chunk.idempotentHint, true, "renvoyer un morceau le remplace");
+  assert.equal(byName.render_cheat_sheet.destructiveHint, false, "ajout pur : chaque appel compose un nouveau PDF");
 });
 
 test("annotations : un outil sans indication explicite fait échouer le registre au démarrage", async () => {

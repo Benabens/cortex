@@ -16,3 +16,8 @@
    *When*: after a mock exam or a past exam in real conditions.
 8. **Commented solution** — a whole exercise sheet: toolbox, solving, traps, tricks.
    *When*: a sheet that will clearly come back at the exam (recycled sheets, announced topics).
+
+**With Cortex**: `build_revision_page(format, topic | chapter | sheet)` gives the page's path and YAML header in the course
+folder, its template, and the material (lecture passages, statements, top of the error log, the student's boxes); you write
+the page with the student, in their folder, then `sync_course`. A solution enters the kit only for an exercise already solved
+or revealed. When the cheat sheet is validated, `render_cheat_sheet(markdown)` typesets it as a two-column PDF.

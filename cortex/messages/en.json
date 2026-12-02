@@ -933,6 +933,8 @@
     "prepareSeries": "Prepares an exercise sheet: what to review, the method without results, the traps.",
     "generateFigure": "Draws a diagram of an exercise or a notion, never the answer.",
     "getSemesterOverview": "Reviews all your courses: delay, risk, and what to do today.",
+    "buildRevisionPage": "Prepares a revision page in one of the 8 formats (cheat sheet, box, commented solution…) from your course.",
+    "renderCheatSheet": "Typesets your cheat sheet as a two-column PDF.",
     "syncCourse": "Copies your course notes (.md files on your computer) to Cortex, without ever losing a version.",
     "writeCourseFile": "Writes a course note in Cortex’s copy when your assistant cannot reach your files (phone, web)."
   },

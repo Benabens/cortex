@@ -933,6 +933,8 @@
     "prepareSeries": "Prépare une série : cours à revoir, méthode sans les résultats, pièges.",
     "generateFigure": "Dessine un schéma d’un exercice ou d’une notion, sans la réponse.",
     "getSemesterOverview": "Fait le point sur toutes tes matières : retard, risque, et quoi faire aujourd’hui.",
+    "buildRevisionPage": "Prépare une page de révision dans l’un des 8 formats (cheat sheet, box, corrigé commenté…) à partir de ton cours.",
+    "renderCheatSheet": "Met ta cheat sheet en page, en PDF sur deux colonnes.",
     "syncCourse": "Copie tes notes de cours (fichiers .md sur ton ordinateur) chez Cortex, sans jamais perdre une version.",
     "writeCourseFile": "Écrit une note de cours dans la copie de Cortex quand ton assistant n'accède pas à tes fichiers (téléphone, web)."
   },

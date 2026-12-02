@@ -408,3 +408,11 @@ export async function getPlanChapters(): Promise<PlanChapter[]> {
   const course = currentCourse();
   return rows.map((r) => ({ id: r.id, seq: r.seq, lectureNo: r.lecture_no, title: r.title, subtitle: r.subtitle, summary: r.summary, sourceHref: liveSourceHref(course, r.source_href) }));
 }
+
+/** Chapitre du plan désigné par son numéro (ordre ou n° de cours) ou par son titre. */
+export function findChapter(chapters: PlanChapter[], ref: string): PlanChapter | undefined {
+  const r = ref.trim().toLowerCase().replace(/^(chapitre|chapter|ch\.?|cours|lecture|l)\s*/i, "");
+  const n = Number(r);
+  if (Number.isInteger(n) && n > 0) return chapters.find((c) => c.lectureNo === n) ?? chapters.find((c) => c.seq === n);
+  return chapters.find((c) => c.title.toLowerCase() === r) ?? chapters.find((c) => c.title.toLowerCase().includes(r));
+}

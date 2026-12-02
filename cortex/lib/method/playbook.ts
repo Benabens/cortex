@@ -12,7 +12,7 @@ export const ROLES = ["orchestrator", "lecture", "exercises", "preparer", "onboa
 export type Role = (typeof ROLES)[number];
 
 /** Version du playbook : à changer à chaque modification de fond (renvoyée par start_session). */
-export const PLAYBOOK_VERSION = "2026-12-02";
+export const PLAYBOOK_VERSION = "2026-12-02.2";
 
 const DIR = path.join(process.cwd(), "lib", "method", "playbook");
 const cache = new Map<string, string>();
@@ -31,6 +31,13 @@ export function playbookFor(role: Role): string {
   const parts = [read("common.md"), read(`${role}.md`)];
   if (role === "lecture" || role === "preparer" || role === "orchestrator") parts.push(read("formats.md"));
   return parts.join("\n\n");
+}
+
+/** La fiche d'un des 8 formats de révision (1-8) dans formats.md : ce qu'il est et quand le faire. */
+export function revisionFormatGuide(n: number): string {
+  const entries = read("formats.md").split(/\n(?=\d\.\s)/).slice(1);
+  // Une entrée s'arrête à la ligne vide : le paragraphe qui suit la liste n'appartient pas au format 8.
+  return (entries[n - 1] ?? "").split(/\n\s*\n/)[0].replace(/^\d\.\s*/, "").replace(/\s+/g, " ").trim();
 }
 
 /** Texte de la tâche de nuit (B19), à coller dans la tâche planifiée du client. */
