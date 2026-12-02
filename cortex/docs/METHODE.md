@@ -24,12 +24,24 @@ copie chez Cortex), fiche étudiant. Outils : `docs/MCP.md` § 3.
 | `targets` | `studyThemes(error_log \| what_comes_up, max?)`, `focusOf(themes, limit)` | B20, B21 |
 | `revision` | `revisionKit(format, {topic, chapter, sheet, exercise})` | B23 |
 | `md-blocks`, `cheat-sheet` | `parseMarkdown` (module pur, sans HTML brut) ; `renderCheatSheet(markdown, title, day)`, `cheatSheetTex` | B23, B24 |
+| `folder-view` | `folderView(path?)` : liste (notes clés d'abord), dernière synchro, une note en blocs + règles du journal | B24 |
 | `generated-note` | `stampGenerated`, `writeGenerated` (D3 : jamais par-dessus une note retouchée) | B13, B16 |
 | `series-prep` | `prepareSeries(courseId, sheetId)` (job `series`) | B16 |
 | `figure` | `figureFor({sheetRef, n} \| {notion})` → SVG | B17 |
-| `overview` | `semesterOverview(userId, day?)` | B18 |
+| `overview` | `semesterOverview(userId, day?)`, `nextAction(course)` | B18, B25 |
 
 Les outils MCP (`lib/mcp/tools/*`) ne font que valider, appeler ces modules et traduire leurs erreurs.
+
+## Dans l'app (B24-B26)
+
+- `/cours/dossier` (B24) : la copie des notes du cours, en lecture seule (D8), par `GET /api/notes?path=` ;
+  rendu React des blocs de `md-blocks` (formules par `MathText`, liens https seulement, jamais de HTML brut),
+  date de la dernière synchro depuis l'ordinateur, top du journal d'erreurs avec compteurs, export .zip.
+  Lire ses notes reste permis sans Pro (D9).
+- `/semestre` (B25) : `semesterOverview` toutes matières, action du jour localisée par `nextAction` ; réservé à
+  Pro (D9), sans prix affiché.
+- `/compte/assistants` (B26) : bloc « Démarrer la méthode » (prompt `onboarding` du connecteur pour Claude,
+  phrase à coller pour ChatGPT et Claude).
 
 ## Le dossier matière (B5) — sur l'ordinateur de l'étudiant
 
