@@ -42,7 +42,8 @@ const STATEMENT_2 = "Exercice 2 : Soit X de loi binomiale B(12, 0.4). Calculer E
 const SOLUTION_2 = "Exercice 2 : Par linéarité de l'espérance on trouve E[X] = 4.8 et la variance vaut Var(X) = 2.88 car n p (1 - p).";
 /** Ce qui signe le corrigé : une sortie qui en contient un seul a fuité. */
 const SECRETS = ["4.8", "4,8", "2.88", "linéarité de l'espérance on trouve", "42"];
-const leaks = (v: unknown) => SECRETS.filter((s) => JSON.stringify(v).includes(s));
+/** Horodatages retirés : « 02:35:42 » dans `created_at` n'est pas le « 42 » du corrigé. */
+const leaks = (v: unknown) => SECRETS.filter((s) => JSON.stringify(v).replace(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?/g, "").includes(s));
 
 /** Le faux modèle : un indice qui recopie le corrigé, une correction qui le cite. */
 const prompts: string[] = [];
@@ -404,10 +405,16 @@ test("D7, banque d'exercices en PDF sans retours à la ligne : reveal_solution d
     { title: "Banque 9", text: "Banque 9 Exercise 1 Combien de mots de passe de 8 symboles parmi 66 ? Exercise 2 Combien de plaques à deux lettres et trois chiffres ?" },
     { title: "Banque 9 solutions", text: "Banque 9 Solution 1 Le produit cartésien donne 66 puissance 8 mots de passe distincts. Solution 2 Par la règle du produit on obtient 26 au carré fois 10 au cube plaques." },
   ]);
-  const ex2 = out<Exercise>(await call(alice, "get_exercise", { course: "PROB-1", sheet: "Banque 9", exercise: 2 }));
+  const BANK_SECRETS = ["66 puissance 8 mots", "produit cartésien", "26 au carré", "10 au cube"];
+  const bankLeaks = (v: unknown) => BANK_SECRETS.filter((x) => JSON.stringify(v).includes(x));
+  const ex1 = await call(alice, "get_exercise", { course: "PROB-1", sheet: "Banque 9", exercise: 1 });
+  const ex2r = await call(alice, "get_exercise", { course: "PROB-1", sheet: "Banque 9", exercise: 2 });
+  const ex2 = out<Exercise>(ex2r);
   assert.deepEqual(ex2.exercises, [1, 2]);
   assert.equal(ex2.official_solution_on_cortex, true, "l'exercice 2 a son corrigé");
-  await call(alice, "get_hint", { course: "PROB-1", sheet: "Banque 9", exercise: 1, level: 1, attempt: "J'ai trouvé 8 puissance 66." });
+  assert.deepEqual([...bankLeaks(ex1.structuredContent), ...bankLeaks(ex1.content), ...bankLeaks(ex2r.structuredContent), ...bankLeaks(ex2r.content)], [], "aucun énoncé ne contient de corrigé");
+  const hint = await call(alice, "get_hint", { course: "PROB-1", sheet: "Banque 9", exercise: 1, level: 1, attempt: "J'ai trouvé 8 puissance 66." });
+  assert.deepEqual([...bankLeaks(hint.structuredContent), ...bankLeaks(hint.content)], [], "ni l'indice");
   const r = out<{ solution: string }>(await call(alice, "reveal_solution", { course: "PROB-1", sheet: "Banque 9", exercise: 1 }));
   assert.match(r.solution, /66 puissance 8/);
   assert.doesNotMatch(r.solution, /10 au cube/, "le corrigé de l'exercice 2 reste sur Cortex");
@@ -417,4 +424,27 @@ test("feuille ajoutée en texte : retrouvée par le titre que l'assistant lui a 
   await seedSources(ALICE, "PROB-1", [{ title: "Feuille_4_proba.md", text: "Exercice 1\nCalculer Var(X).\nExercice 2\nCalculer Cov(X, Y)." }]);
   const ex = out<Exercise>(await call(alice, "get_exercise", { course: "PROB-1", sheet: "Feuille 4 proba", exercise: 2 }));
   assert.match(ex.statement, /Cov\(X, Y\)/);
+});
+
+test("D7, feuille d'un seul exercice dont le corrigé a des parties « Solution 1 / Solution 2 » : le corrigé entier est révélé et sert de garde", async () => {
+  await seedSources(ALICE, "PROB-1", [
+    { title: "Probleme unique 11", text: "Exercice 1 : Une urne contient 3 boules. a) Probabilité de tirer la rouge ? b) Espérance du nombre de tirages ?" },
+    { title: "Probleme unique 11 corrige", text: "Solution 1 La probabilité vaut un tiers par symétrie des boules.\nSolution 2 L'espérance du nombre de tirages vaut deux exactement." },
+  ]);
+  await call(alice, "get_hint", { course: "PROB-1", sheet: "Probleme unique 11", exercise: 1, level: 1, attempt: "Je pense 1/2." });
+  const r = out<{ solution: string }>(await call(alice, "reveal_solution", { course: "PROB-1", sheet: "Probleme unique 11", exercise: 1 }));
+  assert.match(r.solution, /un tiers[\s\S]*deux exactement/);
+});
+
+test("une feuille « Serie 3.12 » ne désigne pas Serie_3.4.md", async () => {
+  await seedSources(ALICE, "PROB-1", [{ title: "Serie_3.4.md", text: "Exercice 1\nCalculer P(A)." }]);
+  assert.equal(errorCode(await call(alice, "get_exercise", { course: "PROB-1", sheet: "Serie 3.12", exercise: 1 })), "not_found");
+});
+
+test("D7, check_answer sur un exercice mal apparié : la solution écrite par le correcteur est aussi filtrée, pas seulement le corrigé apparié", async () => {
+  prompts.length = 0;
+  const started = out<unknown>(await confirmed(alice, "check_answer", { course: "PROB-1", sheet: "Banque 9", exercise: 2, answer: "26 fois 10" }));
+  assert.equal((await finishCheckJob(ALICE, started)).ok, true);
+  const st = await call(alice, "get_job_status", { course: "PROB-1", job_id: (started as { job: { job_id: number } }).job.job_id });
+  assert.ok(!JSON.stringify(st.structuredContent).includes("4.8"), "la ligne « Il fallait trouver E[X] = 4.8 » du correcteur est retirée");
 });

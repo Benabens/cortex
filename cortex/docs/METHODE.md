@@ -18,7 +18,7 @@ copie chez Cortex), fiche étudiant. Outils : `docs/MCP.md` § 3.
 | `compare`, `previous` | `compareTexts`, `similarity` (module pur) ; `compareWithPrevious(item, previous?)` | B12 |
 | `what-comes-up` | `renderWhatComesUp` (pur), `writeWhatComesUp(courseId)` | B13 |
 | `ics`, `exam-calendar` | `parseIcs`, `looksLikeExam`, `matchCourse` (module pur) ; `importExamCalendar(userId, ics)` | B14 |
-| `exercises` | `getExercise`, `revealSolution`, `judgedAttempt`, `guardText` (D7), `listSheets`, `attemptsSummary` | B15 |
+| `exercises` | `getExercise`, `revealSolution`, `judgedAttempt`, `guardText` (D7), `listSheets`, `attemptsSummary`, `splitExercises`, `splitSolutions`, `stripInlineSolution` | B15 |
 | `tutor` | `hintFor(sheet, n, level, attempt?)` | B15 |
 | `error-log` | `journalEntry`, `rankedRules(content)` (module pur : format du journal, écrit et relu au même endroit) | B15, B20 |
 | `targets` | `studyThemes(error_log \| what_comes_up, max?)`, `withTargetFocus(requested, target?)` (examen blanc), `drillConcept(target?)` (exercice ciblé), `TargetEmptyError` | B20, B21 |
@@ -109,20 +109,28 @@ sans fichiers locaux, ou mise de côté par un conflit : à rapatrier, listée d
   un morceau de 5 mots, un nombre distinctif, ou un résultat posé (« = 3 », « vaut 1/6 », une formule comme
   `np(1-p)`) absent de l'énoncé : la garantie ne dépend pas de la consigne. Sans corrigé officiel, `get_hint`
   garde contre la réponse que le modèle écrit pour lui seul (champ `answer`, jamais rendu), `check_answer`
-  contre sa `correct_solution`. Un corrigé non apparié exercice par exercice garde chaque exercice en entier.
+  contre sa `correct_solution` ; avec un corrigé officiel, les deux gardent aussi contre la réponse du modèle (un
+  corrigé mal apparié ne laisse pas passer la vraie). Un corrigé non apparié exercice par exercice garde chaque
+  exercice en entier ; une feuille d'un seul exercice reçoit tout son corrigé.
   Découpage : un numéro d'exercice déjà vu (corrigé recopié en fin de feuille) clôt l'exercice ; « Solution »,
   « Corrigé », « Correction » ou « Exercice 2 (corrigé) » coupent l'énoncé. Un PDF dont l'extraction a perdu les
-  retours à la ligne se découpe sur la suite « Exercise 1, 2, 3… » en milieu de ligne (une référence ne coupe
-  rien) ; un document de corrigé, sur ses « Solution n » / « Corrigé n » (`splitSolutions`), et sans aucun titre il
-  n'est apparié qu'à une feuille d'un seul exercice. Une feuille se désigne aussi par les mots de son titre
-  (« Serie 1 thermo » pour `Serie_1_thermo.md`). `search_course_materials` ne rend
+  retours à la ligne se découpe sur la suite « Exercise 1, 2, 3… » en milieu de ligne : un titre capitalisé
+  après une fin de phrase, un nombre ou une formule, du même mot que le premier ; une référence (« as in Exercise
+  1 », « see Problem 3 », « (Exercice 4 de la série 2) ») ne coupe rien, « Exercise 1.3 » et « Exercises 1-30 » non
+  plus. L'énoncé s'y coupe aussi devant « Solution : » / « Corrigé 3 » capitalisé après une fin de phrase. Un
+  document de corrigé se découpe sur la famille de titres qui couvre le plus de numéros de la feuille
+  (`splitSolutions` : « Solution n », « Exercice n » ou « Question n » ; des sous-réponses « Réponse 1, 2 » reprises
+  sous chaque exercice ne l'emportent pas) ; sans titre utile, il n'est apparié à aucun exercice. Les motifs
+  restent linéaires sur un PDF plein de blancs (test). Une feuille se désigne aussi par les mots de son titre
+  (« Serie 1 thermo » pour `Serie_1_thermo.md` ; « Serie 3.12 » ne désigne pas `Serie_3.4.md`). `search_course_materials` ne rend
   jamais un corrigé de feuille. L'indice est compris dans Pro (D9) : 0 crédit, compté dans le quota d'assistance
   du jour (`DAILY_ASSIST_QUOTA`). Une erreur jugée rend son `journal_entry` (✗ ce que l'étudiant a écrit · ✓
   attendu · règle) pour `notes/journal-erreurs.md` ; celle de `reveal_solution` (aucun appel au modèle) finit par
   « ⇒ ? » : l'assistant écrit la règle avec l'étudiant, sinon la ligne ne compte pas (playbook `exercises`).
 - **Indexation à l'arrivée** : un support envoyé par ticket ou par `add_course_source` est indexé tout de suite,
   gratuitement et sur tout compte (`indexNewMaterial`), pour que la séance de séries n'attende pas `prepare_course`
-  (l'analyse payante du cours).
+  (l'analyse payante du cours). Seule une nouvelle ingestion compte dans `DAILY_INGEST_QUOTA` (aucune si une est en
+  cours) ; au-delà, l'outil répond quand même et l'indexation attend `prepare_course`.
 - **Préparateur (B16)** : `prepare_series` (job `series`, au prix de la préparation de cours : pas de nouvelle
   ligne de grille, D9) écrit `series/<feuille>-preparation.md`, filtré exercice par exercice, avec le diff N−1 de
   `compare_with_previous` ; en-tête `genere_par` + `empreinte` comme « ce qui tombe » (`lib/method/generated-note` :
