@@ -6,8 +6,10 @@ import { languageName } from "@/lib/profiles/generic-directives";
 import { DATA_RULE, dataBlock } from "@/lib/prompt-safety";
 import { rankedHits } from "@/lib/search";
 import { FORMULA_RULE } from "@/lib/tex-rich";
+import type { Verdict } from "./compare";
 import { guardText, sheetForServer, type SheetRef } from "./exercises";
-import { stampGenerated, writeGenerated } from "./generated-note";
+import { cortexFooter, stampGenerated, writeGenerated } from "./generated-note";
+import { today } from "./note-format";
 import { compareWithPrevious } from "./previous";
 
 /**
@@ -40,24 +42,25 @@ const PREP_SCHEMA = {
   required: ["exercises"],
   additionalProperties: false,
 } as const;
-const LECTURE_TYPES = new Set(["cours", "lecture", "slides", "content", "notes", "polycopie", "book"]);
+/** Types de documents de cours (lib/import-folder, lib/search) : le cours nécessaire en vient, jamais d'une feuille ni d'une annale. */
+const LECTURE_TYPES: ReadonlySet<string> = new Set(["course_pdf", "course", "cours", "note", "review", "cheatsheet", "site"]);
 
 const T = {
   fr: {
     title: "Préparation", vsLast: "Par rapport à l'an dernier", ex: "Exercice", course: "Cours nécessaire", method: "Méthode attendue",
     traps: "Pièges", figure: "Schéma proposé", none: "—",
-    verdict: (v: string, n: number, nums: string) => v === "identical" ? "Identique à la version précédente : les corrigés de l'an dernier s'appliquent tels quels."
+    verdict: (v: Verdict, n: number, nums: string) => v === "identical" ? "Identique à la version précédente : les corrigés de l'an dernier s'appliquent tels quels."
       : v === "edited" ? `Retouchée : ${n} différence(s)${nums ? `, nombres changés ${nums}` : ""}. Refaire les calculs, la méthode ne change pas.`
       : "Nouvelle : aucune version précédente proche parmi les feuilles du cours.",
-    footer: (day: string) => `_Écrit par Cortex le ${day}. Méthode sans résultats : les valeurs se trouvent en faisant l'exercice._`,
+    footer: "Méthode sans résultats : les valeurs se trouvent en faisant l'exercice.",
   },
   en: {
     title: "Preparation", vsLast: "Compared with last year", ex: "Exercise", course: "Course material needed", method: "Expected method",
     traps: "Traps", figure: "Suggested diagram", none: "—",
-    verdict: (v: string, n: number, nums: string) => v === "identical" ? "Same as the previous version: last year's solutions apply as they are."
+    verdict: (v: Verdict, n: number, nums: string) => v === "identical" ? "Same as the previous version: last year's solutions apply as they are."
       : v === "edited" ? `Edited: ${n} difference(s)${nums ? `, changed numbers ${nums}` : ""}. Redo the computations, the method does not change.`
       : "New: no close previous version among the course's sheets.",
-    footer: (day: string) => `_Written by Cortex on ${day}. Method without results: the values come from doing the exercise._`,
+    footer: "Method without results: the values come from doing the exercise.",
   },
 };
 
@@ -80,11 +83,12 @@ async function courseSections(statement: string): Promise<string[]> {
 }
 
 /**
- * Écrit la fiche de préparation de la feuille `sheetId` dans le cours COURANT. Rend son chemin. Appelé
- * par le worker (preuve de paiement du job) ; `onStep` suit la progression.
+ * Écrit la fiche de préparation de la feuille `sheetId` dans le cours COURANT. Rend le chemin de la fiche
+ * de Cortex (à côté, ou datée, si l'étudiant a retouché la sienne : toujours livrée). Appelé par le worker
+ * (preuve de paiement du job) ; `onStep` suit la progression.
  */
-export async function prepareSeries(courseId: string, sheetId: number, onStep: (s: string, pct: number) => Promise<void> = async () => {}, day = new Date().toISOString().slice(0, 10)): Promise<string> {
-  const { sheet, parts } = await sheetForServer(String(sheetId));
+export async function prepareSeries(courseId: string, sheetId: number, onStep: (s: string, pct: number) => Promise<void> = async () => {}, day = today()): Promise<string> {
+  const { sheet, parts } = await sheetForServer(sheetId);
   const lang: Lang = (await courseLanguage()) === "fr" ? "fr" : "en";
   const t = T[lang];
   await onStep("comparaison avec l'an dernier", 10);
@@ -119,7 +123,7 @@ export async function prepareSeries(courseId: string, sheetId: number, onStep: (
   }
   for (const p of parts) {
     const e = byN.get(p.n);
-    const clean = (s: string) => guardText(String(s ?? "").trim(), p.solution, p.statement).text.trim();
+    const clean = (s: string) => guardText(String(s ?? "").trim(), p.guardAgainst, p.statement).text.trim();
     const list = (xs: unknown) => (Array.isArray(xs) ? xs : []).map((x) => clean(String(x))).filter(Boolean);
     const notions = [...(sections.get(p.n) ?? []), ...list(e?.notions)];
     outLines.push(`## ${t.ex} ${p.n}${p.label && !/^\S+\s*\d+$/.test(p.label) ? ` — ${p.label.replace(/^\S+\s*\d+\s*[:.)-]?\s*/, "").slice(0, 80)}` : ""}`, "");
@@ -131,8 +135,7 @@ export async function prepareSeries(courseId: string, sheetId: number, onStep: (
     if (fig) outLines.push(`- **${t.figure}** : ${fig}`);
     outLines.push("");
   }
-  outLines.push(t.footer(day));
+  outLines.push(cortexFooter(lang, day, t.footer));
   const text = stampGenerated([`matiere: ${matiere}`, "type: preparation", "semaine: -", `maj: ${day}`], outLines.join("\n"));
-  // Fiche retouchée par l'étudiant, et sa voisine aussi : rien d'écrit, le chemin de la sienne est rendu.
-  return (await writeGenerated(seriesPrepPath(sheet), text)) ?? seriesPrepPath(sheet);
+  return (await writeGenerated(seriesPrepPath(sheet), text)).path;
 }

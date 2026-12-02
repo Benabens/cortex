@@ -1,5 +1,7 @@
 import { q } from "@/db/q";
 import { isSolutionName } from "@/lib/exam-names";
+import { FIELD_LIMITS } from "@/lib/field-limits";
+import { today } from "./note-format";
 import { normalize } from "@/lib/text";
 
 /**
@@ -33,35 +35,83 @@ export class ExerciseError extends Error {
 type Source = SheetRef & { path: string };
 type Part = { n: number; label: string; text: string };
 
-const HEADING = /^[ \t>#*_-]*(exercices?|exercises?|exerc[ií]cios?|ejercicios?|esercizi[oi]|aufgaben?|probl[eè]mes?|problems?|questions?|q)\s*\.?\s*(\d{1,3})\b.*$/gimu;
-const SOLUTION_LINE = /^[ \t>#*_-]*(solutions?|corrig[ée]s?|l(?:ö|oe?)sung(?:en|svorschlag)?|answers?|r[ée]ponses?|soluci[oó]n(?:es)?|soluzion[ei]|risposte?)\b/imu;
+/** Types de documents qui sont des feuilles d'exercices (lib/import-folder, lib/program). */
+export const SHEET_TYPES: ReadonlySet<string> = new Set(["serie", "exercise"]);
+
+const PRIMARY_HEADING = /^[ \t>#*_-]*(exercices?|exercises?|exerc[ií]cios?|ejercicios?|esercizi[oi]|aufgaben?|probl[eè]mes?|problems?)\s*\.?\s*(\d{1,3})\b.*$/gimu;
+const QUESTION_HEADING = /^[ \t>#*_-]*(questions?|q)\s*\.?\s*(\d{1,3})\b.*$/gimu;
+const SOLUTION_WORD = String.raw`(?:corrig[ée]e?s?|solutions?|corrections?|l(?:ö|oe)sung(?:en)?|answers?)`;
+/**
+ * Une ligne qui ouvre une solution : « Solution : », « Corrigé », « Correction de l'exercice 2 »… en tête de
+ * ligne, comme un titre (seul, suivi d'une ponctuation, ou de « de / of »), pas « Answer the questions ».
+ */
+const SOLUTION_LINE = /^[ \t>#*_-]*(?:solutions?|corrig[ée]e?s?|corrections?|[ée]l[ée]ments? de correction|l(?:ö|oe?)sung(?:en|svorschlag)?|answers?|r[ée]ponses?|soluci[oó]n(?:es)?|soluzion[ei]|risposte?)(?:\s*\d{0,3}\s*(?:[:.)–—-]|\*|$)|\s+(?:de|du|des|to|of|for|zu|der)\b)/imu;
+/** Un titre d'exercice marqué comme corrigé : « Exercice 1 (corrigé) », « Problem 2 — Solution ». */
+const SOLUTION_HEADING = new RegExp(String.raw`^[ \t>#*_-]*\p{L}+\s*\.?\s*\d{1,3}\b[^\n]{0,40}?(?:\(\s*${SOLUTION_WORD}\s*\)|[-–—:]\s*${SOLUTION_WORD}\s*$)`, "imu");
 const STATEMENT_CHARS = 12_000;
 
-/** Découpe une feuille en exercices numérotés (premier titre de chaque numéro) ; sans titre : un seul exercice. */
+/**
+ * Découpe une feuille en exercices numérotés : sur les titres « Exercice / Problème / Aufgabe n », sinon
+ * sur « Question n ». Un numéro déjà vu (corrigé recopié en fin de feuille, rappel) clôt l'exercice en
+ * cours et son texte n'appartient à aucun exercice. Sans titre : un seul exercice.
+ */
 export function splitExercises(text: string): Part[] {
-  const heads = [...text.matchAll(HEADING)].map((m) => ({ at: m.index!, n: Number(m[2]), label: m[0].replace(/^[ \t>#*_-]+/, "").replace(/[*_]+/g, "").trim().slice(0, 120) }));
+  const headsOf = (re: RegExp) => [...text.matchAll(re)].map((m) => ({ at: m.index!, n: Number(m[2]), label: m[0].replace(/^[ \t>#*_-]+/, "").replace(/[*_]+/g, "").trim().slice(0, 120) }));
+  const primary = headsOf(PRIMARY_HEADING);
+  const heads = primary.length ? primary : headsOf(QUESTION_HEADING);
+  if (!heads.length) return text.trim() ? [{ n: 1, label: "Exercise 1", text: text.trim() }] : [];
   const seen = new Set<number>();
-  const firsts = heads.filter((h) => !seen.has(h.n) && seen.add(h.n));
-  if (!firsts.length) return text.trim() ? [{ n: 1, label: "Exercise 1", text: text.trim() }] : [];
-  return firsts.map((h, i) => ({ n: h.n, label: h.label, text: text.slice(h.at, i + 1 < firsts.length ? firsts[i + 1].at : undefined).trim() }));
+  const parts: Part[] = [];
+  heads.forEach((h, i) => {
+    if (seen.has(h.n)) return;
+    seen.add(h.n);
+    parts.push({ n: h.n, label: h.label, text: text.slice(h.at, heads[i + 1]?.at).trim() });
+  });
+  return parts;
 }
 
 /** L'énoncé seul : coupé à la première ligne qui ouvre une solution. */
 export function stripInlineSolution(text: string): string {
-  const m = SOLUTION_LINE.exec(text);
-  return (m ? text.slice(0, m.index) : text).trim();
+  const at = [SOLUTION_LINE.exec(text)?.index, SOLUTION_HEADING.exec(text)?.index].filter((x): x is number => x !== undefined);
+  return (at.length ? text.slice(0, Math.min(...at)) : text).trim();
 }
+
+// ── Garde D7 ─────────────────────────────────────────────────────────────────
 
 const words = (s: string) => normalize(s).match(/[\p{L}\p{N}]+/gu) ?? [];
 const NUMBER = /\d+(?:[.,]\d+)?/g;
 const shingles = (ws: string[], k = 5) => new Set(ws.length < k ? [] : ws.slice(0, ws.length - k + 1).map((_, i) => ws.slice(i, i + k).join(" ")));
-/** Nombres assez distinctifs pour signer un résultat : deux chiffres ou plus, ou une décimale. */
+/** Nombres assez distinctifs pour signer un résultat partout où ils paraissent : deux chiffres ou plus, ou une décimale. */
 const distinctiveNumbers = (s: string) => new Set((s.match(NUMBER) ?? []).map((x) => x.replace(",", ".")).filter((x) => x.replace(/\D/g, "").length >= 2 || x.includes(".")));
+/** Formule ramenée à ses symboles : « n p (1 − p) », « $np(1-p)$ » et « n \cdot p \cdot (1-p) » se confondent. */
+const formula = (s: string) => s.toLowerCase()
+  .replace(/\\d?frac\{([^{}]*)\}\{([^{}]*)\}/g, "($1)/($2)")
+  .replace(/\\(?:left|right|cdot|times|,|;|!|quad|displaystyle)/g, "")
+  .replace(/[−–]/g, "-").replace(/[\s${}*\\]/g, "").replace(/(\d),(\d)/g, "$1.$2");
+/** Ce qui suit un signe égal (ou ≈) jusqu'au prochain séparateur : les résultats posés par un texte. */
+function results(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.replace(/(\d),(\d)/g, "$1.$2").split("\n")) {
+    const segs = line.split(/=|≈|\\approx/);
+    for (const seg of segs.slice(1)) {
+      const v = seg.split(/[,;\n]|\.(?:\s|$)|\s(?:car|since|because|donc|so|et|and|où|where|soit|i\.e\.)\s/i)[0];
+      const f = formula(v).replace(/[.:]+$/, "");
+      if (f) out.push(f);
+    }
+  }
+  return out;
+}
+/** Ce qui annonce une valeur : « = », « vaut », « égale à », « is », « gives »… (mots entiers, accents compris). */
+const RESULT_CUE = String.raw`(?:=|≈|(?<!\p{L})(?:vaut|valent|[ée]ga(?:le?|ux|les)(?:\s+[àa])?|equals?|is|are|est|sont|donne|gives?|obtient|trouve|r[ée]sultat\s*:?|result\s*:?)(?!\p{L}))`;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Retire d'un texte destiné à l'assistant toute ligne qui reprend le corrigé : une suite de 5 mots du
- * corrigé absente de l'énoncé, ou un nombre distinctif du corrigé absent de l'énoncé. Sans corrigé :
- * texte inchangé. Rend aussi le nombre de lignes retirées.
+ * Retire d'un texte destiné à l'assistant toute ligne qui reprend le corrigé `solution` :
+ * - une suite de 5 mots du corrigé absente de l'énoncé ;
+ * - un nombre distinctif du corrigé (deux chiffres, une décimale) absent de l'énoncé ;
+ * - un résultat posé par le corrigé (ce qui suit un « = » : « x = 3 », « P = 1/6 », « np(1-p) ») absent
+ *   de l'énoncé, quand la ligne l'annonce (« = 3 », « vaut 3 », « is 1/6 ») ou, pour une formule, le contient.
+ * Sans corrigé : texte inchangé. Rend aussi le nombre de lignes retirées.
  */
 export function guardText(text: string, solution: string | null, statement: string): { text: string; removed: number } {
   if (!solution?.trim()) return { text, removed: 0 };
@@ -69,16 +119,28 @@ export function guardText(text: string, solution: string | null, statement: stri
   const secret = [...shingles(words(solution))].filter((s) => !known.has(s));
   const statementNumbers = distinctiveNumbers(statement);
   const secretNumbers = [...distinctiveNumbers(solution)].filter((x) => !statementNumbers.has(x));
+  const given = new Set(results(statement));
+  const statementFormula = formula(statement);
+  const posed = [...new Set(results(solution))].filter((v) => !given.has(v));
+  const numeric = posed.filter((v) => /^-?\(?\d+(?:\.\d+)?\)?(?:\/\(?\d+(?:\.\d+)?\)?)?$/.test(v)).map((v) => v.replace(/[()]/g, ""));
+  // Une formule : courte, avec un opérateur, sans mot (« np(1-p) », « 2^n-1 », pas une phrase recollée).
+  const symbolic = posed.filter((v) => v.length >= 3 && v.length <= 40 && /\p{L}/u.test(v) && /[-+/^()\d]/.test(v) && !/\p{L}{6,}/u.test(v) && !statementFormula.includes(v));
+  // Le nombre entier, pas le début d'un autre (« 3 » n'annonce pas « 3.5 », « 31 » ni « 3/4 ») ; un point final est permis.
+  const announced = numeric.map((v) => new RegExp(`${RESULT_CUE}\\s*\\$?\\s*\\(?\\s*${v.split("/").map(escapeRe).join("\\s*/\\s*")}(?![\\d/]|[.,]\\d)`, "iu"));
   let removed = 0;
   const kept = text.split("\n").filter((line) => {
     const lineShingles = shingles(words(line));
     const lineNumbers = distinctiveNumbers(line);
-    const leaks = secret.some((s) => lineShingles.has(s)) || secretNumbers.some((x) => lineNumbers.has(x));
+    const plain = line.replace(/(\d),(\d)/g, "$1.$2").replace(/\\d?frac\{(\d+)\}\{(\d+)\}/g, "$1/$2");
+    const leaks = secret.some((s) => lineShingles.has(s)) || secretNumbers.some((x) => lineNumbers.has(x))
+      || announced.some((re) => re.test(plain)) || symbolic.some((v) => formula(line).includes(v));
     if (leaks) removed++;
     return !leaks;
   });
   return { text: kept.join("\n"), removed };
 }
+
+// ── Feuilles et corrigés ─────────────────────────────────────────────────────
 
 async function sources(): Promise<Source[]> {
   await q.ensureTable("sources");
@@ -91,16 +153,23 @@ async function textOf(id: number): Promise<string> {
   return (await q.all<{ text: string | null }>(`SELECT text FROM items WHERE source_id = ? ORDER BY id`, id)).map((r) => r.text ?? "").join("\n");
 }
 
-const isSolution = (s: Source) => isSolutionName(`${s.title} ${s.path}`);
+/** Corrigé : un mot de corrigé dans le nom (lib/exam-names), ou « sol » isolé (« serie3_sol.pdf »). */
+const isSolution = (s: { title: string; path: string }) => isSolutionName(`${s.title} ${s.path}`) || /(?:^|[^\p{L}])sols?(?:[^\p{L}]|$)/iu.test(`${s.title} ${s.path}`);
+
+/**
+ * Le corrigé d'une feuille d'exercices (D7) : il reste sur Cortex jusqu'à reveal_solution, donc hors de
+ * tout ce que l'assistant lit directement (recherche dans le cours, extraits).
+ */
+export const isSheetSolution = (s: { type: string; title: string; path: string }) => SHEET_TYPES.has(s.type) && isSolution(s);
 const listing = (xs: SheetRef[]) => xs.slice(0, 20).map((s) => `#${s.id} ${s.title}`).join("; ");
 /** Nom d'une feuille sans extension, chemin ni mots de corrigé : « serie 3 2026 » pour « series/Serie3_2026_corrige.pdf ». */
-const stem = (s: Source) => words(`${s.title}`.replace(/\.[a-z0-9]{2,4}$/i, "")).filter((w) => !isSolutionName(w)).join(" ");
+const stem = (s: Source) => words(`${s.title}`.replace(/\.[a-z0-9]{2,4}$/i, "")).filter((w) => !isSolutionName(w) && !/^sols?$/.test(w)).join(" ");
 
 /** La feuille (un énoncé) désignée par son numéro ou un morceau de son titre ou de son nom de fichier. */
-function findSheet(ref: string, all: Source[]): Source {
-  const r = ref.trim().replace(/^#/, "");
+function findSheet(ref: string | number, all: Source[]): Source {
+  const r = String(ref).trim().replace(/^#/, "");
   const byId = /^\d+$/.test(r) ? all.find((x) => x.id === Number(r)) : undefined;
-  const needle = normalize(ref.trim());
+  const needle = normalize(String(ref).trim());
   const hits = byId ? [byId] : all.filter((s) => normalize(s.title).includes(needle) || normalize(s.path).includes(needle));
   const sheets = hits.filter((s) => !isSolution(s));
   if (sheets.length === 1) return sheets[0];
@@ -122,38 +191,75 @@ function solutionOf(sheet: Source, all: Source[]): Source | null {
   return best && best.k >= 0.5 ? best.s : null;
 }
 
-type Loaded = { sheet: Source; parts: Part[]; part: Part; statement: string; solution: string | null };
+/**
+ * Un exercice pour le serveur. `solution` : son corrigé officiel apparié (même numéro, ou feuille et corrigé
+ * d'un seul tenant), le seul qui puisse être révélé. `guardAgainst` : ce contre quoi filtrer les sorties —
+ * le corrigé apparié, sinon le corrigé entier de la feuille (un corrigé sans titres d'exercices protège
+ * quand même chaque exercice).
+ */
+export type ServerExercise = { n: number; label: string; statement: string; solution: string | null; guardAgainst: string | null };
+type LoadedSheet = { sheet: Source; parts: ServerExercise[] };
 
-async function load(sheetRef: string, n: number): Promise<Loaded> {
+/** LE chargement d'une feuille : énoncés découpés et coupés, corrigé apparié par exercice. */
+async function loadSheet(sheetRef: string | number): Promise<LoadedSheet> {
   const all = await sources();
   const sheet = findSheet(sheetRef, all);
   const parts = splitExercises(await textOf(sheet.id));
   if (!parts.length) throw new ExerciseError(409, `#${sheet.id} ${sheet.title} has no extracted text yet (still being indexed, or a scan without text).`);
-  const part = parts.find((p) => p.n === n);
-  if (!part) throw new ExerciseError(404, `#${sheet.id} has no exercise ${n}. Exercises: ${parts.map((p) => p.n).join(", ")}.`);
   const sol = solutionOf(sheet, all);
-  const solParts = sol ? splitExercises(await textOf(sol.id)) : [];
-  const solution = sol ? (solParts.find((p) => p.n === n)?.text ?? (solParts.length <= 1 ? solParts[0]?.text ?? null : null)) : null;
-  return { sheet, parts, part, statement: stripInlineSolution(part.text), solution };
+  const solText = sol ? await textOf(sol.id) : "";
+  const solParts = splitExercises(solText);
+  return {
+    sheet,
+    parts: parts.map((p) => {
+      const solution = solParts.find((s) => s.n === p.n)?.text ?? (parts.length === 1 && solParts.length === 1 ? solParts[0].text : null);
+      return { n: p.n, label: p.label, statement: stripInlineSolution(p.text), solution, guardAgainst: solution ?? (solText.trim() || null) };
+    }),
+  };
+}
+
+async function loadExercise(sheetRef: string | number, n: number): Promise<{ sheet: Source; parts: ServerExercise[]; ex: ServerExercise }> {
+  const l = await loadSheet(sheetRef);
+  const ex = l.parts.find((p) => p.n === n);
+  if (!ex) throw new ExerciseError(404, `#${l.sheet.id} has no exercise ${n}. Exercises: ${l.parts.map((p) => p.n).join(", ")}.`);
+  return { ...l, ex };
 }
 
 const ref = (s: Source): SheetRef => ({ id: s.id, title: s.title, type: s.type });
 
-/** L'énoncé de l'exercice n, sans corrigé (coupé, puis filtré contre le corrigé officiel). */
-export async function getExercise(sheetRef: string, n: number): Promise<ExerciseView> {
-  const l = await load(sheetRef, n);
-  return { sheet: ref(l.sheet), n, label: l.part.label, statement: l.statement.slice(0, STATEMENT_CHARS), exercises: l.parts.map((p) => p.n), has_solution: !!l.solution };
+/** L'énoncé de l'exercice n, sans corrigé (coupé avant toute solution intégrée ; un corrigé n'est jamais une feuille). */
+export async function getExercise(sheetRef: string | number, n: number): Promise<ExerciseView> {
+  const l = await loadExercise(sheetRef, n);
+  return { sheet: ref(l.sheet), n, label: l.ex.label, statement: l.ex.statement.slice(0, STATEMENT_CHARS), exercises: l.parts.map((p) => p.n), has_solution: !!l.ex.solution };
 }
 
-/** Énoncé et corrigé d'un exercice, pour le serveur seulement (indices, correction) : jamais rendu tel quel. */
-export async function exerciseForServer(sheetRef: string, n: number): Promise<{ sheet: SheetRef; n: number; statement: string; solution: string | null }> {
-  const l = await load(sheetRef, n);
-  return { sheet: ref(l.sheet), n, statement: l.statement, solution: l.solution };
+/** Énoncé et corrigé d'un exercice, pour le serveur seulement (indices, correction, schémas) : jamais rendu tel quel. */
+export async function exerciseForServer(sheetRef: string | number, n: number): Promise<{ sheet: SheetRef } & ServerExercise> {
+  const l = await loadExercise(sheetRef, n);
+  return { sheet: ref(l.sheet), ...l.ex };
+}
+
+/** Toute une feuille pour le serveur (préparateur, B16). */
+export async function sheetForServer(sheetRef: string | number): Promise<{ sheet: SheetRef; parts: ServerExercise[] }> {
+  const l = await loadSheet(sheetRef);
+  return { sheet: ref(l.sheet), parts: l.parts };
+}
+
+/** Une feuille du cours et les numéros de ses exercices (sans texte), pour désigner une feuille entière. */
+export async function sheetOf(sheetRef: string | number): Promise<{ sheet: SheetRef; exercises: number[] }> {
+  const l = await loadSheet(sheetRef);
+  return { sheet: ref(l.sheet), exercises: l.parts.map((p) => p.n) };
+}
+
+/** Les feuilles d'exercices du cours (documents de feuille qui ne sont pas des corrigés). */
+export async function listSheets(): Promise<SheetRef[]> {
+  return (await sources()).filter((s) => SHEET_TYPES.has(s.type) && !isSolution(s)).map(ref);
 }
 
 // ── Tentatives ───────────────────────────────────────────────────────────────
 
-const MAX_ANSWER_CHARS = 4000;
+/** Une réponse se garde entière, à la longueur que check_answer accepte. */
+const MAX_ANSWER_CHARS = FIELD_LIMITS.answer;
 
 async function attemptsReady(): Promise<void> {
   await q.ensureTable("exercise_attempts");
@@ -171,73 +277,51 @@ export async function attemptsOf(sheetId: number, n: number): Promise<Array<{ ki
 }
 
 /**
+ * Entrée prête pour `notes/journal-erreurs.md` : ✗ ce que l'étudiant a écrit · ✓ l'attendu · ⇒ la règle.
+ * `expected` absent (corrigé pas encore révélé) : l'attendu renvoie à reveal_solution.
+ */
+export function journalEntry(e: { day: string; sheet: SheetRef; n: number; wrote: string; expected?: string | null; rule: string }): string {
+  const one = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
+  const expected = e.expected?.trim() ? one(e.expected, 300) : "(reveal_solution)";
+  return `- ${e.day} · ${one(e.sheet.title, 80)}, ex. ${e.n} — ✗ ${one(e.wrote, 300) || "?"} · ✓ ${expected} · ⇒ ${one(e.rule, 300) || "?"} (×1)`;
+}
+
+/**
  * Le corrigé officiel de l'exercice, seulement après au moins une tentative enregistrée ; l'exercice
  * compte alors comme raté (tentative « revealed »).
  */
-export async function revealSolution(sheetRef: string, n: number): Promise<{ sheet: SheetRef; n: number; statement: string; solution: string; last_attempt: string | null }> {
-  const l = await load(sheetRef, n);
+export async function revealSolution(sheetRef: string | number, n: number): Promise<{ sheet: SheetRef; n: number; statement: string; solution: string; last_attempt: string | null }> {
+  const l = await loadExercise(sheetRef, n);
   const before = await attemptsOf(l.sheet.id, n);
   if (!before.some((a) => a.kind !== "revealed")) {
     throw new ExerciseError(409, `No attempt recorded yet for exercise ${n} of #${l.sheet.id}: the solution is shown only after the student has tried (send their work with get_hint's attempt, or grade it with check_answer).`);
   }
-  if (!l.solution) throw new ExerciseError(404, `Cortex has no official solution for #${l.sheet.id} ${l.sheet.title}: upload it (request_upload) to enable hints and the solution.`);
+  if (!l.ex.solution) throw new ExerciseError(404, `Cortex has no official solution for exercise ${n} of #${l.sheet.id} ${l.sheet.title}: upload it (request_upload) to enable the solution.`);
   await recordAttempt(l.sheet.id, n, { kind: "revealed", verdict: "wrong" });
   const last = [...before].reverse().find((a) => a.answer)?.answer ?? null;
-  return { sheet: ref(l.sheet), n, statement: l.statement.slice(0, STATEMENT_CHARS), solution: l.solution.slice(0, STATEMENT_CHARS), last_attempt: last };
+  return { sheet: ref(l.sheet), n, statement: l.ex.statement.slice(0, STATEMENT_CHARS), solution: l.ex.solution.slice(0, STATEMENT_CHARS), last_attempt: last };
 }
+
+type Graded = { verdict: string; feedback: string; correct_solution: string; criteria: Array<{ label: string; achieved: boolean; justification: string }> };
 
 /**
  * Correction d'un exercice de feuille (check_answer avec `sheet`, worker lib/check-job) : la tentative
- * est notée, et tant que le corrigé n'est pas révélé il est retenu, feedback et critères filtrés contre
- * lui. Une erreur jugée rend son entrée de journal (✗ écrit · ✓ attendu · règle).
+ * est notée, et tant que le corrigé n'est pas révélé la solution est retenue, feedback et critères filtrés
+ * contre le corrigé officiel — à défaut, contre la solution que le correcteur a lui-même écrite. Une
+ * erreur jugée rend son entrée de journal.
  */
-export async function judgedAttempt<R extends { verdict: string; feedback: string; correct_solution: string; criteria: Array<{ label: string; achieved: boolean; justification: string }> }>(
-  ex: { sheet: SheetRef; n: number; statement: string; solution: string | null },
-  answer: string,
-  r: R,
-): Promise<R & { solution_withheld: boolean; journal_entry: string | null }> {
+export async function judgedAttempt<R extends Graded>(ex: { sheet: SheetRef } & ServerExercise, answer: string, r: R): Promise<R & { solution_withheld: boolean; journal_entry: string | null }> {
   const revealed = (await attemptsOf(ex.sheet.id, ex.n)).some((a) => a.kind === "revealed");
   await recordAttempt(ex.sheet.id, ex.n, { kind: "check", verdict: r.verdict, answer });
-  const clean = (s: string) => (revealed ? s : guardText(s, ex.solution, ex.statement).text.trim());
+  const against = ex.guardAgainst ?? (r.correct_solution.trim() || null);
+  const clean = (s: string) => (revealed ? s : guardText(s, against, ex.statement).text.trim());
   const criteria = r.criteria.map((c) => ({ ...c, label: clean(c.label) || "—", justification: clean(c.justification) || "—" }));
   const feedback = clean(r.feedback);
   const missed = criteria.filter((c) => !c.achieved).map((c) => c.label).join(" ; ");
-  const { journalEntry } = await import("./tutor");
   const journal_entry = r.verdict === "correct" ? null : journalEntry({
-    day: new Date().toISOString().slice(0, 10), sheet: ex.sheet, n: ex.n,
-    wrote: missed || feedback, expected: revealed ? r.correct_solution : null, rule: feedback,
+    day: today(), sheet: ex.sheet, n: ex.n, wrote: answer, expected: revealed ? r.correct_solution : null, rule: feedback || missed,
   });
   return { ...r, feedback, criteria, correct_solution: revealed ? r.correct_solution : "", solution_withheld: !revealed, journal_entry };
-}
-
-/** Toute une feuille pour le serveur (préparateur, B16) : chaque exercice avec son corrigé officiel apparié, s'il existe. */
-export async function sheetForServer(sheetRef: string): Promise<{ sheet: SheetRef; parts: Array<{ n: number; label: string; statement: string; solution: string | null }> }> {
-  const all = await sources();
-  const sheet = findSheet(sheetRef, all);
-  const parts = splitExercises(await textOf(sheet.id));
-  if (!parts.length) throw new ExerciseError(409, `#${sheet.id} ${sheet.title} has no extracted text yet (still being indexed, or a scan without text).`);
-  const sol = solutionOf(sheet, all);
-  const solParts = sol ? splitExercises(await textOf(sol.id)) : [];
-  return {
-    sheet: ref(sheet),
-    parts: parts.map((p) => ({
-      n: p.n, label: p.label, statement: stripInlineSolution(p.text),
-      solution: solParts.find((s) => s.n === p.n)?.text ?? (parts.length === 1 && solParts.length === 1 ? solParts[0].text : null),
-    })),
-  };
-}
-
-/** Une feuille du cours et les numéros de ses exercices (sans texte), pour désigner une feuille entière. */
-export async function sheetOf(sheetRef: string): Promise<{ sheet: SheetRef; exercises: number[] }> {
-  const sheet = findSheet(sheetRef, await sources());
-  const parts = splitExercises(await textOf(sheet.id));
-  if (!parts.length) throw new ExerciseError(409, `#${sheet.id} ${sheet.title} has no extracted text yet (still being indexed, or a scan without text).`);
-  return { sheet: ref(sheet), exercises: parts.map((p) => p.n) };
-}
-
-/** Les feuilles d'exercices du cours (documents « serie » qui ne sont pas des corrigés). */
-export async function listSheets(): Promise<SheetRef[]> {
-  return (await sources()).filter((s) => s.type === "serie" && !isSolution(s)).map(ref);
 }
 
 /** Résumé des tentatives du cours : feuilles travaillées, exercices ratés (corrigé révélé), dernier travail. */

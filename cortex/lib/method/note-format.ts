@@ -31,6 +31,9 @@ export const KEY_NOTES: Record<string, NoteType> = {
 export const NOTE_MAX_BYTES = 200 * 1024;
 export const NOTE_PATH_MAX = 160;
 
+/** Le jour courant (AAAA-MM-JJ, UTC) : `maj:` des notes, entrées de journal, fiches écrites par Cortex. */
+export const today = () => new Date().toISOString().slice(0, 10);
+
 export type NoteHeader = { matiere: string; type: NoteType; semaine: number | null; maj: string };
 export type NoteProblem = { path: string; code: NoteProblemCode; message: string };
 export type NoteProblemCode = "path_invalid" | "not_markdown" | "too_large" | "binary" | "header_missing" | "header_invalid";

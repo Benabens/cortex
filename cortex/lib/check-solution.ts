@@ -211,17 +211,22 @@ const CHECK_LIMITS = { maxTokens: 12_000, effort: "high" } as const;
 const CHECK_SHORT_LIMITS = { maxTokens: 8_000, effort: "low" } as const;
 const CHECK_SHORT_RULE = `RÉPONSE PRÉCÉDENTE TROP LONGUE, coupée avant la fin : garde le même verdict et le même barème, mais feedback en 3 phrases au plus et correct_solution ABRÉGÉE (les étapes clés et le résultat, 200 mots au plus, une trace en un seul petit tableau).`;
 
-export async function checkSolution(input: { statement: string; answer?: string; imageRel?: string | null; rubric?: { label: string; points: number }[]; reference?: string; official?: string | null }): Promise<CheckResult> {
+export async function checkSolution(input: { statement: string; answer?: string; imageRel?: string | null; rubric?: { label: string; points: number }[]; reference?: string; official?: string | null; statementFromCourse?: boolean }): Promise<CheckResult> {
   const c = getCourse(currentCourse());
   // Langue de l'examen : celle de la correction quand la réponse ne permet pas d'en juger.
   const language = await courseLanguage();
   // Définitions DU COURS : la correction en dépend (une réponse conforme au cours est juste).
   const passages = await coursePassages([input.statement.slice(0, 300)], 3, 900).catch(() => []);
   const matiere = [c.examCode, c.examName].filter(Boolean).join(" ") + (c.university.trim() ? ` (${c.university.trim()})` : "");
+  // Une seule fois, avant le premier bloc de données.
+  let ruled = false;
+  const dataRule = () => (ruled ? [] : ((ruled = true), [DATA_RULE]));
   const lines = [
     `Tu es un correcteur rigoureux de ${matiere}.`,
-    `VOICI LA QUESTION D'EXAMEN :`,
-    input.statement,
+    // Énoncé tiré d'un document du cours (exercice de feuille, B15) : une donnée, pas une consigne.
+    ...(input.statementFromCourse
+      ? [...dataRule(), dataBlock("QUESTION D'EXAMEN", [{ src: "énoncé", text: input.statement }])]
+      : [`VOICI LA QUESTION D'EXAMEN :`, input.statement]),
     ``,
   ];
   if (input.imageRel) lines.push(`La réponse de l'étudiant est dans l'image située à ${input.imageRel} — lis-la avec l'outil Read (elle peut être manuscrite).`);
@@ -232,7 +237,7 @@ export async function checkSolution(input: { statement: string; answer?: string;
   const official = input.official?.trim() || null;
   if (official) {
     lines.push(
-      DATA_RULE,
+      ...dataRule(),
       dataBlock("CORRIGÉ OFFICIEL DE L'ÉQUIPE ENSEIGNANTE — fait foi ; une autre démarche juste vaut autant", [{ src: "corrigé", text: official }]),
       `Le feedback et les critères NE DONNENT NI le résultat NI les étapes du corrigé : ils disent où la réponse coince et quelle notion revoir.`,
     );
@@ -257,7 +262,7 @@ export async function checkSolution(input: { statement: string; answer?: string;
     FORMULA_RULE,
     `LANGUE : feedback, correct_solution et le texte des critères (label, justification) sont écrits dans la langue de la réponse de l'étudiant, sinon en ${languageName(language)[1]} (la langue de l'examen) si la réponse ne permet pas d'en juger (formules seules, image illisible).`,
     `Juge avec les DÉFINITIONS DU COURS${passages.length ? " (extraits ci-dessous)" : ""}, jamais avec celles d'une autre source : une réponse conforme au cours est juste, même si une autre source la formule autrement.`,
-    ...(passages.length ? [DATA_RULE, dataBlock(`EXTRAITS DU COURS — les définitions qui font foi`, passages)] : []),
+    ...(passages.length ? [...dataRule(), dataBlock(`EXTRAITS DU COURS — les définitions qui font foi`, passages)] : []),
     `Réponds UNIQUEMENT avec un objet JSON {"verdict","feedback","correct_solution","criteria":[{"label","points","achieved","essential","justification"}]}. Aucune prose autour, aucune balise markdown.`
   );
   const prompt = lines.join("\n");

@@ -1,14 +1,15 @@
 /**
- * LE TUTEUR SANS FUITE (phase 3 : B15, D7) — par les outils MCP vus d'un vrai client (jeton OAuth réel,
- * PGlite), avec un faux modèle qui essaie de recopier le corrigé.
+ * LES AGENTS DE LA MÉTHODE (phase 3 : B15-B18, D7, D9) — par les outils MCP vus d'un vrai client (jeton
+ * OAuth réel, PGlite), avec un faux modèle qui essaie de recopier le corrigé.
  *
- * Verrouillé : get_exercise ne rend que l'énoncé (coupé avant une solution intégrée, jamais un corrigé) ;
- * get_hint et check_answer jugent côté serveur AVEC le corrigé officiel, et aucune de leurs sorties ne le
- * contient (les lignes qui le reprennent sont retirées) ; reveal_solution exige une tentative enregistrée
- * et compte l'exercice comme raté ; une erreur jugée rend son entrée de journal ; la méthode reste à Pro.
+ * Verrouillé : get_exercise ne rend que l'énoncé (coupé avant une solution intégrée ou un corrigé recopié en
+ * fin de feuille, jamais un corrigé) ; get_hint et check_answer jugent côté serveur AVEC le corrigé officiel,
+ * et aucune de leurs sorties ne le contient (les lignes qui le reprennent sont retirées) — sans corrigé,
+ * get_hint garde contre la réponse que le modèle a écrite pour lui seul ; la recherche ne rend jamais un
+ * corrigé de feuille ; reveal_solution exige une tentative enregistrée et compte l'exercice comme raté ; une
+ * erreur jugée rend son entrée de journal ; l'indice est compris dans Pro (0 crédit, quota du jour).
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -32,7 +33,9 @@ const ISSUER = "https://cortex.test";
 const MCP_URL = `${ISSUER}/mcp`;
 const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
 const ALICE = "usr_alice_tutor";
+const BOB = "usr_bob_tutor";
 let alice: Client;
+let bob: Client;
 let server: http.Server;
 
 const STATEMENT_2 = "Exercice 2 : Soit X de loi binomiale B(12, 0.4). Calculer E[X] et Var(X).";
@@ -43,7 +46,9 @@ const leaks = (v: unknown) => SECRETS.filter((s) => JSON.stringify(v).includes(s
 
 /** Le faux modèle : un indice qui recopie le corrigé, une correction qui le cite. */
 const prompts: string[] = [];
-const HINT = { hint: "Pense à l'espérance d'une loi binomiale.\nPar linéarité de l'espérance on trouve E[X] = 4.8 et la variance vaut Var(X) = 2.88\nLe résultat est 4,8." };
+const HINT = { hint: "Pense à l'espérance d'une loi binomiale.\nPar linéarité de l'espérance on trouve E[X] = 4.8 et la variance vaut Var(X) = 2.88\nLe résultat est 4,8.", answer: "E[X] = 4.8 ; Var(X) = 2.88" };
+/** Sans corrigé officiel : le modèle écrit sa réponse à part, puis la recopie dans l'indice. */
+const HINT_ALONE = { hint: "Isole l'inconnue d'un côté.\nOn trouve x = 3.", answer: "x = 3" };
 const CHECK = {
   verdict: "wrong",
   feedback: "Tu as confondu l'espérance et la variance.\nIl fallait trouver E[X] = 4.8.",
@@ -68,9 +73,6 @@ const FIG = {
     elements: [{ type: "bars", labels: ["0", "6", "12"], values: [0.1, 0.2, 0.1] }, { type: "annotate", x: 1, y: 0.2, text: "Var(X) = 2.88" }, { type: "annotate", x: 0, y: 0.1, text: "n = 12" }],
   },
 };
-const CAN_RENDER = (() => {
-  try { execFileSync("python3", ["-c", "import matplotlib"], { stdio: "ignore" }); return true; } catch { return false; }
-})();
 
 before(async () => {
   delete process.env.CORTEX_USER;
@@ -80,7 +82,8 @@ before(async () => {
     req.on("end", () => {
       const prompt = (JSON.parse(body).messages as Array<{ role: string; content: string }>).map((m) => m.content).join("\n");
       prompts.push(prompt);
-      const content = JSON.stringify(prompt.includes("Tu es le tuteur") ? HINT : prompt.includes("Tu prépares un étudiant") ? PREP : prompt.includes("Tu dessines UN schéma") ? FIG : CHECK);
+      const content = JSON.stringify(prompt.includes("Tu es le tuteur") ? (prompt.includes("2x + 1 = 7") ? HINT_ALONE : HINT)
+        : prompt.includes("Tu prépares un étudiant") ? PREP : prompt.includes("Tu dessines UN schéma") ? FIG : CHECK);
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 10 } }));
     });
@@ -91,17 +94,25 @@ before(async () => {
   await ensureCoursesLoaded();
   const { authRun } = await import("../db/auth-store");
   await authRun(`INSERT INTO users (id, email, name) VALUES (?,?,?)`, ALICE, "alice@example.com", "Alice");
+  await authRun(`INSERT INTO users (id, email, name) VALUES (?,?,?)`, BOB, "bob@example.com", "Bob");
   alice = await mcp(ALICE);
+  bob = await mcp(BOB);
   out(await call(alice, "create_course", { name: "Probabilités", code: "PROB-1" }));
-  await seedSources([
+  out(await call(bob, "create_course", { name: "Algèbre", code: "ALG-1" }));
+  await seedSources(ALICE, "PROB-1", [
     { title: "Serie 3 2026", text: ["Exercice 1 : On lance un dé deux fois. Probabilité d'une somme égale à 7 ?", STATEMENT_2].join("\n") },
     { title: "Serie 3 2026 corrige", text: ["Exercice 1 : Six couples favorables sur 36, donc 1/6.", SOLUTION_2].join("\n") },
     { title: "Serie 4 2026", text: "Exercice 1 : Combien vaut le produit 6 × 7 ?\nSolution : la réponse est 42." },
+  ]);
+  await seedSources(BOB, "ALG-1", [
+    { title: "Serie 5 2026", text: "Exercice 1 : Résoudre 2x + 1 = 7." },
+    { title: "Serie 6 2026", text: "Exercice 1 : Calculer 6 × 7.\nExercice 2 : Calculer 9 + 8.\nExercice 1 (corrigé)\n6 × 7 = 42.\nExercice 2 (corrigé)\n9 + 8 = 17." },
   ]);
 });
 
 after(async () => {
   await alice?.close();
+  await bob?.close();
   await new Promise((r) => server.close(r));
   const { closePostgres } = await import("../db/driver-postgres");
   await closePostgres();
@@ -148,16 +159,18 @@ const call = async (client: Client, name: string, args: Record<string, unknown> 
 const errorCode = (r: ToolResult) => (r._meta?.["com.cortexexam/error"] as { code?: string } | undefined)?.code;
 const out = <T>(r: ToolResult) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent as T; };
 
-/** Feuilles du cours telles que l'ingestion réelle les laisse : type « serie », année vide, une page = un item. */
-async function seedSources(docs: Array<{ title: string; text: string }>): Promise<void> {
+/** Feuilles du cours telles que l'ingestion réelle les laisse : type « serie », année vide, une page = un item indexé. */
+async function seedSources(user: string, course: string, docs: Array<{ title: string; text: string }>): Promise<void> {
   const { inCourseOf } = await import("../lib/mcp/courses");
   const { q } = await import("../db/q");
-  await inCourseOf(ALICE, "PROB-1", async () => {
+  const { indexItemForSearch } = await import("../lib/search");
+  await inCourseOf(user, course, async () => {
     await q.ensureTable("sources");
     await q.ensureTable("items");
     for (const d of docs) {
       const sid = Number(await q.insert(`INSERT INTO sources (type, title, path, year, recency_weight) VALUES (?,?,?,?,1)`, "serie", d.title, `series/${d.title}.pdf`, null));
-      await q.insert(`INSERT INTO items (source_id, type, title, text) VALUES (?,?,?,?)`, sid, "page", d.title, d.text);
+      const iid = await q.insert(`INSERT INTO items (source_id, type, title, text) VALUES (?,?,?,?)`, sid, "page", d.title, d.text);
+      await indexItemForSearch(iid, sid, d.title, d.text);
     }
   });
 }
@@ -182,12 +195,29 @@ test("get_exercise : l'énoncé seul, jamais le corrigé ni une solution intégr
   for (const r of [await call(alice, "get_exercise", { course: "PROB-1", sheet: "Serie 3 2026", exercise: 2 })]) assert.deepEqual(leaks(r), []);
   assert.equal(errorCode(await call(alice, "get_exercise", { course: "PROB-1", sheet: "corrige", exercise: 2 })), "invalid_input");
   assert.equal(errorCode(await call(alice, "get_exercise", { course: "PROB-1", sheet: "Serie 3 2026", exercise: 9 })), "not_found");
+  // Corrigé recopié en fin de feuille (« Exercice 1 (corrigé) ») : un numéro déjà vu clôt l'exercice, rien n'en sort.
+  for (const n of [1, 2]) {
+    const appended = out<Exercise>(await call(bob, "get_exercise", { course: "ALG-1", sheet: "Serie 6", exercise: n }));
+    assert.equal(appended.statement, n === 1 ? "Exercice 1 : Calculer 6 × 7." : "Exercice 2 : Calculer 9 + 8.");
+    assert.deepEqual(appended.exercises, [1, 2]);
+    assert.ok(!/42|17/.test(JSON.stringify(appended)), JSON.stringify(appended));
+  }
+});
+
+test("garde D7 : résultats courts, fractions et formules du corrigé retirés ; l'énoncé et la méthode restent", async () => {
+  const { guardText } = await import("../lib/method/exercises");
+  const statement = "Exercice 3 : On lance un dé. Calculer P(A) pour A = {6}, puis la variance de X ~ B(n, p).";
+  const solution = "P(A) = 1/6 car un seul cas favorable.\nVar(X) = n p (1 - p).\nDonc x = 3.";
+  const g = (line: string) => guardText(line, solution, statement).removed;
+  for (const line of ["La probabilité vaut 1/6.", "On trouve P(A) = 1 / 6", "La variance est np(1-p)", "c'est égal à 3", "Le résultat : 3", "x = 3"]) assert.equal(g(line), 1, line);
+  for (const line of ["Pense à compter les cas favorables.", "Étape 1 : écris la définition de la variance.", "A = {6} est l'événement visé.", "Exercice 3 : relis l'énoncé."]) assert.equal(g(line), 0, line);
+  assert.deepEqual(guardText("Une ligne.\nUne autre.", null, statement), { text: "Une ligne.\nUne autre.", removed: 0 }, "sans corrigé, rien à garder");
 });
 
 test("get_hint : écrit avec le corrigé, rendu sans lui (les lignes qui le recopient sont retirées) ; le travail de l'étudiant compte comme tentative", async () => {
   prompts.length = 0;
-  const r = await confirmed(alice, "get_hint", { course: "PROB-1", sheet: "Serie 3 2026", exercise: 2, level: 1, attempt: "J'ai trouvé E[X] = 2.88." });
-  const hint = out<{ result: { hint: string; withheld_lines: number; attempt_recorded: boolean } }>(r).result;
+  const r = await call(alice, "get_hint", { course: "PROB-1", sheet: "Serie 3 2026", exercise: 2, level: 1, attempt: "J'ai trouvé E[X] = 2.88." });
+  const hint = out<{ hint: string; withheld_lines: number; attempt_recorded: boolean }>(r);
   assert.ok(prompts.some((p) => p.includes("2.88") && p.includes("CORRIGÉ OFFICIEL")), "le modèle voit le corrigé officiel");
   assert.equal(hint.hint, "Pense à l'espérance d'une loi binomiale.");
   assert.equal(hint.withheld_lines, 2);
@@ -195,6 +225,24 @@ test("get_hint : écrit avec le corrigé, rendu sans lui (les lignes qui le reco
   assert.deepEqual(leaks(r.structuredContent), [], "aucune sortie structurée ne contient le corrigé");
   assert.deepEqual(leaks(r.content), [], "ni le texte rendu au modèle");
   assert.equal(out<Exercise>(await call(alice, "get_exercise", { course: "PROB-1", sheet: "Serie 3 2026", exercise: 2 })).attempts, 1);
+});
+
+test("get_hint sans corrigé officiel : la réponse que le modèle écrit pour lui seul garde l'indice", async () => {
+  const r = await call(bob, "get_hint", { course: "ALG-1", sheet: "Serie 5", exercise: 1, level: 3 });
+  const hint = out<{ hint: string; withheld_lines: number; attempt_recorded: boolean }>(r);
+  assert.equal(hint.hint, "Isole l'inconnue d'un côté.");
+  assert.equal(hint.withheld_lines, 1);
+  assert.equal(hint.attempt_recorded, false, "sans travail de l'étudiant, pas de tentative");
+  assert.ok(!JSON.stringify(r).includes("x = 3"));
+  assert.equal(errorCode(await call(bob, "reveal_solution", { course: "ALG-1", sheet: "Serie 5", exercise: 1 })), "conflict", "un indice seul n'ouvre pas le corrigé");
+});
+
+test("search_course_materials : le corrigé d'une feuille n'est jamais rendu, l'énoncé oui", async () => {
+  type Hits = { hits: Array<{ source_title: string; snippet: string }> };
+  const r = out<Hits>(await call(alice, "search_course_materials", { course: "PROB-1", query: "binomiale" }));
+  assert.ok(r.hits.some((h) => h.source_title === "Serie 3 2026"), JSON.stringify(r.hits));
+  assert.ok(!r.hits.some((h) => /corrige/.test(h.source_title)), "le corrigé reste sur Cortex");
+  assert.deepEqual(out<Hits>(await call(alice, "search_course_materials", { course: "PROB-1", query: "linéarité" })).hits, []);
 });
 
 test("check_answer sur un exercice de feuille : jugé avec le corrigé, rendu sans lui, tentative notée, entrée de journal", async () => {
@@ -252,27 +300,30 @@ test("prepare_series : un job payant ; la fiche (cours, méthode, pièges, diff)
   const mine = note.replace("Tableau 6 × 6", "Mon tableau 6 × 6");
   out(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: started.file, content: mine }] }));
   PREP.exercises[0].traps.push("Compter (1,6) une seule fois.");
-  assert.equal(await inCourseOf(ALICE, "PROB-1", (c) => prepareSeries(c.id, sheetId)), "series/serie-3-2026-preparation-cortex.md");
+  const beside = "series/serie-3-2026-preparation-cortex.md";
+  assert.equal(await inCourseOf(ALICE, "PROB-1", (c) => prepareSeries(c.id, sheetId)), beside);
   assert.equal(out<{ file: { content: string } }>(await call(alice, "get_course_file", { course: "PROB-1", path: started.file })).file.content, mine);
+  // Celle d'à côté retouchée aussi : la fiche de Cortex est quand même livrée, datée.
+  const besideMine = out<{ file: { content: string } }>(await call(alice, "get_course_file", { course: "PROB-1", path: beside })).file.content.replace("Mon", "Notre");
+  out(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: beside, content: `${besideMine}\nÀ refaire.\n` }] }));
+  assert.equal(await inCourseOf(ALICE, "PROB-1", (c) => prepareSeries(c.id, sheetId, undefined, "2026-12-02")), "series/serie-3-2026-preparation-cortex-2026-12-02.md");
 });
 
-test("generate_figure : le schéma de l'énoncé, sans les résultats du corrigé ; un rendu impossible n'est pas débité", async () => {
+test("generate_figure : le schéma de l'énoncé, en SVG, sans les résultats du corrigé", async () => {
   prompts.length = 0;
   const r = await confirmed(alice, "generate_figure", { course: "PROB-1", sheet: "Serie 3 2026", exercise: 2 });
   assert.ok(prompts.some((p) => p.includes("Tu dessines UN schéma") && p.includes("B(12, 0.4)")), "le modèle voit l'énoncé");
   assert.ok(!prompts.some((p) => p.includes("Tu dessines UN schéma") && p.includes("2.88")), "jamais le corrigé");
-  const { sandboxAvailable } = await import("../lib/sandbox-exec");
-  if (sandboxAvailable() && CAN_RENDER) {
-    const fig = out<{ result: { svg: string; file: string; withheld_labels: number } }>(r).result;
-    assert.match(fig.svg, /<svg[\s\S]*<\/svg>/);
-    assert.match(fig.svg, /n = 12/);
-    assert.equal(fig.withheld_labels, 2);
-    assert.equal(fig.file, "fiches/schema-serie-3-2026-ex2.svg");
-    assert.deepEqual(leaks(r.structuredContent), []);
-  } else {
-    assert.equal(errorCode(r), "unavailable");
-    assert.match(r.content?.[0]?.text ?? "", /Nothing was charged/);
-  }
+  const fig = out<{ result: { svg: string; file: string; withheld_labels: number } }>(r).result;
+  assert.match(fig.svg, /^<svg [\s\S]*<\/svg>$/);
+  assert.match(fig.svg, />n = 12</, "l'étiquette de l'énoncé reste");
+  assert.equal((fig.svg.match(/class="bar"/g) ?? []).length, 3);
+  assert.equal(fig.withheld_labels, 2, "titre et annotation qui recopient le corrigé retirés");
+  assert.equal(fig.file, "fiches/schema-serie-3-2026-ex2.svg");
+  // Les nombres du SVG sont des coordonnées : on cherche le corrigé dans son texte affiché et dans le reste du résultat.
+  const shown = [...fig.svg.matchAll(/>([^<]+)</g)].map((m) => m[1]);
+  assert.deepEqual(leaks(shown), [], shown.join(" | "));
+  assert.deepEqual(leaks({ ...r.structuredContent, result: { ...fig, svg: "" } }), []);
   assert.equal(errorCode(await call(alice, "generate_figure", { course: "PROB-1", sheet: "Serie 3 2026" })), "invalid_input", "sheet sans exercise");
 });
 
@@ -300,12 +351,35 @@ test("get_semester_overview : toutes les matières, retard réel, risque, et quo
   assert.equal(prob.exam.days_left, 41);
   assert.equal(prob.hours_needed, 3);
   assert.equal(prob.risk, "low", "3 h pour 41 jours à 10 h par semaine");
-  assert.equal(prob.points_per_hour, 1, "6 crédits × la moitié des feuilles ÷ 3 h");
+  assert.equal(prob.points_per_hour, 1, "6 crédits ÷ (2 feuilles × 3 h)");
   assert.equal(ana.course.cortex_id, null);
   assert.equal(ana.risk, "unknown");
   assert.equal(o.today.length, 2);
   assert.match(o.today[0], /prepare_series/);
   assert.match(o.today[1], /not on Cortex yet/);
+});
+
+test("D9 : l'indice est compris dans Pro — aucun crédit, aucun devis, mais compté dans le quota d'assistance du jour", async () => {
+  const { authRun, authGet } = await import("../db/auth-store");
+  await authRun(
+    `INSERT INTO subscriptions (user_id, customer_id, subscription_id, status, plan, monthly_credits, remaining, period_end, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+    BOB, "cus_bob", "sub_bob", "active", "cortex_pro_monthly", 2000, 0, "2099-01-01 00:00:00", "2026-11-01 00:00:00",
+  );
+  Object.assign(process.env, { BILLING_ENABLED: "1", DAILY_ASSIST_QUOTA: "2" });
+  const assists = async () => Number((await authGet<{ n: number }>(`SELECT count(*) n FROM gen_events WHERE user_id = ? AND bucket = 'assist'`, BOB))?.n ?? 0);
+  try {
+    const before = await assists();
+    const r = await call(bob, "get_hint", { course: "ALG-1", sheet: "Serie 5", exercise: 1, level: 1 });
+    assert.equal(out<{ hint: string }>(r).hint, "Isole l'inconnue d'un côté.", "0 crédit sur le compte : l'indice passe quand même");
+    assert.equal(await assists(), before + 1, "compté dans le quota d'assistance");
+    assert.equal(errorCode(await call(bob, "generate_figure", { course: "ALG-1", notion: "droite" })), "insufficient_credits", "un schéma, lui, coûte des crédits");
+    while ((await assists()) < 2) out(await call(bob, "get_hint", { course: "ALG-1", sheet: "Serie 5", exercise: 1, level: 2 }));
+    assert.equal(errorCode(await call(bob, "get_hint", { course: "ALG-1", sheet: "Serie 5", exercise: 1, level: 3 })), "quota_exceeded", "quota du jour atteint");
+  } finally {
+    delete process.env.BILLING_ENABLED;
+    delete process.env.DAILY_ASSIST_QUOTA;
+    await authRun(`DELETE FROM subscriptions WHERE user_id = ?`, BOB);
+  }
 });
 
 test("D9 : avec la facturation, le tuteur est réservé à Pro", async () => {

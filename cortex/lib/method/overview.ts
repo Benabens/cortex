@@ -2,8 +2,9 @@ import { runWithCourse } from "@/db/client";
 import { runWithUser } from "@/db/context";
 import { listCoursesOf, type CourseConfig } from "@/lib/courses";
 import { attemptsSummary, listSheets } from "./exercises";
+import { today as todayDate } from "./note-format";
 import { listNotes } from "./notes";
-import { courseFieldsFor, getProfile, profileCourses, profileCoursesFor, type FieldValue, type Profile } from "./profile";
+import { courseFieldsFor, fieldsOfProfileCourses, getProfile, profileCourses, profileCoursesFor, type FieldValue } from "./profile";
 
 /**
  * LE POINT DU SEMESTRE (B18) — toutes les matières du compte, sans modèle : date d'examen et jours
@@ -14,8 +15,9 @@ import { courseFieldsFor, getProfile, profileCourses, profileCoursesFor, type Fi
  * - heures nécessaires = feuilles pas encore travaillées × HOURS_PER_SHEET ;
  * - risque = heures nécessaires face aux heures disponibles d'ici l'examen (`work.weekly_availability`
  *   × semaines restantes, partagées entre les matières encore à passer) : > 100 % élevé, > 70 % moyen ;
- * - points par heure = poids du cours (crédits, sinon 1) × part des feuilles pas encore travaillées ÷
- *   heures nécessaires : un score pour classer où une heure rapporte le plus, pas une note prédite.
+ * - points par heure = poids du cours (crédits de la fiche, sinon 1) ÷ heures de toutes ses feuilles
+ *   (feuilles × HOURS_PER_SHEET) : la part du poids qu'une heure de feuille couvre, 0 quand toutes sont
+ *   travaillées. Un score pour classer où une heure rapporte le plus, pas une note prédite.
  * Le rythme déclaré (`work.rhythm`) est rendu tel quel pour que l'assistant le respecte.
  */
 
@@ -57,16 +59,7 @@ async function cortexSide(): Promise<{ sheets: Array<{ id: number; title: string
   return { sheets, worked: att.workedSheets, missed: att.missed, last: att.last, covered: weeks.length ? Math.max(...weeks) : null };
 }
 
-function fieldsOfProfileCourse(p: Profile, id: string): Record<string, FieldValue> {
-  const out: Record<string, FieldValue> = {};
-  for (const [k, f] of Object.entries(p.fields)) {
-    const m = /^courses\.([^.]+)\.(.+)$/.exec(k);
-    if (m && m[1] === id) out[m[2]] = f.value;
-  }
-  return out;
-}
-
-export async function semesterOverview(userId: string, day = new Date().toISOString().slice(0, 10)): Promise<SemesterOverview> {
+export async function semesterOverview(userId: string, day = todayDate()): Promise<SemesterOverview> {
   const profile = await getProfile(userId);
   const g = (k: string) => profile.fields[k]?.value;
   const today = dayNum(day);
@@ -103,7 +96,7 @@ export async function semesterOverview(userId: string, day = new Date().toISOStr
   // Matières de la fiche sans cours Cortex : dans le point, avec ce que la fiche en dit.
   for (const pc of profileCourses(profile)) {
     if (linked.has(pc.id)) continue;
-    const fields = fieldsOfProfileCourse(profile, pc.id);
+    const fields = fieldsOfProfileCourses(profile, new Set([pc.id]));
     rows.push({
       course: { cortex_id: null, profile_id: pc.id, name: pc.name ?? pc.code ?? pc.id, code: pc.code },
       ...base(fields), sheets: null, last_exercise: null,
@@ -123,8 +116,8 @@ export async function semesterOverview(userId: string, day = new Date().toISOStr
       const load = r.hours_needed / Math.max(available, 0.5);
       risk = load > 1 ? "high" : load > 0.7 ? "medium" : "low";
     }
-    const gap = r.sheets && r.sheets.total ? (r.sheets.total - r.sheets.worked) / r.sheets.total : null;
-    const pph = gap != null && r.hours_needed ? Math.round(((r.credits ?? 1) * gap * 100) / r.hours_needed) / 100 : null;
+    const total = r.sheets?.total ?? 0;
+    const pph = !r.sheets || !total ? null : r.hours_needed ? Math.round(((r.credits ?? 1) * 100) / (total * HOURS_PER_SHEET)) / 100 : 0;
     return { ...r, risk, points_per_hour: pph };
   });
   const order: Record<Risk, number> = { high: 0, medium: 1, low: 2, unknown: 3 };

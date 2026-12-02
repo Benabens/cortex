@@ -4,7 +4,8 @@ import { getExamDna, type ExamDna } from "@/lib/exam-dna";
 import { resolveExamFormat, type AnswerMode, type BlockPartKind, type DocumentRule, type ExamFormat, type ExamKind, type FormatBasis } from "@/lib/exam-format";
 import type { MoldKind } from "@/lib/molds";
 import { listExamSourceRows } from "@/lib/sources";
-import { besidePath, stampGenerated, writeGenerated } from "./generated-note";
+import { besidePath, cortexFooter, stampGenerated, writeGenerated } from "./generated-note";
+import { today } from "./note-format";
 import { examFieldsFor, getProfile, type FieldValue } from "./profile";
 
 /**
@@ -63,7 +64,7 @@ const T = {
     parts: (min: number, max: number) => `${min === max ? min : `${min} à ${max}`} parties par question`,
     pointsPer: "Points par partie", rules: "Barème et règles (dits par l'étudiant)",
     rule: { grading: "Barème", penalty: "Pénalité", allowed_documents: "Documents", calculator: "Calculatrice", weight: "Poids", rules: "Règles" } satisfies Record<(typeof PROFILE_RULES)[number], string>,
-    footer: (day: string) => `_Écrit par Cortex le ${day} à partir des annales et du format du cours. Tu peux retoucher cette note : Cortex le verra et écrira ses analyses suivantes à côté (ce-qui-tombe-cortex.md)._`,
+    footer: "À partir des annales et du format du cours. Tu peux retoucher cette note : Cortex le verra et écrira ses analyses suivantes à côté (ce-qui-tombe-cortex.md).",
   },
   en: {
     title: "What comes up", format: "Format", source: "Where the format comes from", sections: "Sections and grading", molds: "Recurring moves",
@@ -77,7 +78,7 @@ const T = {
     parts: (min: number, max: number) => `${min === max ? min : `${min} to ${max}`} parts per question`,
     pointsPer: "Points per part", rules: "Grading and rules (as the student gave them)",
     rule: { grading: "Grading", penalty: "Penalty", allowed_documents: "Documents", calculator: "Calculator", weight: "Weight", rules: "Rules" } satisfies Record<(typeof PROFILE_RULES)[number], string>,
-    footer: (day: string) => `_Written by Cortex on ${day} from the past exams and the course format. You can edit this note: Cortex will notice and write its next analyses beside it (ce-qui-tombe-cortex.md)._`,
+    footer: "From the past exams and the course format. You can edit this note: Cortex will notice and write its next analyses beside it (ce-qui-tombe-cortex.md).",
   },
 };
 
@@ -135,21 +136,22 @@ export function renderWhatComesUp({ matiere, format, dna, exams, day, rules = {}
   if (exams.length) {
     out.push(`## ${t.exams}`, "", ...exams.slice(0, 30).map((e) => `- ${e.title} (${e.year ?? t.noYear})`), "");
   }
-  out.push(t.footer(day), "");
+  out.push(cortexFooter(lang, day, t.footer), "");
   return stampGenerated([`matiere: ${matiere}`, "type: ce-qui-tombe", "semaine: -", `maj: ${day}`], out.join("\n"));
 }
 
 /**
  * Écrit « ce qui tombe » dans la copie du cours COURANT (compte courant : sa fiche donne les règles
- * dites). Rend le chemin écrit, ou null (rien à dire, rien de changé, ou les deux notes retouchées
- * par l'étudiant). L'appelant (fin de préparation) ne la laisse jamais faire échouer le job.
+ * dites). Rend le chemin écrit, ou null (rien à dire, ou rien de changé). L'appelant (fin de préparation) ne la laisse jamais faire échouer le job.
  */
-export async function writeWhatComesUp(courseId: string, day = new Date().toISOString().slice(0, 10)): Promise<string | null> {
+export async function writeWhatComesUp(courseId: string, day = today()): Promise<string | null> {
   const course = getCourse(courseId);
   const [format, dna, exams, profile] = await Promise.all([
     resolveExamFormat(), getExamDna(), listExamSourceRows().catch(() => []), getProfile(currentUser()).catch(() => null),
   ]);
   const rules = profile ? examFieldsFor(profile, course) : {};
   const text = renderWhatComesUp({ matiere: course.examCode || course.name || course.id, format, dna, exams, day, rules });
-  return text ? writeGenerated(WHAT_COMES_UP_PATH, text) : null;
+  if (!text) return null;
+  const w = await writeGenerated(WHAT_COMES_UP_PATH, text);
+  return w.written ? w.path : null;
 }

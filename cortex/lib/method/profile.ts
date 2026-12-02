@@ -149,10 +149,13 @@ export function profileCourses(p: Profile): Array<{ id: string; name: string | n
   return [...byId.values()];
 }
 
-/** Champs `exam.*` de la fiche pour un cours Cortex (cours de la fiche reliés, cf. profileCoursesFor). */
 /** Champs `courses.<id>.*` de la fiche (clé sans le préfixe) pour les cours de la fiche liés à ce cours Cortex. */
 export function courseFieldsFor(p: Profile, course: { id: string; examCode?: string | null }): Record<string, FieldValue> {
-  const ids = profileCoursesFor(p, course);
+  return fieldsOfProfileCourses(p, profileCoursesFor(p, course));
+}
+
+/** Champs `courses.<id>.*` de la fiche (clé sans le préfixe) pour ces cours de la fiche. */
+export function fieldsOfProfileCourses(p: Profile, ids: ReadonlySet<string>): Record<string, FieldValue> {
   const out: Record<string, FieldValue> = {};
   for (const [k, f] of Object.entries(p.fields)) {
     const m = /^courses\.([^.]+)\.(.+)$/.exec(k);

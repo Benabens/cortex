@@ -90,7 +90,7 @@ test("les descriptions décrivent l'outil, sans ordre au modèle", async () => {
 test("outils payants : le devis et le jeton sont décrits comme le comportement de l'outil", async () => {
   const { TOOLS } = await import("../lib/mcp/registry");
   const paid = TOOLS.filter((t) => t.kind === "generate" || t.spends).map((t) => t.name).sort();
-  assert.deepEqual(paid, ["check_answer", "generate_drill", "generate_figure", "generate_mock_exam", "get_hint", "prepare_course", "prepare_series"]);
+  assert.deepEqual(paid, ["check_answer", "generate_drill", "generate_figure", "generate_mock_exam", "prepare_course", "prepare_series"]);
   for (const t of TOOLS.filter((x) => paid.includes(x.name))) {
     assert.match(t.description, /The first call spends nothing: it returns the exact cost and a confirmation_token\./, t.name);
     assert.match(t.description, /plus that confirmation_token runs the tool/, t.name);

@@ -11,10 +11,11 @@ import { ToolError, codeForStatus } from "./tool";
  * l'arrêtent avant envoi ou si la réponse reste illisible (lib/billing/reserve
  * assistCall). Les refus et pannes deviennent des ToolError au message lisible
  * (lib/llm/errors) ; le texte brut d'un fournisseur n'est jamais renvoyé.
+ * `included` : aide comprise dans l'abonnement (D9), réservée à 0 crédit dans le quota d'assistance.
  */
-export async function runAssist<T>(kind: string, fn: () => Promise<T>): Promise<T> {
+export async function runAssist<T>(kind: string, fn: () => Promise<T>, included = false): Promise<T> {
   try {
-    return await assistCall(kind, fn);
+    return await assistCall(kind, fn, included);
   } catch (e) {
     if (e instanceof AssistRefused) throw new ToolError(codeForStatus(e.status), errorText("en", e), undefined, e.code);
     const code = llmErrorCode(e);
@@ -24,9 +25,9 @@ export async function runAssist<T>(kind: string, fn: () => Promise<T>): Promise<
     // la classe de l'erreur — un « unknown » ne permet aucun diagnostic.
     const reason = code ?? (e instanceof Error ? e.name : "unknown");
     log("warn", "mcp.assist_failed", { kind, code: reason });
-    const billing = code && BAD_OUTPUT_CODES.has(code)
-      ? "Nothing was charged."
-      : "The model call was sent, so the charge remains.";
-    throw new ToolError("unavailable", `${errorText("en", userError)} ${billing}`, reason, userError.code);
+    const billing = included ? "" : code && BAD_OUTPUT_CODES.has(code)
+      ? " Nothing was charged."
+      : " The model call was sent, so the charge remains.";
+    throw new ToolError("unavailable", `${errorText("en", userError)}${billing}`, reason, userError.code);
   }
 }

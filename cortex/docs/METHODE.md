@@ -89,13 +89,23 @@ sans fichiers locaux, ou mise de côté par un conflit : à rapatrier, listée d
 - **Tuteur sans fuite (B15, D7)** : le corrigé officiel d'une feuille rangée sur Cortex ne sort que par
   `reveal_solution`, après une tentative notée (table `exercise_attempts` du cours). `get_hint` et `check_answer`
   (avec `sheet` + `exercise`) le donnent au modèle, puis `guardText` retire de la sortie toute ligne qui en reprend
-  un morceau de 5 mots ou un nombre distinctif absent de l'énoncé : la garantie ne dépend pas de la consigne.
-  Une erreur jugée rend son `journal_entry` (✗ écrit · ✓ attendu · règle) pour `notes/journal-erreurs.md`.
+  un morceau de 5 mots, un nombre distinctif, ou un résultat posé (« = 3 », « vaut 1/6 », une formule comme
+  `np(1-p)`) absent de l'énoncé : la garantie ne dépend pas de la consigne. Sans corrigé officiel, `get_hint`
+  garde contre la réponse que le modèle écrit pour lui seul (champ `answer`, jamais rendu), `check_answer`
+  contre sa `correct_solution`. Un corrigé non apparié exercice par exercice garde chaque exercice en entier.
+  Découpage : un numéro d'exercice déjà vu (corrigé recopié en fin de feuille) clôt l'exercice ; « Solution »,
+  « Corrigé », « Correction » ou « Exercice 2 (corrigé) » coupent l'énoncé. `search_course_materials` ne rend
+  jamais un corrigé de feuille. L'indice est compris dans Pro (D9) : 0 crédit, compté dans le quota d'assistance
+  du jour (`DAILY_ASSIST_QUOTA`). Une erreur jugée rend son `journal_entry` (✗ ce que l'étudiant a écrit · ✓
+  attendu · règle) pour `notes/journal-erreurs.md`.
 - **Préparateur (B16)** : `prepare_series` (job `series`, au prix de la préparation de cours : pas de nouvelle
   ligne de grille, D9) écrit `series/<feuille>-preparation.md`, filtré exercice par exercice, avec le diff N−1 de
-  `compare_with_previous` ; en-tête `genere_par` + `empreinte` comme « ce qui tombe ».
-- **Schémas (B17)** : `generate_figure` passe par le pipeline de figures du moteur (FIGURE SPEC → matplotlib dans
-  le bac à sable), ici en SVG ; le modèle ne voit que l'énoncé, les étiquettes sont filtrées contre le corrigé.
+  `compare_with_previous` ; en-tête `genere_par` + `empreinte` comme « ce qui tombe » (`lib/method/generated-note` :
+  à côté si l'étudiant a retouché la sienne, puis datée `-cortex-AAAA-MM-JJ.md` : toujours livrée).
+- **Schémas (B17)** : `generate_figure` reprend le format FIGURE SPEC du moteur, rendu en SVG par
+  `lib/figure-svg.ts` (TypeScript pur, sans exécuter de code : la prod n'a pas de bac à sable noyau, et les
+  expressions passent par un analyseur fermé) ; le modèle ne voit que l'énoncé, les étiquettes sont filtrées
+  contre le corrigé.
 - **Point du semestre (B18)** : `get_semester_overview`, sans modèle. Heures nécessaires = feuilles non travaillées
   × 3 h ; risque = ces heures face à `work.weekly_availability` × semaines restantes, partagées entre les
   matières encore à passer (> 100 % élevé, > 70 % moyen) ; points par heure = poids du cours × part des feuilles

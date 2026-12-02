@@ -1,9 +1,8 @@
 import * as z from "zod/v4";
-import { revealSolution } from "@/lib/method/exercises";
-import { journalEntry } from "@/lib/method/tutor";
-import { courseArg, courseRef, courseRefOf } from "../schemas";
+import { journalEntry, revealSolution } from "@/lib/method/exercises";
+import { today } from "@/lib/method/note-format";
+import { courseArg, courseRef, courseRefOf, exerciseArg, sheetArg, sheetRef } from "../schemas";
 import { defineTool } from "../tool";
-import { exerciseArg, sheetArg, sheetRef } from "./get-exercise";
 import { methodToolError, requireMethodTool } from "./method-errors";
 
 const output = z.object({
@@ -33,10 +32,9 @@ export default defineTool({
     return ctx.inCourse(args.course, async (c) => {
       try {
         const r = await revealSolution(args.sheet, args.exercise);
-        const day = new Date().toISOString().slice(0, 10);
         return {
           course: courseRefOf(c), sheet: r.sheet, exercise: r.n, statement: r.statement, solution: r.solution, counted_as: "missed" as const,
-          journal_entry: journalEntry({ day, sheet: r.sheet, n: r.n, wrote: r.last_attempt ?? "", expected: r.solution, rule: "" }),
+          journal_entry: journalEntry({ day: today(), sheet: r.sheet, n: r.n, wrote: r.last_attempt ?? "", expected: r.solution, rule: "" }),
         };
       } catch (e) {
         throw methodToolError(e);

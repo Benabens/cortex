@@ -1,5 +1,6 @@
 import * as z from "zod/v4";
 import { q } from "@/db/q";
+import { isSheetSolution } from "@/lib/method/exercises";
 import { search } from "@/lib/search";
 import { sourceHeads } from "@/lib/source-scope";
 import { clip, htmlToText } from "../content";
@@ -52,7 +53,8 @@ export default defineTool({
   async run({ course, query, limit }, ctx) {
     return ctx.inCourse(course, async (c) => {
       const groups = await search(query, Math.max(limit ?? 10, 10));
-      const flat = groups.flatMap((g) => g.hits.map((h) => ({ g, h })));
+      // Corrigés des feuilles : jamais lus par l'assistant (D7), reveal_solution les montre après une tentative.
+      const flat = groups.flatMap((g) => g.hits.filter((h) => !isSheetSolution({ type: h.sourceType, title: h.sourceTitle, path: h.sourcePath })).map((h) => ({ g, h })));
       const texts = await itemTexts(flat.map(({ h }) => Number(h.itemId)));
       const offProgram = await offProgramSources(flat.map(({ h }) => Number(h.sourceId)));
       const ranked = [...flat.filter(({ h }) => !offProgram.has(Number(h.sourceId))), ...flat.filter(({ h }) => offProgram.has(Number(h.sourceId)))];

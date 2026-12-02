@@ -1,12 +1,8 @@
 import * as z from "zod/v4";
 import { attemptsOf, getExercise } from "@/lib/method/exercises";
-import { courseArg, courseRef, courseRefOf } from "../schemas";
+import { courseArg, courseRef, courseRefOf, exerciseArg, sheetArg, sheetRef } from "../schemas";
 import { defineTool, READ_ONLY_HINTS } from "../tool";
 import { methodToolError, requireMethodTool } from "./method-errors";
-
-export const sheetArg = z.string().trim().min(1).max(200).describe("An exercise sheet of the course: its document number (e.g. 12) or part of its title or file name. Never a solution document.");
-export const exerciseArg = z.number().int().min(1).max(200).describe("The exercise number in the sheet, as get_exercise lists them.");
-export const sheetRef = z.object({ id: z.number(), title: z.string(), type: z.string() });
 
 const output = z.object({
   course: courseRef,

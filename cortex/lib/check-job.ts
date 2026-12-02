@@ -92,30 +92,27 @@ async function runCheck(job: Pick<Job, "id" | "target">, creditRef: string | nul
   const imageRel = typeof target.image === "string" && IMAGE_NAME.test(target.image)
     ? path.relative(process.cwd(), path.join(uploadsDir(), target.image)) : null;
   if (!statement || (!answer && !imageRel) || !creditRef) return { ok: false, error: new Error("Correction sans énoncé, sans réponse ou sans réservation."), backCenti: 0 };
+  // Ce qu'il fallait corriger a disparu entre le lancement et le worker : rien à corriger, l'aide est rendue.
+  const vanished = async (code: "exam_part_not_found" | "sheet_exercise_not_found") => {
+    const { refundGeneration } = await import("@/lib/billing/credits");
+    const backCenti = await refundGeneration(`assist ${KIND}`, creditRef).catch(() => 0);
+    return { ok: false as const, error: new UserFacingError(userError(code), 404), backCenti };
+  };
   let rubric: { rubric: { label: string; points: number }[]; reference: string } | null = null;
   if (target.part) {
     const { shortPartForCheck } = await import("@/lib/blocks");
     const part = await shortPartForCheck(Number(target.part.examId), Number(target.part.partId));
-    if (!part) {
-      // Examen supprimé entre le lancement et le worker : rien à corriger, l'aide est rendue.
-      const { refundGeneration } = await import("@/lib/billing/credits");
-      const backCenti = await refundGeneration(`assist ${KIND}`, creditRef).catch(() => 0);
-      return { ok: false, error: new UserFacingError(userError("exam_part_not_found"), 404), backCenti };
-    }
+    if (!part) return vanished("exam_part_not_found");
     ({ statement } = part);
     rubric = part;
   }
   const sheetEx = target.exercise ? await exerciseOfTarget(target.exercise) : null;
-  if (target.exercise && !sheetEx) {
-    const { refundGeneration } = await import("@/lib/billing/credits");
-    const backCenti = await refundGeneration(`assist ${KIND}`, creditRef).catch(() => 0);
-    return { ok: false, error: new UserFacingError(userError("job_failed"), 404), backCenti };
-  }
+  if (target.exercise && !sheetEx) return vanished("sheet_exercise_not_found");
   if (sheetEx) statement = sheetEx.statement;
   const { runWithLlmAuthorization } = await import("@/lib/llm/authorization");
   try {
     const raw = await runWithLlmAuthorization({ kind: "assist", ref: creditRef }, () =>
-      checkSolution({ statement, answer, imageRel, ...(rubric ? { rubric: rubric.rubric, reference: rubric.reference } : {}), official: sheetEx?.solution }));
+      checkSolution({ statement, answer, imageRel, ...(rubric ? { rubric: rubric.rubric, reference: rubric.reference } : {}), ...(sheetEx ? { official: sheetEx.solution ?? sheetEx.guardAgainst, statementFromCourse: true } : {}) }));
     const check = sheetEx ? await (await import("@/lib/method/exercises")).judgedAttempt(sheetEx, answer, raw) : raw;
     await saveJobCheckpoint(job.id, { check } satisfies CheckCheckpoint);
     return { ok: true, check };
@@ -129,7 +126,7 @@ async function runCheck(job: Pick<Job, "id" | "target">, creditRef: string | nul
 /** L'exercice visé, relu dans le cours du job ; null s'il a disparu (feuille supprimée, re-découpée). */
 async function exerciseOfTarget(t: { sheetId: number; n: number }) {
   const { exerciseForServer } = await import("@/lib/method/exercises");
-  return exerciseForServer(String(Number(t.sheetId)), Number(t.n)).catch(() => null);
+  return exerciseForServer(Number(t.sheetId), Number(t.n)).catch(() => null);
 }
 
 /** Exécute le job de correction (scripts/run-job.ts, dans le cours et le compte du job). */

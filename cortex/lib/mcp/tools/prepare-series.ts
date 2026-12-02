@@ -6,9 +6,8 @@ import { sheetOf } from "@/lib/method/exercises";
 import { seriesPrepPath } from "@/lib/method/series-prep";
 import { log } from "@/lib/metrics";
 import { redactMessage } from "@/lib/observability";
-import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, quoteSchema, quoteSummary } from "../schemas";
+import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, quoteSchema, quoteSummary, sheetArg } from "../schemas";
 import { codeForStatus, defineTool, paidCall, pendingResult, SPENDING_HINTS, ToolError } from "../tool";
-import { sheetArg } from "./get-exercise";
 import { methodToolError, requireMethodTool } from "./method-errors";
 
 const output = z.object({
@@ -17,7 +16,7 @@ const output = z.object({
   confirmation: quoteSchema.nullable(),
   declined: declinedSchema.nullable().describe("When status is declined: why, and the cost that was announced."),
   job: z.object({ job_id: z.number(), track_with: z.string() }).nullable(),
-  file: z.string().nullable().describe("Where the preparation note is written in the course notes, to pull with get_course_file once the job is done."),
+  file: z.string().nullable().describe("Where the preparation note goes in the course notes, to pull with get_course_file once the job is done; when the student edited theirs, the job's last step names the file written beside it."),
 });
 
 export default defineTool({

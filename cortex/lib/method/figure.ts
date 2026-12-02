@@ -1,13 +1,15 @@
 import { slugify } from "@/lib/course-create";
-import { figureSpecPromptBlock, renderFigure, type FigureElement, type FigureSpec } from "@/lib/figure-gen";
+import { figureSpecPromptBlock, type FigureElement, type FigureSpec } from "@/lib/figure-gen";
+import { renderFigureSvg } from "@/lib/figure-svg";
 import { completeJson } from "@/lib/llm";
 import { LlmError } from "@/lib/llm/types";
 import { DATA_RULE, dataBlock } from "@/lib/prompt-safety";
 import { exerciseForServer, guardText, type SheetRef } from "./exercises";
 
 /**
- * LES SCHÉMAS (B17) — un schéma SVG d'un exercice de feuille ou d'une notion, par le pipeline de figures
- * du moteur (lib/figure-gen : FIGURE SPEC JSON → matplotlib dans le bac à sable, ici en SVG).
+ * LES SCHÉMAS (B17) — un schéma SVG d'un exercice de feuille ou d'une notion, par le contrat de figures
+ * du moteur (lib/figure-gen : FIGURE SPEC JSON), rendu en SVG sans exécuter de code (lib/figure-svg) : la
+ * prod n'a pas de bac à sable noyau, le rendu matplotlib y est désactivé.
  *
  * Le modèle ne voit que l'énoncé (jamais le corrigé). Tout le texte de la spec (titre, axes, étiquettes,
  * annotations) est filtré contre le corrigé officiel avant le rendu : un schéma ne porte pas la réponse
@@ -60,8 +62,8 @@ export async function figureFor(target: { sheetRef: string; n: number } | { noti
     { check: (v) => (v?.spec?.kind === "plot" && Array.isArray(v.spec.elements) && v.spec.elements.length ? null : "spec.kind = \"plot\" et spec.elements (non vide) sont requis") },
   );
   const guarded = guardSpec(r.spec!, ex?.solution ?? null, ex?.statement ?? "");
-  const out = await renderFigure(guarded.spec, { format: "svg" });
-  if (!out.ok || !out.svg) throw new LlmError(`Schéma non rendu : ${out.reason ?? "vide"}`, "BAD_OUTPUT");
+  const out = renderFigureSvg(guarded.spec);
+  if (!out.ok) throw new LlmError(`Schéma non rendu : ${out.reason}`, "BAD_OUTPUT");
   if (out.svg.length > MAX_SVG_CHARS) throw new LlmError("Schéma trop lourd (trop de points)", "BAD_OUTPUT");
   const title = guarded.spec.title || (ex ? `${ex.sheet.title} ex. ${ex.n}` : subject.slice(0, 60));
   const file = `fiches/schema-${slugify(ex ? `${ex.sheet.title}-ex${ex.n}` : subject.slice(0, 40)) || "notion"}.svg`;

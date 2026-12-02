@@ -9,9 +9,8 @@ import { log } from "@/lib/metrics";
 import { redactMessage } from "@/lib/observability";
 import { getExercise } from "@/lib/method/exercises";
 import { courseLabel } from "../courses";
-import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, generationStatus, quoteSchema, quoteSummary } from "../schemas";
+import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, exerciseArg, generationStatus, quoteSchema, quoteSummary, sheetArg } from "../schemas";
 import { codeForStatus, defineTool, pendingResult, SPENDING_HINTS, ToolError, paidCall } from "../tool";
-import { exerciseArg, sheetArg } from "./get-exercise";
 import { methodToolError, requireMethodTool } from "./method-errors";
 
 const output = z.object({
