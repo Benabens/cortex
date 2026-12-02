@@ -1,12 +1,11 @@
-import crypto from "node:crypto";
 import { currentUser } from "@/db/context";
 import { getCourse } from "@/lib/courses";
 import { getExamDna, type ExamDna } from "@/lib/exam-dna";
 import { resolveExamFormat, type AnswerMode, type BlockPartKind, type DocumentRule, type ExamFormat, type ExamKind, type FormatBasis } from "@/lib/exam-format";
 import type { MoldKind } from "@/lib/molds";
 import { listExamSourceRows } from "@/lib/sources";
-import { parseHeader } from "./note-format";
-import { readNote, writeNote } from "./notes";
+import { besidePath, cortexFooter, stampGenerated, writeGenerated } from "./generated-note";
+import { today } from "./note-format";
 import { examFieldsFor, getProfile, type FieldValue } from "./profile";
 
 /**
@@ -23,8 +22,7 @@ import { examFieldsFor, getProfile, type FieldValue } from "./profile";
  */
 
 export const WHAT_COMES_UP_PATH = "notes/ce-qui-tombe.md";
-export const WHAT_COMES_UP_BESIDE_PATH = "notes/ce-qui-tombe-cortex.md";
-const GENERATED_BY = "cortex";
+export const WHAT_COMES_UP_BESIDE_PATH = besidePath(WHAT_COMES_UP_PATH);
 /** Champs de la fiche (`courses.<id>.exam.*`) repris tels quels : ce que l'étudiant a dit des règles. */
 const PROFILE_RULES = ["grading", "penalty", "allowed_documents", "calculator", "weight", "rules"] as const;
 
@@ -66,7 +64,7 @@ const T = {
     parts: (min: number, max: number) => `${min === max ? min : `${min} à ${max}`} parties par question`,
     pointsPer: "Points par partie", rules: "Barème et règles (dits par l'étudiant)",
     rule: { grading: "Barème", penalty: "Pénalité", allowed_documents: "Documents", calculator: "Calculatrice", weight: "Poids", rules: "Règles" } satisfies Record<(typeof PROFILE_RULES)[number], string>,
-    footer: (day: string) => `_Écrit par Cortex le ${day} à partir des annales et du format du cours. Tu peux retoucher cette note : Cortex le verra et écrira ses analyses suivantes à côté (ce-qui-tombe-cortex.md)._`,
+    footer: "À partir des annales et du format du cours. Tu peux retoucher cette note : Cortex le verra et écrira ses analyses suivantes à côté (ce-qui-tombe-cortex.md).",
   },
   en: {
     title: "What comes up", format: "Format", source: "Where the format comes from", sections: "Sections and grading", molds: "Recurring moves",
@@ -80,7 +78,7 @@ const T = {
     parts: (min: number, max: number) => `${min === max ? min : `${min} to ${max}`} parts per question`,
     pointsPer: "Points per part", rules: "Grading and rules (as the student gave them)",
     rule: { grading: "Grading", penalty: "Penalty", allowed_documents: "Documents", calculator: "Calculator", weight: "Weight", rules: "Rules" } satisfies Record<(typeof PROFILE_RULES)[number], string>,
-    footer: (day: string) => `_Written by Cortex on ${day} from the past exams and the course format. You can edit this note: Cortex will notice and write its next analyses beside it (ce-qui-tombe-cortex.md)._`,
+    footer: "From the past exams and the course format. You can edit this note: Cortex will notice and write its next analyses beside it (ce-qui-tombe-cortex.md).",
   },
 };
 
@@ -138,30 +136,15 @@ export function renderWhatComesUp({ matiere, format, dna, exams, day, rules = {}
   if (exams.length) {
     out.push(`## ${t.exams}`, "", ...exams.slice(0, 30).map((e) => `- ${e.title} (${e.year ?? t.noYear})`), "");
   }
-  out.push(t.footer(day), "");
-  const body = out.join("\n") + "\n";
-  const header = ["---", `matiere: ${matiere}`, "type: ce-qui-tombe", "semaine: -", `maj: ${day}`, `genere_par: ${GENERATED_BY}`];
-  return `${header.join("\n")}\nempreinte: ${fingerprint(`${header.join("\n")}\n---\n\n${body}`)}\n---\n\n${body}`;
+  out.push(cortexFooter(lang, day, t.footer), "");
+  return stampGenerated([`matiere: ${matiere}`, "type: ce-qui-tombe", "semaine: -", `maj: ${day}`], out.join("\n"));
 }
-
-const fingerprint = (s: string) => crypto.createHash("sha256").update(s, "utf8").digest("hex").slice(0, 16);
-const EMPREINTE_LINE = /^empreinte: .*\n/m;
-
-/** Encore exactement ce que Cortex a écrit : son en-tête le dit et l'empreinte du reste tient. */
-function untouchedByStudent(content: string): boolean {
-  const h = parseHeader(content);
-  return h?.genere_par === GENERATED_BY && !!h.empreinte && fingerprint(content.replace(EMPREINTE_LINE, "")) === h.empreinte;
-}
-
-/** Même note au jour près : la date seule ne justifie pas une nouvelle version à rapatrier. */
-const withoutDay = (s: string) => s.replace(/^maj: .*$/m, "").replace(EMPREINTE_LINE, "").replace(/^_(?:Écrit par|Written by) Cortex .*$/m, "");
 
 /**
  * Écrit « ce qui tombe » dans la copie du cours COURANT (compte courant : sa fiche donne les règles
- * dites). Rend le chemin écrit, ou null (rien à dire, rien de changé, ou les deux notes retouchées
- * par l'étudiant). L'appelant (fin de préparation) ne la laisse jamais faire échouer le job.
+ * dites). Rend le chemin écrit, ou null (rien à dire, ou rien de changé). L'appelant (fin de préparation) ne la laisse jamais faire échouer le job.
  */
-export async function writeWhatComesUp(courseId: string, day = new Date().toISOString().slice(0, 10)): Promise<string | null> {
+export async function writeWhatComesUp(courseId: string, day = today()): Promise<string | null> {
   const course = getCourse(courseId);
   const [format, dna, exams, profile] = await Promise.all([
     resolveExamFormat(), getExamDna(), listExamSourceRows().catch(() => []), getProfile(currentUser()).catch(() => null),
@@ -169,12 +152,6 @@ export async function writeWhatComesUp(courseId: string, day = new Date().toISOS
   const rules = profile ? examFieldsFor(profile, course) : {};
   const text = renderWhatComesUp({ matiere: course.examCode || course.name || course.id, format, dna, exams, day, rules });
   if (!text) return null;
-  for (const path of [WHAT_COMES_UP_PATH, WHAT_COMES_UP_BESIDE_PATH]) {
-    const cur = await readNote(path);
-    if (cur && !untouchedByStudent(cur.content)) continue;
-    if (cur && withoutDay(cur.content) === withoutDay(text)) return null;
-    await writeNote(path, text);
-    return path;
-  }
-  return null;
+  const w = await writeGenerated(WHAT_COMES_UP_PATH, text);
+  return w.written ? w.path : null;
 }

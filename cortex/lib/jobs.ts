@@ -28,7 +28,7 @@ export type JobStatus = "queued" | "running" | "verifying" | "compiling" | "done
  * « drill » et « check » : des aides (prix d'une aide) lancées par le connecteur, exécutées en job pour ne
  * pas faire attendre le client (lib/drill-job, lib/check-job).
  */
-export const JOB_TYPES = ["exam", "exercise", "ingest", "blueprint", "lab-exercise", "qcm", "format", "prepare", "drill", "check"] as const;
+export const JOB_TYPES = ["exam", "exercise", "ingest", "blueprint", "lab-exercise", "qcm", "format", "prepare", "drill", "check", "series"] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 export const isJobType = (s: unknown): s is JobType => typeof s === "string" && (JOB_TYPES as readonly string[]).includes(s);
 
@@ -286,7 +286,9 @@ const QCM_UNIT_EQUIV = 20 + 2 * 3;
 export function costForJob(type: JobType, target?: string | null): number {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { creditCost, CENTI } = require("@/lib/billing/credits") as typeof import("@/lib/billing/credits");
-  const base = creditCost(type);
+  // Préparation d'une feuille (méthode B16) : au tarif de la préparation de cours (D9 les range
+  // ensemble), sans nouvelle ligne dans la grille des prix.
+  const base = creditCost(type === "series" ? "prepare" : type);
   let t: Record<string, unknown> = {};
   try { t = target ? JSON.parse(target) : {}; } catch { /* target texte simple */ }
   if (type === "qcm") {

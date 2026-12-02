@@ -234,8 +234,10 @@ export async function assistGate(kind: string): Promise<GateIssue | null> {
 /**
  * Comme assistGate, mais rend la référence de la réservation quand elle passe (pour un remboursement
  * ciblé). `ref` : celle d'une aide exécutée en job (forme `job:<user>:<cours>:<uuid>`, lib/drill-job).
+ * `included` : aide comprise dans l'abonnement (D9, tuteur) — réservée à 0 crédit, toujours bornée par la
+ * rafale, le quota d'assistance du jour et les plafonds de dépense.
  */
-export async function assistReserve(kind: string, ref = `assist:${currentUser()}:${crypto.randomUUID()}`): Promise<{ issue: GateIssue } | { ref: string }> {
+export async function assistReserve(kind: string, ref = `assist:${currentUser()}:${crypto.randomUUID()}`, included = false): Promise<{ issue: GateIssue } | { ref: string }> {
   // Moteur indisponible : refus AVANT toute réservation — un débit non
   // remboursable ne doit jamais précéder un appel qui ne partira pas.
   const { llmAvailable, llmUnavailableReason } = await import("@/lib/llm");
@@ -244,7 +246,7 @@ export async function assistReserve(kind: string, ref = `assist:${currentUser()}
     return { issue: reason ? refusal(503, "llm_engine_unavailable_reason", { reason }) : refusal(503, "llm_engine_unavailable") };
   }
   // `kind` (drill, check-solution…) est le libellé du compteur ; le tarif est celui d'« assist ».
-  const r = await reserveGeneration({ bucket: "assist", kind, costCenti: creditCost("assist"), ref });
+  const r = await reserveGeneration({ bucket: "assist", kind, costCenti: included ? 0 : creditCost("assist"), ref });
   if (r.ok) return { ref };
   return { issue: r };
 }
@@ -274,8 +276,8 @@ const REFUNDED_CODES = new Set(["UNAVAILABLE", "SPEND_CAP", ...BAD_OUTPUT_CODES]
  * nos propres gardes avant d'être envoyé. Lève AssistRefused si la réservation
  * elle-même est refusée ; laisse remonter les autres erreurs telles quelles.
  */
-export async function assistCall<T>(kind: string, fn: () => Promise<T>): Promise<T> {
-  const r = await assistReserve(kind);
+export async function assistCall<T>(kind: string, fn: () => Promise<T>, included = false): Promise<T> {
+  const r = await assistReserve(kind, undefined, included);
   if ("issue" in r) throw new AssistRefused(r.issue);
   return runAssistReserved(kind, r.ref, fn);
 }

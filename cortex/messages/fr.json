@@ -24,6 +24,9 @@
     "kind_prepare": "{count, plural, one {# préparation de cours} other {# préparations de cours}}",
     "kind_check": "{count, plural, one {# vérification de réponse} other {# vérifications}}",
     "kind_drill": "{count, plural, one {# question d’entraînement} other {# questions d’entraînement}}",
+    "kind_hint": "{count, plural, one {# indice du tuteur} other {# indices du tuteur}}",
+    "kind_series": "{count, plural, one {# préparation de série} other {# préparations de séries}}",
+    "kind_figure": "{count, plural, one {# schéma} other {# schémas}}",
     "credits": "{count, plural, one {# crédit} other {# crédits}}",
     "credits_debited": "{count, plural, one {# crédit débité} other {# crédits débités}}",
     "remaining": "Il te reste {count}{reset}",
@@ -138,6 +141,7 @@
     "score_record_failed": "Enregistrement du score impossible : {detail}",
     "image_too_large": "Image trop lourde (max {maxMb} Mo).",
     "exam_part_not_found": "Sous-question introuvable dans cet examen.",
+    "sheet_exercise_not_found": "Exercice introuvable dans la feuille (supprimée ou redécoupée depuis).",
     "statement_missing": "Énoncé manquant.",
     "answer_required": "Donne ta réponse (texte ou photo).",
     "concept_missing": "concept manquant",
@@ -838,7 +842,10 @@
         "exercise": "Exercice",
         "prepare": "Préparation de cours",
         "check": "Vérification de réponse",
-        "drill": "Question d’entraînement"
+        "drill": "Question d’entraînement",
+        "hint": "Indice du tuteur",
+        "series": "Préparation de série",
+        "figure": "Schéma"
       }
     },
     "connectedApps": {
@@ -920,6 +927,12 @@
     "exportCourse": "Te donne une archive .zip de toutes tes notes de cours gardées par Cortex.",
     "compareWithPrevious": "Compare une série avec la version de l’an dernier (identique, retouchée ou nouvelle).",
     "importExamCalendar": "Lit ton calendrier d’examens (.ics) et remplit les dates d’examen, à confirmer.",
+    "getExercise": "Te donne l’énoncé d’un exercice de série, sans son corrigé.",
+    "getHint": "Te donne un indice gradué sur un exercice, sans la réponse.",
+    "revealSolution": "Te montre le corrigé d’un exercice après ta tentative (compté comme raté).",
+    "prepareSeries": "Prépare une série : cours à revoir, méthode sans les résultats, pièges.",
+    "generateFigure": "Dessine un schéma d’un exercice ou d’une notion, sans la réponse.",
+    "getSemesterOverview": "Fait le point sur toutes tes matières : retard, risque, et quoi faire aujourd’hui.",
     "syncCourse": "Copie tes notes de cours (fichiers .md sur ton ordinateur) chez Cortex, sans jamais perdre une version.",
     "writeCourseFile": "Écrit une note de cours dans la copie de Cortex quand ton assistant n'accède pas à tes fichiers (téléphone, web)."
   },
@@ -1720,7 +1733,7 @@
     "etaLate": "Plus long que d’habitude, la génération continue",
     "etaNoHistory": "{eta} (estimation sans historique)",
     "stepQueued": "En file…",
-    "stepRunning": "{type, select, qcm {Génération de l’examen QCM…} exam {Génération de l’examen…} exercise {Génération de l’exercice…} lab {Génération de l’exercice…} ingest {Lecture de tes fichiers…} prepare {Préparation du cours…} format {Lecture du format d’examen…} blueprint {Analyse du programme…} drill {Écriture de l’exercice…} check {Correction de ta réponse…} other {En cours…}}",
+    "stepRunning": "{type, select, qcm {Génération de l’examen QCM…} exam {Génération de l’examen…} exercise {Génération de l’exercice…} lab {Génération de l’exercice…} ingest {Lecture de tes fichiers…} prepare {Préparation du cours…} format {Lecture du format d’examen…} blueprint {Analyse du programme…} drill {Écriture de l’exercice…} check {Correction de ta réponse…} series {Préparation de la feuille…} other {En cours…}}",
     "stepResumed": "Worker interrompu, reprise automatique (tentative {attempt}/{max}), progression conservée.",
     "stepWaiting": "En file d’attente (position {position}) : le serveur est à pleine charge, {what, select, ingest {ton import démarre} assist {ta demande démarre} other {ta génération démarre}} dès qu’une place se libère.",
     "stepWaitingOwn": "En file : {what, select, ingest {ton autre import est en cours, celui-ci démarre juste après.} other {ton autre aide (exercice ou correction) s’écrit, celle-ci démarre juste après, en général d’ici 1 à 2 minutes.}}",

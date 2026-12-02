@@ -3,6 +3,7 @@ import type * as z from "zod/v4";
 import type { CourseConfig } from "@/lib/courses";
 import type { Principal } from "@/lib/oauth/server";
 import type { ErrorCode } from "@/lib/i18n/user-error";
+import type { LaunchKind } from "@/lib/billing/limits-text";
 
 /**
  * CONTRAT D'UN OUTIL MCP — une capacité = un fichier de lib/mcp/tools/, déclaré
@@ -91,8 +92,11 @@ export function codeForStatus(status: number): ToolErrorCode {
 export type Cost = {
   /** Compteur du quota du jour consommé : gros jobs ou assistance. */
   bucket: "gen" | "assist";
-  /** Ce qui est lancé (lib/billing/limits) : décide du job réservé et du coût de calcul attendu. */
-  kind: "exam" | "qcm" | "prepare" | "drill" | "check";
+  /**
+   * Ce qui est lancé (lib/billing/limits) : décide du job réservé et du coût de calcul attendu. Ni
+   * « exercise » (app seule) ni « hint » (compris dans Pro, D9 : jamais de devis).
+   */
+  kind: Exclude<LaunchKind, "exercise" | "hint">;
   /** Coût en centièmes de crédit (unité du ledger). */
   costCenti: number;
   /** Ce qui sera fait, en une phrase (affiché dans la confirmation). */

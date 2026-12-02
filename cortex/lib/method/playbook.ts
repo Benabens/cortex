@@ -12,7 +12,7 @@ export const ROLES = ["orchestrator", "lecture", "exercises", "preparer", "onboa
 export type Role = (typeof ROLES)[number];
 
 /** Version du playbook : à changer à chaque modification de fond (renvoyée par start_session). */
-export const PLAYBOOK_VERSION = "2026-12-01";
+export const PLAYBOOK_VERSION = "2026-12-02";
 
 const DIR = path.join(process.cwd(), "lib", "method", "playbook");
 const cache = new Map<string, string>();

@@ -18,6 +18,12 @@ copie chez Cortex), fiche étudiant. Outils : `docs/MCP.md` § 3.
 | `compare`, `previous` | `compareTexts`, `similarity` (module pur) ; `compareWithPrevious(item, previous?)` | B12 |
 | `what-comes-up` | `renderWhatComesUp` (pur), `writeWhatComesUp(courseId)` | B13 |
 | `ics`, `exam-calendar` | `parseIcs`, `looksLikeExam`, `matchCourse` (module pur) ; `importExamCalendar(userId, ics)` | B14 |
+| `exercises` | `getExercise`, `revealSolution`, `judgedAttempt`, `guardText` (D7), `listSheets`, `attemptsSummary` | B15 |
+| `tutor` | `hintFor(sheet, n, level, attempt?)`, `journalEntry` | B15 |
+| `generated-note` | `stampGenerated`, `writeGenerated` (D3 : jamais par-dessus une note retouchée) | B13, B16 |
+| `series-prep` | `prepareSeries(courseId, sheetId)` (job `series`) | B16 |
+| `figure` | `figureFor({sheetRef, n} \| {notion})` → SVG | B17 |
+| `overview` | `semesterOverview(userId, day?)` | B18 |
 
 Les outils MCP (`lib/mcp/tools/*`) ne font que valider, appeler ces modules et traduire leurs erreurs.
 
@@ -78,11 +84,41 @@ sans fichiers locaux, ou mise de côté par un conflit : à rapatrier, listée d
   heures UTC dans `timezone` ou `student.timezone`) et écrit les dates en `deduced`, à faire confirmer.
 - **Checklist de collecte (B11)** : dans le playbook d'onboarding.
 
+## Les agents (phase 3 : B15-B19)
+
+- **Tuteur sans fuite (B15, D7)** : le corrigé officiel d'une feuille rangée sur Cortex ne sort que par
+  `reveal_solution`, après une tentative notée (table `exercise_attempts` du cours). `get_hint` et `check_answer`
+  (avec `sheet` + `exercise`) le donnent au modèle, puis `guardText` retire de la sortie toute ligne qui en reprend
+  un morceau de 5 mots, un nombre distinctif, ou un résultat posé (« = 3 », « vaut 1/6 », une formule comme
+  `np(1-p)`) absent de l'énoncé : la garantie ne dépend pas de la consigne. Sans corrigé officiel, `get_hint`
+  garde contre la réponse que le modèle écrit pour lui seul (champ `answer`, jamais rendu), `check_answer`
+  contre sa `correct_solution`. Un corrigé non apparié exercice par exercice garde chaque exercice en entier.
+  Découpage : un numéro d'exercice déjà vu (corrigé recopié en fin de feuille) clôt l'exercice ; « Solution »,
+  « Corrigé », « Correction » ou « Exercice 2 (corrigé) » coupent l'énoncé. `search_course_materials` ne rend
+  jamais un corrigé de feuille. L'indice est compris dans Pro (D9) : 0 crédit, compté dans le quota d'assistance
+  du jour (`DAILY_ASSIST_QUOTA`). Une erreur jugée rend son `journal_entry` (✗ ce que l'étudiant a écrit · ✓
+  attendu · règle) pour `notes/journal-erreurs.md`.
+- **Préparateur (B16)** : `prepare_series` (job `series`, au prix de la préparation de cours : pas de nouvelle
+  ligne de grille, D9) écrit `series/<feuille>-preparation.md`, filtré exercice par exercice, avec le diff N−1 de
+  `compare_with_previous` ; en-tête `genere_par` + `empreinte` comme « ce qui tombe » (`lib/method/generated-note` :
+  à côté si l'étudiant a retouché la sienne, puis datée `-cortex-AAAA-MM-JJ.md` : toujours livrée).
+- **Schémas (B17)** : `generate_figure` reprend le format FIGURE SPEC du moteur, rendu en SVG par
+  `lib/figure-svg.ts` (TypeScript pur, sans exécuter de code : la prod n'a pas de bac à sable noyau, et les
+  expressions passent par un analyseur fermé) ; le modèle ne voit que l'énoncé, les étiquettes sont filtrées
+  contre le corrigé.
+- **Point du semestre (B18)** : `get_semester_overview`, sans modèle. Heures nécessaires = feuilles non travaillées
+  × 3 h ; risque = ces heures face à `work.weekly_availability` × semaines restantes, partagées entre les
+  matières encore à passer (> 100 % élevé, > 70 % moyen) ; points par heure = poids du cours × part des feuilles
+  non travaillées ÷ heures nécessaires (un classement, pas une note). `get_study_plan` reste le plan d'un cours.
+- **Tâche de nuit (B19)** : texte `lib/method/playbook/night-task.md`, proposé à l'onboarding ; jamais d'outil
+  payant la nuit ; plan du lendemain par `get_semester_overview`.
+
 ## Qui a la méthode (D9, décision par défaut à confirmer par Ben)
 
 `lib/method/access.ts` : avec la facturation (`BILLING_ENABLED=1`), la méthode est réservée à **Pro** (propriétaire
 de l'instance ou abonnement en règle) : `start_session`, `sync_course`, `write_course_file`, `update_student_profile`,
-`compare_with_previous`, `import_exam_calendar` répondent `plan_required` au plan gratuit, sans lien ni appel à l'achat. Lire sa fiche et ses notes
+`compare_with_previous`, `import_exam_calendar`, `get_exercise`, `get_hint`, `reveal_solution`, `prepare_series`,
+`generate_figure`, `get_semester_overview` répondent `plan_required` au plan gratuit, sans lien ni appel à l'achat. Lire sa fiche et ses notes
 (`get_student_profile`, `get_course_file`, l'export) reste toujours permis. `METHOD_FOR_ALL=1` ouvre la méthode au
 gratuit sans changer de code. Sans facturation (dev local, instance perso) : tout le monde l'a.
 

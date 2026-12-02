@@ -219,6 +219,22 @@ async function main() {
   }
   if (FILELESS) await fail(`Job ${job.type} lancé sans les fichiers du cours.`);
 
+  // Préparation d'une feuille (méthode B16) : fiche écrite dans la copie des notes, à rapatrier.
+  if (job.type === "series") {
+    await setJob(jobId, { status: "running", pid: process.pid, currentStep: "Préparation de la feuille…", progress: 5 });
+    try {
+      const { sheetId } = JSON.parse(job.target ?? "{}") as { sheetId?: number };
+      const written = await (await import("../lib/method/series-prep")).prepareSeries(COURSE, Number(sheetId),
+        async (s, p) => { await setJob(jobId, { currentStep: `Préparation : ${s}`, progress: p }); });
+      await setJob(jobId, { status: "done", progress: 100, currentStep: `Fiche écrite ✓ — ${written}` });
+      await logJob(jobId, `Fiche écrite ✓ — ${written}`);
+      return finish(0);
+    } catch (e) {
+      await failWith(e);
+    }
+    return;
+  }
+
   if (job.type === "ingest") {
     try {
       await runIngestJob(job.target);

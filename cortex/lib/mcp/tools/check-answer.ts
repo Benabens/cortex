@@ -7,9 +7,11 @@ import { errorText } from "@/lib/i18n/user-error";
 import { activeAssistantJob, ReservationRefused } from "@/lib/jobs";
 import { log } from "@/lib/metrics";
 import { redactMessage } from "@/lib/observability";
+import { getExercise } from "@/lib/method/exercises";
 import { courseLabel } from "../courses";
-import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, generationStatus, quoteSchema, quoteSummary } from "../schemas";
+import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, exerciseArg, generationStatus, quoteSchema, quoteSummary, sheetArg } from "../schemas";
 import { codeForStatus, defineTool, pendingResult, SPENDING_HINTS, ToolError, paidCall } from "../tool";
+import { methodToolError, requireMethodTool } from "./method-errors";
 
 const output = z.object({
   status: generationStatus,
@@ -44,7 +46,9 @@ export default defineTool({
   title: "Grade my answer",
   description:
     "Grades the student's answer to an exam question the way the course's examiner would: verdict, rubric criterion by criterion, score, feedback and a correct solution. " +
-    "Input: the exact question and the student's answer. " +
+    "Input: the exact question and the student's answer; or, for an exercise of a sheet stored on Cortex, sheet and exercise instead of the " +
+    "question (part of the Pro plan): the grading then uses the official solution, keeps it out of the result until reveal_solution, records the " +
+    "attempt and returns a line for the error log. " +
     paidCall("assistance") +
     " After confirmation, the grading runs in the background (usually under 2 minutes): read it with get_job_status and the returned job_id.",
   kind: "generate",
@@ -53,23 +57,30 @@ export default defineTool({
   input: z.object({
     course: courseArg,
     // trim() AVANT min(1) : une réponse faite d'espaces était acceptée, corrigée sans réponse et débitée.
-    statement: z.string().trim().min(1).max(FIELD_LIMITS.statement).describe("The exact question / exercise statement."),
+    statement: z.string().trim().min(1).max(FIELD_LIMITS.statement).optional().describe("The exact question / exercise statement; omitted when sheet and exercise are given."),
     answer: z.string().trim().min(1).max(FIELD_LIMITS.answer).describe("The student's answer, as written."),
+    sheet: sheetArg.optional(),
+    exercise: exerciseArg.optional(),
     confirmation_token: confirmationTokenArg,
   }),
   output,
   async run(args, ctx) {
+    if (!args.sheet !== (args.exercise === undefined)) throw new ToolError("invalid_input", "sheet and exercise go together.");
+    if (!args.sheet && !args.statement) throw new ToolError("invalid_input", "statement is required (or sheet and exercise).");
+    if (args.sheet) await requireMethodTool(ctx.principal.userId);
     return ctx.inCourse(args.course, async (c) => {
       const base = { course: courseRefOf(c), confirmation: null, declined: null, result: null, job: null };
-      const statement = args.statement.trim();
+      // Exercice d'une feuille (tuteur, B15) : l'énoncé est celui de Cortex, le corrigé reste côté serveur.
+      const ex = args.sheet ? await getExercise(args.sheet, args.exercise!).catch((e) => { throw methodToolError(e); }) : null;
+      const statement = ex ? ex.statement : args.statement!.trim();
       const answer = args.answer.trim();
       // Une correction d'assistant à la fois par cours (celles de l'app à côté) : refusée AVANT le
       // devis (on ne fait pas confirmer l'impossible).
       const running = await activeAssistantJob("check");
       if (running) throw busy(running.id, c.id);
       const decision = await ctx.confirm(
-        { bucket: "assist", kind: "check", costCenti: creditCost("assist"), summary: `Grade an answer using ${courseLabel(c)}’s rubric.` },
-        { course: c.id, statement, answer },
+        { bucket: "assist", kind: "check", costCenti: creditCost("assist"), summary: ex ? `Grade an answer to exercise ${ex.n} of sheet #${ex.sheet.id} against its official solution.` : `Grade an answer using ${courseLabel(c)}’s rubric.` },
+        ex ? { course: c.id, sheet: ex.sheet.id, exercise: ex.n, answer } : { course: c.id, statement, answer },
         args.confirmation_token,
       );
       const pending = pendingResult(decision, base);
@@ -78,7 +89,7 @@ export default defineTool({
       // client (56 s mesurées en prod le 22/11). La réservation est faite ici : un refus revient tout de suite.
       let started: { jobId: number };
       try {
-        started = await startCheckJob({ statement, answer });
+        started = await startCheckJob({ statement, answer, ...(ex ? { exercise: { sheetId: ex.sheet.id, n: ex.n } } : {}) });
       } catch (e) {
         if (e instanceof CheckAlreadyRunning) throw busy(e.jobId, c.id);
         if (e instanceof AssistRefused || e instanceof ReservationRefused) throw new ToolError(codeForStatus(e.status), `${errorText("en", e)} Nothing was charged.`, undefined, e.code);

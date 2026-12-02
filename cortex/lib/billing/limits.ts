@@ -55,13 +55,18 @@ export type LaunchSpec = {
 };
 
 /** Les générations que l'étudiant lance, à leur taille standard. */
-export const LAUNCH_KINDS: Record<LaunchKind, { label: string; plural: string; bucket: QuotaBucket; jobType: string | null }> = {
+/** `included` : aide comprise dans Pro (D9), sans crédit, comptée dans le quota d'assistance du jour. */
+export const LAUNCH_KINDS: Record<LaunchKind, { label: string; plural: string; bucket: QuotaBucket; jobType: string | null; included?: true }> = {
   exam: { label: "examen écrit", plural: "examens écrits", bucket: "gen", jobType: "exam" },
   qcm: { label: "examen QCM (20 questions)", plural: "examens QCM", bucket: "gen", jobType: "qcm" },
   exercise: { label: "exercice", plural: "exercices", bucket: "gen", jobType: "exercise" },
   prepare: { label: "préparation de cours", plural: "préparations de cours", bucket: "gen", jobType: "prepare" },
   check: { label: "vérification de réponse", plural: "vérifications", bucket: "assist", jobType: null },
   drill: { label: "question d'entraînement", plural: "questions d'entraînement", bucket: "assist", jobType: null },
+  // Tuteur de la méthode (get_hint, B15) : compris dans Pro (D9), borné par le quota d'assistance.
+  hint: { label: "indice du tuteur", plural: "indices du tuteur", bucket: "assist", jobType: null, included: true },
+  series: { label: "préparation de série", plural: "préparations de séries", bucket: "gen", jobType: "series" },
+  figure: { label: "schéma", plural: "schémas", bucket: "assist", jobType: null },
 };
 
 /** Spécification d'un job (coût proportionnel à sa taille, cf. lib/jobs costForJob). */
@@ -69,9 +74,9 @@ export function jobSpec(type: string, costCenti: number): LaunchSpec {
   return { bucket: "gen", kind: type, costCenti, jobSlot: true };
 }
 
-/** Spécification d'un appel d'assistance (drill, correction, analyses) : tarif « assist ». */
-export function assistSpec(): LaunchSpec {
-  return { bucket: "assist", kind: "assist", costCenti: creditCost("assist"), jobSlot: false };
+/** Spécification d'un appel d'assistance (drill, correction, analyses) : tarif « assist », 0 pour une aide incluse. */
+export function assistSpec(included = false): LaunchSpec {
+  return { bucket: "assist", kind: "assist", costCenti: included ? 0 : creditCost("assist"), jobSlot: false };
 }
 
 // ───────────────────────────── état lu ─────────────────────────────
@@ -324,7 +329,8 @@ export function evaluateLimits(s: LimitsState, spec: LaunchSpec): Evaluated[] {
       const refusal = insufficient(c.balanceCenti, cost, c.subCenti);
       out.push({
         key: "credits",
-        capacity: cost > 0 ? Math.max(0, Math.floor(c.balanceCenti / cost + EPS)) : c.balanceCenti > 0 ? INF : 0,
+        // Une action à 0 crédit (aide comprise dans Pro, D9) ne demande aucun solde.
+        capacity: cost > 0 ? Math.max(0, Math.floor(c.balanceCenti / cost + EPS)) : INF,
         transient: false, status: 402, resetAt: c.rechargeAt ? `${c.rechargeAt}T00:00:00Z` : null,
         userError: () => refusal ?? insufficient(0, Math.max(cost, 1))!,
       });
@@ -418,7 +424,7 @@ export async function launchGate(spec: LaunchSpec, userId = currentUser()): Prom
 /** Spécification standard d'un type lancé par l'étudiant. */
 export function specForKind(kind: LaunchKind, costForJob: (type: string) => number): LaunchSpec {
   const k = LAUNCH_KINDS[kind];
-  return k.jobType ? jobSpec(k.jobType, costForJob(k.jobType)) : assistSpec();
+  return k.jobType ? jobSpec(k.jobType, costForJob(k.jobType)) : assistSpec(!!k.included);
 }
 
 /** Ce qu'il reste à lancer pour une spécification : nombre (null = sans limite), limite qui borne, verdict d'aujourd'hui. */

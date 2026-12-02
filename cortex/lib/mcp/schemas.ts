@@ -114,3 +114,8 @@ export const examFormatInput = {
   answer_mode: z.enum(ANSWER_MODES).optional().describe("Multiple-choice exams: single (exactly one correct answer per question, the default when nothing says otherwise), multiple (one or more correct answers), or mixed. Past exams, when present, decide instead."),
   documents: z.enum(DOCUMENT_RULES).optional().describe("Documents allowed during the exam: none, notes (personal notes / cheat sheet) or open (everything). Printed on the cover of the mock exam; omit when unknown."),
 };
+
+// ── Méthode (B15-B17) : une feuille d'exercices du cours et un exercice de cette feuille ──
+export const sheetArg = z.string().trim().min(1).max(200).describe("An exercise sheet of the course: its document number (e.g. 12) or part of its title or file name. Never a solution document.");
+export const exerciseArg = z.number().int().min(1).max(200).describe("The exercise number in the sheet, as get_exercise lists them.");
+export const sheetRef = z.object({ id: z.number(), title: z.string(), type: z.string() });

@@ -59,7 +59,9 @@ const output = z.object({
     criteria: z.array(z.object({
       label: z.string(), points: z.number(), achieved: z.boolean(), essential: z.boolean(), justification: z.string(),
     })).describe("Grading rubric applied criterion by criterion."),
-    correct_solution: z.string(),
+    correct_solution: z.string().describe("Empty while solution_withheld is true."),
+    solution_withheld: z.boolean().optional().describe("Exercise of a sheet: the official solution stays on Cortex until reveal_solution."),
+    journal_entry: z.string().nullable().optional().describe("Exercise of a sheet, answer not fully correct: a line ready for notes/journal-erreurs.md."),
   }).nullable().optional().describe("Present when a grading job (check_answer) is done."),
   active: jobOut.nullable().describe("Without job_id: the generation currently running, if any."),
   recent: z.array(jobOut).describe("Without job_id: the latest generations."),
@@ -267,6 +269,7 @@ export default defineTool({
         feedback: clip(r.feedback, 4000),
         criteria: r.criteria.slice(0, 5).map((k) => ({ ...k, label: clip(k.label, 300), justification: clip(k.justification, 800) })),
         correct_solution: clip(r.correct_solution, 6000),
+        ...(r.solution_withheld !== undefined ? { solution_withheld: r.solution_withheld, journal_entry: r.journal_entry ?? null } : {}),
       } : null;
       return { ...base, job: { ...jobView(job, ctx.appOrigin, c.id), remaining }, exam, drill, check };
     });
@@ -274,7 +277,7 @@ export default defineTool({
   summarize: (o) => {
     if (!o.job) return o.active ? `Generation job ${o.active.job_id} is running (${o.active.progress_pct}%).` : "No generation is running.";
     const j = o.job;
-    if (j.status === "done" && o.check) return `The grading (job ${j.job_id}) is ready: ${o.check.verdict}, ${o.check.score.earned}/${o.check.score.total}.`;
+    if (j.status === "done" && o.check) return `The grading (job ${j.job_id}) is ready: ${o.check.verdict}, ${o.check.score.earned}/${o.check.score.total}.${o.check.solution_withheld ? " The official solution stays on Cortex until reveal_solution." : ""}`;
     if (j.status === "done" && o.drill) return `The practice question (job ${j.job_id}) is ready. Offer the hints one at a time before showing the worked solution.`;
     if (j.status === "done") return `Generation job ${j.job_id} is complete.${o.exam ? ` ${o.exam.questions.length} question(s).` : ""}${(j.type === "ingest" || j.type === "prepare") && j.step ? ` ${j.step}` : ""}`;
     if (j.status === "error" || j.status === "canceled") return `Generation job ${j.job_id} ${j.status === "error" ? "failed" : "was canceled"}.`;

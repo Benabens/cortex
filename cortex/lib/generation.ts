@@ -70,6 +70,21 @@ export async function startPrepareJob(): Promise<StartedJob | StartRefused> {
   });
 }
 
+/**
+ * PRÉPARATION D'UNE FEUILLE (job « series », méthode B16, lib/method/series-prep) : un appel de modèle,
+ * aucun PDF ni LaTeX. Limites d'usage et solde, moteur présent ; une préparation de feuille à la fois
+ * par cours (la suivante attend la fin de celle-ci).
+ */
+export async function startSeriesJob(target: string): Promise<StartedJob | StartRefused> {
+  return startJob("series", target, async () => {
+    const gate = await launchGate(jobSpec("series", costForJob("series", target)));
+    if (gate) return { ok: false, ...gate };
+    const { llmUnavailableReason } = await import("@/lib/llm");
+    const engine = llmUnavailableReason();
+    return engine ? { ok: false, ...refusal(503, "llm_engine_unavailable_reason", { reason: engine }) } : null;
+  });
+}
+
 /** Séquence commune : job actif réutilisé → pré-checks propres au type → réservation + insertion → worker. */
 async function startJob(type: JobType, target: string | undefined, precheck: () => Promise<StartRefused | null>): Promise<StartedJob | StartRefused> {
   const existing = await activeJob(type);
