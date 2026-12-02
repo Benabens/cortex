@@ -65,6 +65,9 @@ test("à l'ajout : une visualisation, une fiche ou une checklist ne sont pas ran
   for (const name of ["site/exercise-feature-transform-visu.html", "Algo_viz.html", "fiches/fiche_revision.pdf", "Checklist_exercices.pdf", "exercise_visualisation.html"]) {
     assert.notEqual(classifyFile(name).bucket, "series", name);
   }
+  // Le reste du rangement ne bouge pas : des notes de chapitre restent un support de cours (parcours e2e d'import).
+  assert.equal(classifyFile("chapitre-1/notes-0.txt").bucket, "lectures");
+  assert.equal(classifyFile("scans/notes-2.txt").bucket, "notes");
   assert.equal(classifyFile("Serie_3_2026.pdf").bucket, "series");
   assert.equal(classifyFile("IML_Exercise_10__2026_.pdf").bucket, "series");
 });
