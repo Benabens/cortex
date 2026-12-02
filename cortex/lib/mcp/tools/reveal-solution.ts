@@ -13,7 +13,7 @@ const output = z.object({
   statement: z.string(),
   solution: z.string().describe("The official solution of this exercise, as uploaded."),
   counted_as: z.literal("missed"),
-  journal_entry: z.string().describe("A line ready for notes/journal-erreurs.md (✗ written · ✓ expected · rule)."),
+  journal_entry: z.string().describe("A line for notes/journal-erreurs.md (✗ written · ✓ expected · ⇒ rule). Its rule is “?”: replace it with the rule written with the student before adding the line, or it does not count in the error log."),
 });
 
 export default defineTool({

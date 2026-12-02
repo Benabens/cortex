@@ -8,7 +8,7 @@ copie chez Cortex), fiche étudiant. Outils : `docs/MCP.md` § 3.
 
 | Module | Interface | Brique |
 |---|---|---|
-| `upload` | `issueUpload`, `receiveUpload`, `putChunk` | B10 |
+| `upload` | `issueUpload`, `receiveUpload`, `putChunk`, `indexNewMaterial` | B10 |
 | `profile` | `getProfile`, `patchProfile`, `profileSummary`, `checkKey` | B0, B14 |
 | `playbook` | `playbookFor(role)`, `nightTaskText()`, `presetFor(university)` | B1-B3, B19 |
 | `note-format` | `checkNote`, `normalizeNotePath`, `NOTE_SCHEMA_DOC` (module pur) | B5 |
@@ -111,10 +111,18 @@ sans fichiers locaux, ou mise de côté par un conflit : à rapatrier, listée d
   garde contre la réponse que le modèle écrit pour lui seul (champ `answer`, jamais rendu), `check_answer`
   contre sa `correct_solution`. Un corrigé non apparié exercice par exercice garde chaque exercice en entier.
   Découpage : un numéro d'exercice déjà vu (corrigé recopié en fin de feuille) clôt l'exercice ; « Solution »,
-  « Corrigé », « Correction » ou « Exercice 2 (corrigé) » coupent l'énoncé. `search_course_materials` ne rend
+  « Corrigé », « Correction » ou « Exercice 2 (corrigé) » coupent l'énoncé. Un PDF dont l'extraction a perdu les
+  retours à la ligne se découpe sur la suite « Exercise 1, 2, 3… » en milieu de ligne (une référence ne coupe
+  rien) ; un document de corrigé, sur ses « Solution n » / « Corrigé n » (`splitSolutions`), et sans aucun titre il
+  n'est apparié qu'à une feuille d'un seul exercice. Une feuille se désigne aussi par les mots de son titre
+  (« Serie 1 thermo » pour `Serie_1_thermo.md`). `search_course_materials` ne rend
   jamais un corrigé de feuille. L'indice est compris dans Pro (D9) : 0 crédit, compté dans le quota d'assistance
   du jour (`DAILY_ASSIST_QUOTA`). Une erreur jugée rend son `journal_entry` (✗ ce que l'étudiant a écrit · ✓
-  attendu · règle) pour `notes/journal-erreurs.md`.
+  attendu · règle) pour `notes/journal-erreurs.md` ; celle de `reveal_solution` (aucun appel au modèle) finit par
+  « ⇒ ? » : l'assistant écrit la règle avec l'étudiant, sinon la ligne ne compte pas (playbook `exercises`).
+- **Indexation à l'arrivée** : un support envoyé par ticket ou par `add_course_source` est indexé tout de suite,
+  gratuitement et sur tout compte (`indexNewMaterial`), pour que la séance de séries n'attende pas `prepare_course`
+  (l'analyse payante du cours).
 - **Préparateur (B16)** : `prepare_series` (job `series`, au prix de la préparation de cours : pas de nouvelle
   ligne de grille, D9) écrit `series/<feuille>-preparation.md`, filtré exercice par exercice, avec le diff N−1 de
   `compare_with_previous` ; en-tête `genere_par` + `empreinte` comme « ce qui tombe » (`lib/method/generated-note` :

@@ -39,7 +39,18 @@ type Part = { n: number; label: string; text: string };
 /** Types de documents qui sont des feuilles d'exercices (lib/import-folder, lib/program). */
 export const SHEET_TYPES: ReadonlySet<string> = new Set(["serie", "exercise"]);
 
-const PRIMARY_HEADING = /^[ \t>#*_-]*(exercices?|exercises?|exerc[ií]cios?|ejercicios?|esercizi[oi]|aufgaben?|probl[eè]mes?|problems?)\s*\.?\s*(\d{1,3})\b.*$/gimu;
+/**
+ * Les titres d'une famille (« Exercice n », « Solution n ») : en tête de ligne, ou n'importe où dans le texte pour
+ * un PDF dont l'extraction a perdu les retours à la ligne (« Exercise 1.3 », numéro de chapitre, exclu).
+ */
+type HeadingFamily = { line: RegExp; inline: RegExp };
+const headingFamily = (names: string): HeadingFamily => ({
+  line: new RegExp(String.raw`^[ \t>#*_-]*(${names})\s*\.?\s*(\d{1,3})\b.*$`, "gimu"),
+  inline: new RegExp(String.raw`(?<![\p{L}\p{N}])(${names})\s*\.?\s*(\d{1,3})\b(?![.,]\d)`, "giu"),
+});
+const EXERCISE_HEADING = headingFamily(String.raw`exercices?|exercises?|exerc[ií]cios?|ejercicios?|esercizi[oi]|aufgaben?|probl[eè]mes?|problems?`);
+/** Dans un document de corrigé : « Solution 3 », « Corrigé 3 », « Lösung 3 »… */
+const NUMBERED_SOLUTION = headingFamily(String.raw`solutions?|corrig[ée]e?s?|corrections?|l(?:ö|oe)sung(?:en)?|answers?|r[ée]ponses?`);
 const QUESTION_HEADING = /^[ \t>#*_-]*(questions?|q)\s*\.?\s*(\d{1,3})\b.*$/gimu;
 const SOLUTION_WORD = String.raw`(?:corrig[ée]e?s?|solutions?|corrections?|l(?:ö|oe)sung(?:en)?|answers?)`;
 /**
@@ -51,16 +62,54 @@ const SOLUTION_LINE = /^[ \t>#*_-]*(?:solutions?|corrig[ée]e?s?|corrections?|[�
 const SOLUTION_HEADING = new RegExp(String.raw`^[ \t>#*_-]*\p{L}+\s*\.?\s*\d{1,3}\b[^\n]{0,40}?(?:\(\s*${SOLUTION_WORD}\s*\)|[-–—:]\s*${SOLUTION_WORD}\s*$)`, "imu");
 const STATEMENT_CHARS = 12_000;
 
+type Head = { at: number; n: number; label: string };
+const lineHeads = (text: string, re: RegExp): Head[] =>
+  [...text.matchAll(re)].map((m) => ({ at: m.index!, n: Number(m[2]), label: m[0].replace(/^[ \t>#*_-]+/, "").replace(/[*_]+/g, "").trim().slice(0, 120) }));
+
+/**
+ * Les titres d'une famille. En tête de ligne, ils font foi ; en milieu de ligne, seule la suite 1, 2, 3…
+ * compte (une référence « as in Exercise 1 » au milieu d'un énoncé ne coupe rien), et elle ne remplace les
+ * titres de ligne que si elle en trouve nettement plus (au moins deux de plus : une seule référence à
+ * « l'exercice 4 » ne redécoupe pas une feuille bien formée).
+ */
+function headsOf(text: string, family: HeadingFamily): Head[] {
+  const lines = lineHeads(text, family.line);
+  const inline: Head[] = [];
+  for (const m of text.matchAll(family.inline)) {
+    const n = Number(m[2]);
+    if (n === inline.length + 1) inline.push({ at: m.index!, n, label: `${m[1]} ${n}` });
+  }
+  return inline.length >= lines.length + 2 ? inline : lines;
+}
+
 /**
  * Découpe une feuille en exercices numérotés : sur les titres « Exercice / Problème / Aufgabe n », sinon
- * sur « Question n ». Un numéro déjà vu (corrigé recopié en fin de feuille, rappel) clôt l'exercice en
- * cours et son texte n'appartient à aucun exercice. Sans titre : un seul exercice.
+ * sur « Question n ». Sans titre : un seul exercice.
  */
 export function splitExercises(text: string): Part[] {
-  const headsOf = (re: RegExp) => [...text.matchAll(re)].map((m) => ({ at: m.index!, n: Number(m[2]), label: m[0].replace(/^[ \t>#*_-]+/, "").replace(/[*_]+/g, "").trim().slice(0, 120) }));
-  const primary = headsOf(PRIMARY_HEADING);
-  const heads = primary.length ? primary : headsOf(QUESTION_HEADING);
+  const exercises = headsOf(text, EXERCISE_HEADING);
+  const heads = exercises.length ? exercises : lineHeads(text, QUESTION_HEADING);
   if (!heads.length) return text.trim() ? [{ n: 1, label: "Exercise 1", text: text.trim() }] : [];
+  return partsAt(text, heads);
+}
+
+/**
+ * Découpe un document de corrigé : sur ses titres de corrigé (« Solution n », « Corrigé n »), qui l'emportent
+ * sur des énoncés recopiés, sinon comme une feuille. Sans aucun titre : rien, pour que le corrigé entier ne
+ * soit jamais apparié par numéro à un seul exercice (il livrerait ceux de tous les autres, D7).
+ */
+export function splitSolutions(text: string): Part[] {
+  const solutions = headsOf(text, NUMBERED_SOLUTION);
+  const exercises = solutions.length ? solutions : headsOf(text, EXERCISE_HEADING);
+  const heads = exercises.length ? exercises : lineHeads(text, QUESTION_HEADING);
+  return heads.length ? partsAt(text, heads) : [];
+}
+
+/**
+ * Le texte de chaque titre jusqu'au suivant. Un numéro déjà vu (corrigé recopié en fin de feuille, rappel)
+ * clôt la partie en cours et son texte n'appartient à aucune.
+ */
+function partsAt(text: string, heads: Head[]): Part[] {
   const seen = new Set<number>();
   const parts: Part[] = [];
   heads.forEach((h, i) => {
@@ -171,7 +220,11 @@ function findSheet(ref: string | number, all: Source[]): Source {
   const r = String(ref).trim().replace(/^#/, "");
   const byId = /^\d+$/.test(r) ? all.find((x) => x.id === Number(r)) : undefined;
   const needle = normalize(String(ref).trim());
-  const hits = byId ? [byId] : all.filter((s) => normalize(s.title).includes(needle) || normalize(s.path).includes(needle));
+  // Par mots aussi : le titre donné par l'assistant (« Serie 1 thermo ») pour le fichier rangé (« Serie_1_thermo.md »).
+  const asWords = (x: string) => ` ${words(x.replace(/\.[a-z0-9]{2,4}$/i, "")).join(" ")} `;
+  const wordNeedle = asWords(String(ref));
+  const byWords = (x: string) => wordNeedle.trim() !== "" && asWords(x).includes(wordNeedle);
+  const hits = byId ? [byId] : all.filter((s) => normalize(s.title).includes(needle) || normalize(s.path).includes(needle) || byWords(s.title) || byWords(s.path.split("/").pop() ?? ""));
   const sheets = hits.filter((s) => !isSolution(s));
   if (sheets.length === 1) return sheets[0];
   if (hits.length && !sheets.length) throw new ExerciseError(400, `"${ref}" is a solution document; give the exercise sheet instead.`);
@@ -209,11 +262,13 @@ async function loadSheet(sheetRef: string | number): Promise<LoadedSheet> {
   if (!parts.length) throw new ExerciseError(409, `#${sheet.id} ${sheet.title} has no extracted text yet (still being indexed, or a scan without text).`);
   const sol = solutionOf(sheet, all);
   const solText = sol ? await textOf(sol.id) : "";
-  const solParts = splitExercises(solText);
+  const solParts = splitSolutions(solText);
+  // Feuille d'un seul exercice : son corrigé, même sans titre (ou sous un autre numéro).
+  const single = parts.length === 1 && solParts.length <= 1 && solText.trim() ? (solParts[0]?.text ?? solText.trim()) : null;
   return {
     sheet,
     parts: parts.map((p) => {
-      const solution = solParts.find((s) => s.n === p.n)?.text ?? (parts.length === 1 && solParts.length === 1 ? solParts[0].text : null);
+      const solution = solParts.find((s) => s.n === p.n)?.text ?? single;
       return { n: p.n, label: p.label, statement: stripInlineSolution(p.text), solution, guardAgainst: solution ?? (solText.trim() || null) };
     }),
   };

@@ -398,3 +398,23 @@ test("D9 : avec la facturation, le tuteur est réservé à Pro", async () => {
     delete process.env.BILLING_ENABLED;
   }
 });
+
+test("D7, banque d'exercices en PDF sans retours à la ligne : reveal_solution de l'exercice 1 ne livre que son corrigé, l'exercice 2 a le sien", async () => {
+  await seedSources(ALICE, "PROB-1", [
+    { title: "Banque 9", text: "Banque 9 Exercise 1 Combien de mots de passe de 8 symboles parmi 66 ? Exercise 2 Combien de plaques à deux lettres et trois chiffres ?" },
+    { title: "Banque 9 solutions", text: "Banque 9 Solution 1 Le produit cartésien donne 66 puissance 8 mots de passe distincts. Solution 2 Par la règle du produit on obtient 26 au carré fois 10 au cube plaques." },
+  ]);
+  const ex2 = out<Exercise>(await call(alice, "get_exercise", { course: "PROB-1", sheet: "Banque 9", exercise: 2 }));
+  assert.deepEqual(ex2.exercises, [1, 2]);
+  assert.equal(ex2.official_solution_on_cortex, true, "l'exercice 2 a son corrigé");
+  await call(alice, "get_hint", { course: "PROB-1", sheet: "Banque 9", exercise: 1, level: 1, attempt: "J'ai trouvé 8 puissance 66." });
+  const r = out<{ solution: string }>(await call(alice, "reveal_solution", { course: "PROB-1", sheet: "Banque 9", exercise: 1 }));
+  assert.match(r.solution, /66 puissance 8/);
+  assert.doesNotMatch(r.solution, /10 au cube/, "le corrigé de l'exercice 2 reste sur Cortex");
+});
+
+test("feuille ajoutée en texte : retrouvée par le titre que l'assistant lui a donné (« Feuille 4 proba » pour Feuille_4_proba.md)", async () => {
+  await seedSources(ALICE, "PROB-1", [{ title: "Feuille_4_proba.md", text: "Exercice 1\nCalculer Var(X).\nExercice 2\nCalculer Cov(X, Y)." }]);
+  const ex = out<Exercise>(await call(alice, "get_exercise", { course: "PROB-1", sheet: "Feuille 4 proba", exercise: 2 }));
+  assert.match(ex.statement, /Cov\(X, Y\)/);
+});
