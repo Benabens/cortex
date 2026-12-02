@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { nowStr, q } from "@/db/q";
-import { NOTE_MAX_BYTES, checkNote, conflictPath, normalizeNotePath, type NoteProblem, type NoteType } from "./note-format";
+import { normalize, tokenize } from "@/lib/text";
+import { NOTE_MAX_BYTES, checkNote, conflictPath, normalizeNotePath, type NoteProblem, type NoteType, noteBody, noteTitle } from "./note-format";
 
 /**
  * COPIE DES NOTES DE L'ÉTUDIANT CHEZ CORTEX (B6-B9, méthode) — dans le schéma du cours (tenant),
@@ -50,6 +51,7 @@ function isoOrNull(raw: string | undefined): string | null {
 
 async function ready(): Promise<void> {
   await q.ensureTable("course_notes");
+  await q.ensureColumns("course_notes", ["text_norm"]);
 }
 
 export async function listNotes(): Promise<NoteMeta[]> {
@@ -75,11 +77,37 @@ async function put(path: string, content: string, origin: NoteOrigin, mtime: str
   const c = checkNote(path, content);
   if ("problem" in c) throw new NotesError(400, c.problem.code, c.problem.message);
   await q.run(
-    `INSERT INTO course_notes (path, content, type, matiere, semaine, maj, hash, bytes, updated_at, mtime, origin) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+    `INSERT INTO course_notes (path, content, type, matiere, semaine, maj, hash, bytes, updated_at, mtime, origin, text_norm) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT (path) DO UPDATE SET content = excluded.content, type = excluded.type, matiere = excluded.matiere, semaine = excluded.semaine,
-         maj = excluded.maj, hash = excluded.hash, bytes = excluded.bytes, updated_at = excluded.updated_at, mtime = excluded.mtime, origin = excluded.origin`,
-    c.path, content, c.header.type, c.header.matiere, c.header.semaine, c.header.maj, sha256(content), Buffer.byteLength(content, "utf8"), at, mtime, origin,
+         maj = excluded.maj, hash = excluded.hash, bytes = excluded.bytes, updated_at = excluded.updated_at, mtime = excluded.mtime, origin = excluded.origin,
+         text_norm = excluded.text_norm`,
+    c.path, content, c.header.type, c.header.matiere, c.header.semaine, c.header.maj, sha256(content), Buffer.byteLength(content, "utf8"), at, mtime, origin, normalize(content),
   );
+}
+
+/** `body` : la note sans son en-tête YAML (un extrait ne montre jamais l'en-tête). */
+export type NoteHit = { path: string; type: NoteType; title: string | null; body: string };
+
+/**
+ * Recherche dans la copie des notes (B22) : tous les mots, sans accents ni casse, sur l'ombre
+ * `text_norm` ; les plus récentes d'abord. Les copies mises de côté par un conflit n'y sont pas
+ * (la version gardée au chemin suffit). Une note copiée avant l'ombre la reçoit ici.
+ */
+export async function searchNotes(query: string, limit = 10): Promise<NoteHit[]> {
+  const terms = [...new Set(tokenize(query, 2))].slice(0, 8);
+  if (!terms.length) return [];
+  await ready();
+  for (let i = 0; i < NOTES_MAX_FILES; i += 50) {
+    const stale = await q.all<{ path: string; content: string }>(`SELECT path, content FROM course_notes WHERE text_norm IS NULL LIMIT 50`);
+    for (const r of stale) await q.run(`UPDATE course_notes SET text_norm = ? WHERE path = ?`, normalize(r.content), r.path);
+    if (stale.length < 50) break;
+  }
+  // Les termes ne gardent que lettres et chiffres : aucun joker de LIKE ne peut s'y glisser.
+  const rows = await q.all<{ path: string; type: NoteType; content: string }>(
+    `SELECT path, type, content FROM course_notes WHERE type <> 'conflit' AND ${terms.map(() => "text_norm LIKE ?").join(" AND ")} ORDER BY updated_at DESC, path LIMIT ?`,
+    ...terms.map((t) => `%${t}%`), limit,
+  );
+  return rows.map((r) => ({ path: r.path, type: r.type, title: noteTitle(r.content), body: noteBody(r.content) }));
 }
 
 /** Place restante dans le cours pour `adding` octets de plus sur `newFiles` fichiers nouveaux. */
@@ -156,8 +184,26 @@ export async function syncNotes(files: SyncFile[]): Promise<SyncReport> {
       report.conflicts.push({ path: c.path, kept_as: keptAs, winner: localWins ? "local" : "cortex" });
     });
   }
+  const accepted = files.length - report.rejected.length;
+  if (accepted > 0) {
+    await q.ensureTable("notes_syncs");
+    await q.insert(`INSERT INTO notes_syncs (at, files) VALUES (?, ?)`, nowStr(), accepted);
+  }
   report.to_pull = await toPull();
   return report;
+}
+
+/**
+ * Date de la dernière synchro depuis l'ordinateur (B24) : le dernier appel qui a accepté un fichier ; pour une
+ * copie d'avant ce journal des appels, la dernière note reçue de l'ordinateur.
+ */
+export async function lastSync(): Promise<string | null> {
+  await ready();
+  await q.ensureTable("notes_syncs");
+  const call = await q.get<{ at: string | null }>(`SELECT max(at) at FROM notes_syncs`);
+  if (call?.at) return call.at;
+  const note = await q.get<{ at: string | null }>(`SELECT max(updated_at) at FROM course_notes WHERE origin = 'local' AND type <> 'conflit'`);
+  return note?.at ?? null;
 }
 
 /** Copies que l'ordinateur n'a pas encore (écrites ici ou mises de côté par un conflit). */

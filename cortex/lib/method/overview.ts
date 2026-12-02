@@ -131,14 +131,38 @@ export async function semesterOverview(userId: string, day = todayDate()): Promi
   };
 }
 
+/**
+ * L'action du jour d'une matière, en données : l'app la traduit (B25), l'assistant en reçoit la ligne
+ * avec l'outil qui la fait (`todayLine`). Une seule règle pour les deux.
+ */
+export type NextAction =
+  | { kind: "exam_soon"; days: number }
+  | { kind: "not_on_cortex" }
+  | { kind: "no_sheets" }
+  | { kind: "next_sheet"; sheet: { id: number; title: string } }
+  | { kind: "redo_missed"; missed: number }
+  | { kind: "past_exams" };
+
+export function nextAction(c: CourseOverview): NextAction {
+  const d = c.exam.days_left;
+  if (d != null && d <= 3) return { kind: "exam_soon", days: d };
+  if (!c.sheets) return { kind: "not_on_cortex" };
+  if (!c.sheets.total) return { kind: "no_sheets" };
+  if (c.sheets.next_sheet) return { kind: "next_sheet", sheet: c.sheets.next_sheet };
+  if (c.sheets.missed_exercises) return { kind: "redo_missed", missed: c.sheets.missed_exercises };
+  return { kind: "past_exams" };
+}
+
 /** Une ligne d'action concrète pour aujourd'hui, avec l'outil qui la fait. */
 function todayLine(c: CourseOverview): string {
   const name = c.course.code ? `${c.course.code} ${c.course.name}` : c.course.name;
-  const d = c.exam.days_left;
-  if (d != null && d <= 3) return `${name}: exam in ${d} day(s) — a mock exam (generate_mock_exam) and the top 5 of the error log.`;
-  if (!c.sheets) return `${name}: not on Cortex yet — create the course and collect its materials (onboarding role).`;
-  if (!c.sheets.total) return `${name}: no exercise sheet on Cortex — collect this week's sheet and its solution (request_upload).`;
-  if (c.sheets.next_sheet) return `${name}: next sheet #${c.sheets.next_sheet.id} — prepare it (prepare_series), then exercise 1 (get_exercise).`;
-  if (c.sheets.missed_exercises) return `${name}: every sheet started — redo the ${c.sheets.missed_exercises} missed exercise(s) without the solution.`;
-  return `${name}: sheets done — practise on past exams (generate_mock_exam).`;
+  const a = nextAction(c);
+  switch (a.kind) {
+    case "exam_soon": return `${name}: exam in ${a.days} day(s) — a mock exam (generate_mock_exam) and the top 5 of the error log.`;
+    case "not_on_cortex": return `${name}: not on Cortex yet — create the course and collect its materials (onboarding role).`;
+    case "no_sheets": return `${name}: no exercise sheet on Cortex — collect this week's sheet and its solution (request_upload).`;
+    case "next_sheet": return `${name}: next sheet #${a.sheet.id} — prepare it (prepare_series), then exercise 1 (get_exercise).`;
+    case "redo_missed": return `${name}: every sheet started — redo the ${a.missed} missed exercise(s) without the solution.`;
+    case "past_exams": return `${name}: sheets done — practise on past exams (generate_mock_exam).`;
+  }
 }

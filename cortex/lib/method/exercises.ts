@@ -1,6 +1,7 @@
 import { q } from "@/db/q";
 import { isSolutionName } from "@/lib/exam-names";
 import { FIELD_LIMITS } from "@/lib/field-limits";
+import { journalEntry } from "./error-log";
 import { today } from "./note-format";
 import { normalize } from "@/lib/text";
 
@@ -154,7 +155,7 @@ async function textOf(id: number): Promise<string> {
 }
 
 /** Corrigé : un mot de corrigé dans le nom (lib/exam-names), ou « sol » isolé (« serie3_sol.pdf »). */
-const isSolution = (s: { title: string; path: string }) => isSolutionName(`${s.title} ${s.path}`) || /(?:^|[^\p{L}])sols?(?:[^\p{L}]|$)/iu.test(`${s.title} ${s.path}`);
+export const isSolution = (s: { title: string; path: string }) => isSolutionName(`${s.title} ${s.path}`) || /(?:^|[^\p{L}])sols?(?:[^\p{L}]|$)/iu.test(`${s.title} ${s.path}`);
 
 /**
  * Le corrigé d'une feuille d'exercices (D7) : il reste sur Cortex jusqu'à reveal_solution, donc hors de
@@ -274,16 +275,6 @@ export async function recordAttempt(sheetId: number, n: number, a: { kind: Attem
 export async function attemptsOf(sheetId: number, n: number): Promise<Array<{ kind: AttemptKind; verdict: string | null; answer: string | null; created_at: string }>> {
   await attemptsReady();
   return q.all(`SELECT kind, verdict, answer, created_at FROM exercise_attempts WHERE sheet_id = ? AND n = ? ORDER BY id`, sheetId, n);
-}
-
-/**
- * Entrée prête pour `notes/journal-erreurs.md` : ✗ ce que l'étudiant a écrit · ✓ l'attendu · ⇒ la règle.
- * `expected` absent (corrigé pas encore révélé) : l'attendu renvoie à reveal_solution.
- */
-export function journalEntry(e: { day: string; sheet: SheetRef; n: number; wrote: string; expected?: string | null; rule: string }): string {
-  const one = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
-  const expected = e.expected?.trim() ? one(e.expected, 300) : "(reveal_solution)";
-  return `- ${e.day} · ${one(e.sheet.title, 80)}, ex. ${e.n} — ✗ ${one(e.wrote, 300) || "?"} · ✓ ${expected} · ⇒ ${one(e.rule, 300) || "?"} (×1)`;
 }
 
 /**

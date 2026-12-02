@@ -58,7 +58,7 @@ test("instantané des descriptions d'outils (régénérer avec UPDATE_MCP_DESCRI
   }
   const saved = JSON.parse(fs.readFileSync(SNAPSHOT, "utf8")) as Record<string, string>;
   assert.deepEqual(now, saved, "descriptions modifiées : relire puis régénérer l'instantané");
-  assert.equal(Object.keys(now).length, 32);
+  assert.equal(Object.keys(now).length, 34);
 });
 
 test("aucun coût chiffré dans les descriptions d'outils ni dans celles de leurs champs", async () => {

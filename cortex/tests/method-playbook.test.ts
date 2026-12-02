@@ -17,7 +17,7 @@ const DIR = path.join(process.cwd(), "lib", "method", "playbook");
 const files = fs.readdirSync(DIR).filter((f) => f.endsWith(".md"));
 
 /** Identifiants snake_case du playbook qui ne sont pas des outils (champs de sortie, noms de fichiers). */
-const NOT_TOOLS = new Set(["night_task", "to_pull", "base_hash", "next_offset", "upload_url", "confirmation_token", "cortex_course", "genere_par", "journal_entry"]);
+const NOT_TOOLS = new Set(["night_task", "to_pull", "base_hash", "next_offset", "upload_url", "confirmation_token", "cortex_course", "genere_par", "journal_entry", "error_log", "what_comes_up"]);
 
 test("chaque rôle a le contenu minimal de la spec, et le compte rendu standard est commun", () => {
   for (const role of ROLES) {

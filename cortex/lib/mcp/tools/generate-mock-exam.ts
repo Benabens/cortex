@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 import { reportFormatRequired } from "@/lib/failure-report";
-import { getPlanChapters, type PlanChapter } from "@/lib/course-plan";
+import { findChapter, getPlanChapters } from "@/lib/course-plan";
 import { FIELD_LIMITS } from "@/lib/field-limits";
 import { BLOCKS_MAX, EXERCISES_MAX as WRITTEN_MAX, QCM_MAX as MCQ_MAX, resolveExamFormat } from "@/lib/exam-format";
 import { mockExamJob, startGenerationJob } from "@/lib/generation";
@@ -8,6 +8,7 @@ import { activeJob, costForJob } from "@/lib/jobs";
 import { log } from "@/lib/metrics";
 import { redactMessage } from "@/lib/observability";
 import { errorText } from "@/lib/i18n/user-error";
+import { TARGET_SOURCES, TargetEmptyError, withTargetFocus } from "@/lib/method/targets";
 import { clip } from "../content";
 import { courseLabel } from "../courses";
 import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, examFormatOf, generationStatus, quoteSchema, quoteSummary } from "../schemas";
@@ -31,14 +32,6 @@ const output = z.object({
   }).nullable(),
 });
 
-/** Chapitre du plan désigné par son numéro (ordre ou n° de cours) ou par son titre. */
-function findChapter(chapters: PlanChapter[], ref: string): PlanChapter | undefined {
-  const r = ref.trim().toLowerCase().replace(/^(chapitre|chapter|ch\.?|cours|lecture|l)\s*/i, "");
-  const n = Number(r);
-  if (Number.isInteger(n) && n > 0) return chapters.find((c) => c.lectureNo === n) ?? chapters.find((c) => c.seq === n);
-  return chapters.find((c) => c.title.toLowerCase() === r) ?? chapters.find((c) => c.title.toLowerCase().includes(r));
-}
-
 export default defineTool({
   name: "generate_mock_exam",
   title: "Generate a mock exam",
@@ -49,6 +42,7 @@ export default defineTool({
     "format sets the type for THIS exam only (mcq = multiple-choice questions only) and takes precedence over the course's format, which is only the default. " +
     "chapter (from the course plan, e.g. \"3\") or focus adds an emphasis on a THEME, never a format (\"20 MCQ\" in focus does not make a multiple-choice exam): " +
     "1-2 questions target it, the rest keeps the exam's balance. " +
+    "target adds the student's own themes as that emphasis: error_log (the costliest rules of notes/journal-erreurs.md) or what_comes_up (the traps of notes/ce-qui-tombe.md), as synced to Cortex. " +
     paidCall("generation") +
     // Job 17 (14/11/2026, HUM-285) : 20 QCM ont pris 35 min, hors de l'ancienne annonce (10-20) —
     // élargie plutôt que resserrée tant qu'un examen chargé (beaucoup de questions, doublons à
@@ -62,6 +56,7 @@ export default defineTool({
     chapter: z.union([z.number().int().positive(), z.string().min(1).max(160)]).optional()
       .describe("Chapter of the course plan to emphasise: its number (3) or title. See get_study_plan for the chapters."),
     focus: z.string().min(1).max(FIELD_LIMITS.focus).optional().describe("Free THEMATIC emphasis, e.g. \"eigenvalues and diagonalisation\" (a topic, not a format)."),
+    target: z.enum(TARGET_SOURCES).optional().describe("Emphasis taken from the student's notes: error_log (top 3 rules of the error log) or what_comes_up (top 3 traps of what comes up). Combined with chapter and focus."),
     format: z.enum(["written", "mcq", "composite"]).optional()
       .describe("Explicit format for THIS exam when the student asks for it: written (exercises), mcq (multiple-choice questions ONLY, no open question) or composite (each question = a short scenario or code excerpt followed by 3-6 sub-questions mixing single choice, code reading and short answers). Wins over the course's exam format, past exams included, which is only the default."),
     exercise_count: z.number().int().min(1).max(MCQ_MAX).optional()
@@ -78,7 +73,10 @@ export default defineTool({
         if (!ch) throw new ToolError("not_found", `Chapter “${clip(ref, 60)}” was not found in this course plan. get_study_plan lists the available chapters.`);
         chapterFocus = clip(`Chapter ${ch.lectureNo ?? ch.seq}: ${ch.title}${ch.subtitle ? ` (${ch.subtitle})` : ""}`, 220);
       }
-      const focus = [chapterFocus, args.focus?.trim()].filter(Boolean).join(", ") || null;
+      const focus = await withTargetFocus([chapterFocus, args.focus?.trim()].filter(Boolean).join(", "), args.target).catch((e) => {
+        if (e instanceof TargetEmptyError) throw new ToolError("invalid_input", `${e.message}, or use “focus”.`);
+        throw e;
+      });
       // Même règle que la route : un sujet trop long est refusé, jamais tronqué en silence.
       if (focus && focus.length > FIELD_LIMITS.focus) {
         throw new ToolError("invalid_input", `The requested focus exceeds ${FIELD_LIMITS.focus} characters. Shorten “focus”.`);

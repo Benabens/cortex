@@ -166,6 +166,19 @@ export default async function AssistantsPage() {
             </div>
           </section>
 
+          <section className="d2-card p-5 sm:p-6" aria-labelledby="start-title">
+            <h2 id="start-title" className="text-xl font-semibold text-ink-1">{t("assistants.startTitle")}</h2>
+            <p className="mt-1 max-w-2xl text-[0.9rem] text-ink-2">{t("assistants.startHint")}</p>
+            <ul className="mt-4 flex max-w-3xl flex-col gap-2 text-[0.88rem] leading-relaxed text-ink-2">
+              <li><span className="font-semibold text-ink-1">{t("assistants.startClaudeName")}</span>{t("assistants.startSep")}{t("assistants.startClaude")}</li>
+              <li><span className="font-semibold text-ink-1">{t("assistants.startChatGPTName")}</span>{t("assistants.startSep")}{t("assistants.startChatGPT")}</li>
+            </ul>
+            <div className="mt-4 flex items-start gap-2 rounded-lg border border-line bg-surface-2/60 p-2 pl-4">
+              <p id="start-phrase" className="min-w-0 flex-1 break-words py-1.5 text-[0.9rem] leading-relaxed text-ink-1">{t("assistants.startPhrase")}</p>
+              <CopyButton text={t("assistants.startPhrase")} label={t("assistants.copyStart")} selectId="start-phrase" />
+            </div>
+          </section>
+
           <section className="d2-card p-5 sm:p-6" aria-labelledby="prompt-title">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">

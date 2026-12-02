@@ -1,5 +1,6 @@
 import * as z from "zod/v4";
-import { journalEntry, revealSolution } from "@/lib/method/exercises";
+import { journalEntry } from "@/lib/method/error-log";
+import { revealSolution } from "@/lib/method/exercises";
 import { today } from "@/lib/method/note-format";
 import { courseArg, courseRef, courseRefOf, exerciseArg, sheetArg, sheetRef } from "../schemas";
 import { defineTool } from "../tool";

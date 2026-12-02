@@ -600,7 +600,9 @@
     "exams": "Examens",
     "practice": "Entraînement",
     "sources": "Sources",
-    "account": "Compte"
+    "account": "Compte",
+    "folder": "Dossier",
+    "semester": "Semestre"
   },
   "imageTextArea": {
     "previewAlt": "Aperçu de l’image jointe",
@@ -713,7 +715,16 @@
         "done": "Copié",
         "manual": "Sélectionné : ⌘C",
         "copy": "Copier"
-      }
+      },
+      "startTitle": "Démarrer la méthode",
+      "startHint": "Une fois Cortex connecté, la première séance crée ta fiche et ton dossier matière, puis te dit quoi faire aujourd’hui.",
+      "startClaude": "choisis le prompt « Set up Cortex » du connecteur Cortex (menu +), ou colle la phrase ci-dessous dans une nouvelle conversation.",
+      "startChatGPT": "active Cortex dans une nouvelle conversation, puis colle la phrase ci-dessous.",
+      "startPhrase": "Lance l’onboarding de Cortex : appelle start_session avec le rôle onboarding, puis guide-moi pas à pas.",
+      "copyStart": "Copier la phrase",
+      "startSep": " : ",
+      "startClaudeName": "Claude",
+      "startChatGPTName": "ChatGPT"
     },
     "billing": {
       "loadFailed": "Impossible de charger ton solde",
@@ -933,6 +944,8 @@
     "prepareSeries": "Prépare une série : cours à revoir, méthode sans les résultats, pièges.",
     "generateFigure": "Dessine un schéma d’un exercice ou d’une notion, sans la réponse.",
     "getSemesterOverview": "Fait le point sur toutes tes matières : retard, risque, et quoi faire aujourd’hui.",
+    "buildRevisionPage": "Prépare une page de révision dans l’un des 8 formats (cheat sheet, box, corrigé commenté…) à partir de ton cours.",
+    "renderCheatSheet": "Met ta cheat sheet en page, en PDF sur deux colonnes.",
     "syncCourse": "Copie tes notes de cours (fichiers .md sur ton ordinateur) chez Cortex, sans jamais perdre une version.",
     "writeCourseFile": "Écrit une note de cours dans la copie de Cortex quand ton assistant n'accède pas à tes fichiers (téléphone, web)."
   },
@@ -1985,5 +1998,96 @@
     "doneLabel": "fait",
     "todoLabel": "à faire",
     "hide": "Masquer les premiers pas"
+  },
+  "folder": {
+    "title": "Dossier matière",
+    "description": "La copie de tes notes, telle que ton assistant l’a synchronisée. Lecture seule : les fichiers se modifient chez toi.",
+    "lastSync": "Dernière synchro : {when}",
+    "neverSynced": "Jamais synchronisé depuis ton ordinateur",
+    "export": "Télécharger le dossier (.zip)",
+    "loading": "Chargement du dossier",
+    "loadFailed": "Le dossier n’a pas pu être chargé.",
+    "loadHint": "Vérifie ta connexion, puis réessaie.",
+    "emptyTitle": "Aucune note synchronisée pour ce cours",
+    "emptyBody": "Ton assistant crée ton dossier matière pendant l’onboarding, puis en envoie une copie à Cortex à chaque fin de séance. Connecte-le pour commencer.",
+    "connect": "Connecter ton assistant",
+    "pick": "Note à afficher",
+    "pickHint": "Choisis une note dans la liste.",
+    "listLabel": "Notes du dossier",
+    "toPull": "à rapatrier",
+    "updated": "Mise à jour le {when}",
+    "retestTitle": "À retester d’abord",
+    "retestHint": "Les règles de ton journal, classées par coût : les erreurs qui reviennent passent devant.",
+    "count": "{n, plural, one {# fois} other {# fois}}",
+    "week": "S{n}",
+    "key": {
+      "readme": "Lis-moi",
+      "avancement": "Avancement",
+      "a-revoir": "À revoir",
+      "journal-erreurs": "Journal d’erreurs",
+      "ce-qui-tombe": "Ce qui tombe",
+      "infos-cours": "Infos du cours"
+    },
+    "group": {
+      "key": "Notes clés",
+      "notes": "Notes",
+      "cours": "Cours",
+      "series": "Séries",
+      "annales": "Annales",
+      "fiches": "Fiches",
+      "other": "Autres"
+    }
+  },
+  "semester": {
+    "metaTitle": "Le semestre",
+    "title": "Le semestre",
+    "description": "Toutes tes matières : examen, retard réel, risque, et quoi faire aujourd’hui.",
+    "week": "Semaine {n} du semestre",
+    "weeklyHours": "{n} h par semaine",
+    "rhythm": "Rythme : {rhythm}",
+    "todayTitle": "Aujourd’hui",
+    "coursesTitle": "Toutes les matières",
+    "course": "Matière",
+    "exam": "Examen",
+    "sheets": "Feuilles",
+    "lastExercise": "Dernier exercice",
+    "behind": "Retard",
+    "hours": "Heures restantes",
+    "risk": "Risque",
+    "noDate": "date inconnue",
+    "inDays": "{n, plural, =0 {aujourd’hui} one {dans # jour} other {dans # jours}}",
+    "sheetsWorked": "{worked} / {total}",
+    "missed": "{n, plural, one {# raté} other {# ratés}}",
+    "daysAgo": "{n, plural, =0 {aujourd’hui} one {il y a # jour} other {il y a # jours}}",
+    "weeksBehind": "{n, plural, =0 {à jour} one {# semaine} other {# semaines}}",
+    "hoursValue": "{n} h",
+    "none": "—",
+    "notOnCortex": "pas encore sur Cortex",
+    "riskLabel": {
+      "high": "élevé",
+      "medium": "moyen",
+      "low": "faible",
+      "unknown": "inconnu"
+    },
+    "action": {
+      "exam_soon": "{days, plural, =0 {examen aujourd’hui} one {examen dans # jour} other {examen dans # jours}} : un examen blanc, puis le top 5 du journal d’erreurs.",
+      "not_on_cortex": "pas encore sur Cortex : crée le cours et rassemble ses supports.",
+      "no_sheets": "aucune feuille d’exercices sur Cortex : ajoute celle de la semaine et son corrigé.",
+      "next_sheet": "prochaine feuille, {title} : la préparer, puis l’exercice 1.",
+      "redo_missed": "{n, plural, one {refaire l’exercice raté sans le corrigé.} other {refaire les # exercices ratés sans le corrigé.}}",
+      "past_exams": "feuilles faites : s’entraîner sur les annales (examen blanc)."
+    },
+    "rules": "Heures restantes : feuilles pas encore travaillées × {h} h. Poids / h : crédits de la matière ÷ heures de toutes ses feuilles (0 quand tout est fait) ; à risque égal, la matière qui rapporte le plus par heure passe devant. Risque : les heures restantes face à ta disponibilité d’ici l’examen (ta fiche), partagée entre les matières encore à passer ; au-delà de 100 % élevé, de 70 % moyen. Sans date d’examen ni disponibilité, le risque reste inconnu.",
+    "planTitle": "Le point du semestre fait partie de Pro",
+    "planBody": "Il rassemble toutes tes matières à partir de ta fiche et de ton travail sur Cortex.",
+    "planCta": "Voir mon compte",
+    "emptyTitle": "Aucune matière pour l’instant",
+    "emptyBody": "Ajoute un cours, ou laisse ton assistant créer tes matières pendant l’onboarding.",
+    "addCourse": "Ajouter un cours",
+    "connect": "Connecter ton assistant",
+    "openFolder": "Ouvrir le dossier de {name}",
+    "sep": " : ",
+    "noSheets": "aucune feuille",
+    "pointsPerHour": "Poids / h"
   }
 }

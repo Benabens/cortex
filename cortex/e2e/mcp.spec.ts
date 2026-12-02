@@ -54,7 +54,7 @@ test("MCP OAuth appelle chaque outil et lie les confirmations au bon compte", as
   const alice = await oauthClient(page, `mcp-alice-${Date.now()}`);
   const tools = await alice.client.listTools();
   expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
-    "add_course_source", "check_answer", "compare_with_previous", "create_course", "export_course", "generate_drill", "generate_figure", "generate_mock_exam", "get_account_status", "get_course_file", "get_exercise", "get_hint", "get_job_status", "get_results", "get_semester_overview", "get_student_profile", "get_study_plan", "get_weak_points", "import_exam_calendar", "list_courses", "prepare_course", "prepare_series", "report_question", "request_upload", "reveal_solution", "search_course_materials", "send_upload_chunk", "set_exam_format", "start_session", "sync_course", "update_student_profile", "write_course_file",
+    "add_course_source", "build_revision_page", "check_answer", "compare_with_previous", "create_course", "export_course", "generate_drill", "generate_figure", "generate_mock_exam", "get_account_status", "get_course_file", "get_exercise", "get_hint", "get_job_status", "get_results", "get_semester_overview", "get_student_profile", "get_study_plan", "get_weak_points", "import_exam_calendar", "list_courses", "prepare_course", "prepare_series", "render_cheat_sheet", "report_question", "request_upload", "reveal_solution", "search_course_materials", "send_upload_chunk", "set_exam_format", "start_session", "sync_course", "update_student_profile", "write_course_file",
   ]);
   const args: Record<string, Record<string, unknown>> = {
     add_course_source: { course: alice.course, text: "Les intégrales utilisent des primitives.", title: "Notes E2E", category: "notes" },
@@ -79,6 +79,7 @@ test("MCP OAuth appelle chaque outil et lie les confirmations au bon compte", as
     get_exercise: { course: alice.course, sheet: "1", exercise: 1 }, reveal_solution: { course: alice.course, sheet: "1", exercise: 1 },
     get_hint: { course: alice.course, sheet: "1", exercise: 1, level: 1 }, prepare_series: { course: alice.course, sheet: "1" },
     generate_figure: { course: alice.course, notion: "E2E notion" }, get_semester_overview: {},
+    build_revision_page: { course: alice.course, format: "error_log" }, render_cheat_sheet: { course: alice.course, markdown: "# Fiche E2E\n- $E[X] = np$" },
   };
   // Un vrai ticket pour send_upload_chunk : un morceau sur deux, rien n'est encore rangé.
   const ticket = await alice.client.callTool({ name: "request_upload", arguments: { course: alice.course, filename: "notes-e2e.md", category: "notes" } }) as CallToolResult;
@@ -86,7 +87,7 @@ test("MCP OAuth appelle chaque outil et lie les confirmations au bon compte", as
   const results = new Map<string, CallToolResult>();
   const expectedBusinessErrors = new Set(["check_answer", "generate_drill", "generate_mock_exam", "prepare_course", "report_question"]);
   // La méthode est réservée à Pro (D9) : Alice est au plan gratuit ; lire sa fiche et ses notes reste permis.
-  const methodPro = new Set(["compare_with_previous", "generate_figure", "get_exercise", "get_hint", "get_semester_overview", "import_exam_calendar", "prepare_series", "reveal_solution", "start_session", "sync_course", "update_student_profile", "write_course_file"]);
+  const methodPro = new Set(["build_revision_page", "compare_with_previous", "generate_figure", "get_exercise", "get_hint", "get_semester_overview", "import_exam_calendar", "prepare_series", "render_cheat_sheet", "reveal_solution", "start_session", "sync_course", "update_student_profile", "write_course_file"]);
   for (const tool of tools.tools) {
     const result = await alice.client.callTool({ name: tool.name, arguments: args[tool.name] }) as CallToolResult;
     results.set(tool.name, result); expect(result.content.length).toBeGreaterThan(0);

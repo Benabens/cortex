@@ -21,14 +21,18 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ file
   const { course, denied } = requireCourse(req);
   if (denied) return denied;
   const { file } = await params;
-  if (!/^(exam|qcm)-\d+(-corrige)?\.(pdf|html)$/.test(file)) return new NextResponse("Bad name", { status: 400 });
+  // fiche-<id>.pdf : cheat sheet composée (lib/method/cheat-sheet, B23), PDF seulement.
+  const sheet = /^fiche-(\d+)\.pdf$/.exec(file);
+  if (!sheet && !/^(exam|qcm)-\d+(-corrige)?\.(pdf|html)$/.test(file)) return new NextResponse("Bad name", { status: 400 });
   // OWNERSHIP : avec l'auth active, un artefact n'est servi
   // que si son id existe dans la table exams du TENANT du demandeur (les ids
   // sont séquentiels → sans ce contrôle, énumération triviale des examens des
   // autres users). Dev sans auth : comportement historique.
   if (authEnabled()) {
     const id = Number(file.match(/-(\d+)/)![1]);
-    const owned = await q.get<{ id: number }>(`SELECT id FROM exams WHERE id = ?`, id).catch(() => undefined);
+    const owned = sheet
+      ? await q.get<{ id: number }>(`SELECT id FROM cheat_sheets WHERE id = ? AND file = ?`, id, file).catch(() => undefined)
+      : await q.get<{ id: number }>(`SELECT id FROM exams WHERE id = ?`, id).catch(() => undefined);
     if (!owned) return new NextResponse("Not found", { status: 404 });
   }
   // dossier scopé au cours (cs-202 → data/exams ; autres → data/<id>/exams)

@@ -17,9 +17,11 @@ import getStudentProfile from "./tools/get-student-profile";
 import getStudyPlan from "./tools/get-study-plan";
 import getWeakPoints from "./tools/get-weak-points";
 import importExamCalendar from "./tools/import-exam-calendar";
+import buildRevisionPage from "./tools/build-revision-page";
 import listCourses from "./tools/list-courses";
 import prepareCourse from "./tools/prepare-course";
 import prepareSeries from "./tools/prepare-series";
+import renderCheatSheet from "./tools/render-cheat-sheet";
 import reportQuestion from "./tools/report-question";
 import revealSolution from "./tools/reveal-solution";
 import requestUpload from "./tools/request-upload";
@@ -40,9 +42,9 @@ import type { ToolDef } from "./tool";
  * ou en double fait échouer le démarrage plutôt qu'un appel chez le client.
  */
 const ALL: ToolDef[] = [
-  addCourseSource, checkAnswer, compareWithPrevious, createCourse, exportCourse, generateDrill, generateFigure, generateMockExam, getAccountStatus,
+  addCourseSource, buildRevisionPage, checkAnswer, compareWithPrevious, createCourse, exportCourse, generateDrill, generateFigure, generateMockExam, getAccountStatus,
   getCourseFile, getExercise, getHint, getJobStatus, getResults, getSemesterOverview, getStudentProfile, getStudyPlan, getWeakPoints, importExamCalendar,
-  listCourses, prepareCourse, prepareSeries, reportQuestion, requestUpload, revealSolution, searchCourseMaterials, sendUploadChunk, setExamFormat,
+  listCourses, prepareCourse, prepareSeries, renderCheatSheet, reportQuestion, requestUpload, revealSolution, searchCourseMaterials, sendUploadChunk, setExamFormat,
   startSession, syncCourse, updateStudentProfile, writeCourseFile,
 ] as unknown as ToolDef[];
 
