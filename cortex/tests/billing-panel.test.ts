@@ -100,6 +100,15 @@ test("offres : ce qu'elles ouvrent en plus des crédits (le cloud des fichiers),
   assert.match(old, /Préparer un cours, relire le format de ses annales et chaque génération utilisent des crédits\.<\/p>/);
 });
 
+test("D9 (02/12/2026) : le quota d'imports du jour (Pro, relevé) s'affiche à côté des autres limites", async () => {
+  const costs = { exam: 2, qcm: 1, exercise: 1, assist: 0.1, prepare: 2, format: 1 };
+  const html = await render(base({ costs, quotas: { gen: 3, assist: 20, ingest: 100 }, storageQuotaMb: 200 }));
+  assert.match(html, /Par jour et par compte : 3 générations et 20 aides\. Imports : 100 par jour\. Stockage : 200 Mo de fichiers\./);
+  // Levée (propriétaire, ou DAILY_INGEST_QUOTA_PRO=unlimited) : aucun chiffre inventé.
+  const unlimited = await render(base({ costs, quotas: { gen: 3, assist: 20, ingest: null }, storageQuotaMb: 200 }));
+  assert.ok(!/Imports :/.test(unlimited));
+});
+
 test("abonnement actif : reste / plafond, date de recharge, bouton Gérer, abonnements non re-souscriptibles", async () => {
   const html = await render(base({
     balance: 27, purchased: 10,

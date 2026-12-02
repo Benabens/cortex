@@ -1,14 +1,14 @@
 import crypto from "node:crypto";
 import { currentCourse } from "@/db/client";
 import { currentUser } from "@/db/context";
-import { authRun, authTx } from "@/db/auth-store";
+import { authGet, authRun, authTx } from "@/db/auth-store";
 import { dbDriverName, nowStr } from "@/db/q";
 import { BAD_OUTPUT_CODES, llmErrorCode } from "@/lib/llm/errors";
 import { log } from "@/lib/metrics";
 import { intLimit } from "./env";
 import { defaultProviderName } from "@/lib/llm/config";
 import { expectedJobCostUsd } from "./budget";
-import { billingEnabled, creditCost, ensureLedgerUnit, ensureSignupCredits, lockAccountInTx as lockUser, openSubscriptionWindowInTx } from "./credits";
+import { billingEnabled, creditCost, ensureLedgerUnit, ensureSignupCredits, isProAccount, lockAccountInTx as lockUser, openSubscriptionWindowInTx } from "./credits";
 import { quotaTrackingActive, type GateIssue, type QuotaBucket } from "./guards";
 import { SLOT_MAX_AGE_MS, launchVerdict, maxActiveJobsLimit, readCounterState, readSpendState, type LaunchSpec, type LimitsState } from "./limits";
 import { isOwner } from "./owner";
@@ -188,20 +188,45 @@ export async function releaseQuotaEvent(userId: string, ref: string): Promise<vo
   }
 }
 
-/** Imports (ingestions) par compte et par jour (défaut 20 en déploiement gardé ; « unlimited » pour lever). */
-export function dailyIngestQuota(): number | null {
-  return intLimit("DAILY_INGEST_QUOTA", 20);
+/**
+ * Imports (ingestions) par compte et par jour (audit fuites B3, chiffrage Pro du 02/12/2026).
+ * Gratuit : défaut 20 en déploiement gardé, inchangé. Pro (D9) : défaut 100 — un import coûte
+ * du CPU borné mais aucun crédit ni appel au modèle (voir reserveIngest) ; au pire cas mesuré
+ * (OCR, lib/ocr.ts : CORTEX_OCR_FILE_SECONDS = 240 s par fichier, 2 Go de tas, tarif Railway
+ * ≈ 0,000463 $/vCPU·min + 0,000231 $/Go·min) un import coûte ≈ 0,003 € ; 100/jour pendant 30
+ * jours ≈ 10,2 €/mois, sous les 12,42 €/mois du Pro annuel (le moins cher des deux prix Pro,
+ * lib/billing/stripe-setup) même dans ce pire cas qui ne se produit pas en pratique (l'OCR
+ * n'est pas activé sur cette instance : sans lui, l'extraction réelle mesurée ne coûte que
+ * quelques millisecondes par page). « unlimited » pour lever l'une ou l'autre limite.
+ */
+export function dailyIngestQuota(pro: boolean): number | null {
+  return intLimit(pro ? "DAILY_INGEST_QUOTA_PRO" : "DAILY_INGEST_QUOTA", pro ? 100 : 20);
+}
+
+/** Limite du jour AFFICHÉE au compte (devis, get_account_status, app) : null pour le propriétaire. */
+export async function dailyIngestLimit(userId = currentUser()): Promise<number | null> {
+  if (await isOwner(userId)) return null;
+  return dailyIngestQuota(await isProAccount(userId));
+}
+
+/** Imports déjà faits aujourd'hui par ce compte (affichage seulement ; la réservation recompte sous verrou). */
+export async function usedIngestsToday(userId = currentUser()): Promise<number> {
+  const day = nowStr().slice(0, 10);
+  const r = await authGet<{ n: number }>(`SELECT count(*) n FROM gen_events WHERE user_id = ? AND bucket = 'ingest' AND day = ?`, userId, day);
+  return Number(r?.n ?? 0);
 }
 
 /**
  * RÉSERVATION D'UN IMPORT (audit fuites B3) : l'ingestion ne coûte aucun crédit ni aucun appel
  * au modèle, mais du CPU (pdftoppm, extraction). Elle ne passe donc pas par le verdict de
- * lancement (budget, solde) : seulement par DAILY_INGEST_QUOTA par compte et par jour, compté
- * dans gen_events (bucket « ingest »), sous le verrou du compte. Le propriétaire n'est pas compté.
+ * lancement (budget, solde) : seulement par DAILY_INGEST_QUOTA (ou _PRO, D9) par compte et par
+ * jour, compté dans gen_events (bucket « ingest »), sous le verrou du compte. Le propriétaire
+ * n'est pas compté.
  */
 export async function reserveIngest(ref: string, userId = currentUser(), course = currentCourse()): Promise<Reservation> {
-  const cap = dailyIngestQuota();
-  if (cap === null || (await isOwner(userId))) return { ok: true, ref, costCenti: 0 };
+  if (await isOwner(userId)) return { ok: true, ref, costCenti: 0 };
+  const cap = dailyIngestQuota(await isProAccount(userId));
+  if (cap === null) return { ok: true, ref, costCenti: 0 };
   const t = nowStr();
   const day = t.slice(0, 10);
   return authTx(async (tx): Promise<Reservation> => {

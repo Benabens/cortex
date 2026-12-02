@@ -743,6 +743,7 @@
       "dailyBoth": "Par jour et par compte : {gen, plural, one {{genFormatted} génération} other {{genFormatted} générations}} et {assist, plural, one {{assistFormatted} aide} other {{assistFormatted} aides}}.",
       "dailyGen": "Par jour et par compte : {gen, plural, one {{genFormatted} génération} other {{genFormatted} générations}}.",
       "dailyAssist": "Par jour et par compte : {assist, plural, one {{assistFormatted} aide} other {{assistFormatted} aides}}.",
+      "dailyImports": "Imports : {ingest, plural, one {{ingestFormatted} par jour} other {{ingestFormatted} par jour}}.",
       "storage": "Stockage : {value} Mo de fichiers.",
       "costSummary": "Un examen blanc coûte {exam, plural, one {{examFormatted} crédit} other {{examFormatted} crédits}}, un examen blanc QCM {qcm, plural, one {{qcmFormatted} crédit} other {{qcmFormatted} crédits}}, un exercice {exercise, plural, one {{exerciseFormatted} crédit} other {{exerciseFormatted} crédits}}, une aide (exercice d’entraînement, correction) {assist, plural, one {{assistFormatted} crédit} other {{assistFormatted} crédits}}.",
       "refresh": "Actualiser le solde",

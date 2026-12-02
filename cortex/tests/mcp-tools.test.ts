@@ -429,11 +429,13 @@ test("get_account_status : solde, coûts et quotas du compte", async () => {
   const { client } = await connect(access);
   const r = await call(client, "get_account_status");
   assert.equal(r.isError, undefined, text(r));
-  const s = r.structuredContent as { credits: { balance: number }; costs: { mock_exam: number; drill: number }; quotas: { generations: { used: number } } };
+  const s = r.structuredContent as { credits: { balance: number }; costs: { mock_exam: number; drill: number }; quotas: { generations: { used: number }; imports: { used: number; limit: number | null } } };
   assert.equal(s.credits.balance, 5);
   assert.equal(s.costs.mock_exam, 6);
   assert.equal(s.costs.drill, 0.3);
   assert.equal(s.quotas.generations.used, 0);
+  assert.equal(s.quotas.imports.used, 0);
+  assert.equal(s.quotas.imports.limit, 20, "compte gratuit : DAILY_INGEST_QUOTA (D9 relève ce plafond pour Pro, lib/billing/reserve)");
   await client.close();
 });
 

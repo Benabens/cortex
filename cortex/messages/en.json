@@ -743,6 +743,7 @@
       "dailyBoth": "Per day and account: {gen, plural, one {{genFormatted} generation} other {{genFormatted} generations}} and {assist, plural, one {{assistFormatted} assistance request} other {{assistFormatted} assistance requests}}.",
       "dailyGen": "Per day and account: {gen, plural, one {{genFormatted} generation} other {{genFormatted} generations}}.",
       "dailyAssist": "Per day and account: {assist, plural, one {{assistFormatted} assistance request} other {{assistFormatted} assistance requests}}.",
+      "dailyImports": "Imports: {ingest, plural, one {{ingestFormatted} per day} other {{ingestFormatted} per day}}.",
       "storage": "Storage: {value} MB of files.",
       "costSummary": "A mock exam costs {exam, plural, one {{examFormatted} credit} other {{examFormatted} credits}}, a multiple-choice mock exam {qcm, plural, one {{qcmFormatted} credit} other {{qcmFormatted} credits}}, an exercise {exercise, plural, one {{exerciseFormatted} credit} other {{exerciseFormatted} credits}}, and assistance (practice exercise, marking) {assist, plural, one {{assistFormatted} credit} other {{assistFormatted} credits}}.",
       "refresh": "Refresh balance",

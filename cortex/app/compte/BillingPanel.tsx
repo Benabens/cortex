@@ -59,8 +59,8 @@ type Billing = {
     /** Préparation d'un cours, et relecture du format de ses annales (lancée à la demande, le dépôt est gratuit). */
     prepare?: number; format?: number;
   };
-  /** Limites quotidiennes appliquées au compte (null : levée). */
-  quotas?: { gen: number | null; assist: number | null };
+  /** Limites quotidiennes appliquées au compte (null : levée). Import (D9) : plus haut sur Pro. */
+  quotas?: { gen: number | null; assist: number | null; ingest?: number | null };
   /** Espace de stockage du compte, en Mo (null : pas de plafond). */
   storageQuotaMb?: number | null;
   transactions: Tx[];
@@ -216,8 +216,10 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
     const cost = prepare != null && format != null ? t("usageCosts", { prepare, prepareFormatted: f.number(prepare), format, formatFormatted: f.number(format) }) : t("usageCostsUnknown");
     const gen = data.quotas?.gen;
     const assist = data.quotas?.assist;
+    const ingest = data.quotas?.ingest;
     const daily = gen != null && assist != null ? t("dailyBoth", { gen, genFormatted: f.number(gen), assist, assistFormatted: f.number(assist) }) : gen != null ? t("dailyGen", { gen, genFormatted: f.number(gen) }) : assist != null ? t("dailyAssist", { assist, assistFormatted: f.number(assist) }) : null;
-    return [cost, daily, data.storageQuotaMb == null ? null : t("storage", { value: f.number(data.storageQuotaMb) })].filter(Boolean).join(" ");
+    const imports = ingest == null ? null : t("dailyImports", { ingest, ingestFormatted: f.number(ingest) });
+    return [cost, daily, imports, data.storageQuotaMb == null ? null : t("storage", { value: f.number(data.storageQuotaMb) })].filter(Boolean).join(" ");
   };
   if (!data.billing) {
     return (
