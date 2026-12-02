@@ -383,6 +383,30 @@ test("get_semester_overview sans date d'examen ni fiche : une fiche, une checkli
   // prepare_series (payant) refuse un document qui n'est pas une série, avant tout devis.
   assert.equal(errorCode(await call(bob, "prepare_series", { course: "VIZ-1", sheet: "FICHES" })), "invalid_input");
   assert.equal(errorCode(await call(bob, "prepare_series", { course: "VIZ-1", sheet: "Algo Viz" })), "invalid_input");
+  // Une seule matière datée : le plan se fait, mais la matière sans date ne reçoit aucun job payant.
+  out(await call(bob, "update_student_profile", { changes: [
+    { key: "courses.alg.cortex_course", value: "ALG-1", provenance: "declared" }, { key: "courses.alg.exam.date", value: "2027-01-20", provenance: "declared" },
+  ] }));
+  const mixed = out<Overview>(await call(bob, "get_semester_overview", { day: "2026-12-10" }));
+  const vizLine = mixed.today.find((l) => l.startsWith("VIZ-1"))!;
+  assert.ok(vizLine, mixed.today.join("\n"));
+  assert.doesNotMatch(vizLine, /prepare_series|generate_mock_exam/);
+  assert.match(vizLine, /get_exercise/);
+  assert.match(vizLine, /import_exam_calendar/);
+});
+
+test("get_semester_overview sur un compte sans aucune matière : l'onboarding comme première action", async () => {
+  const { authRun } = await import("../db/auth-store");
+  await authRun(`INSERT INTO users (id, email, name) VALUES (?,?,?)`, "usr_new_overview", "new@example.com", "New");
+  const fresh = await mcp("usr_new_overview");
+  try {
+    const o = out<{ today: string[]; courses: unknown[] }>(await call(fresh, "get_semester_overview", { day: "2026-12-10" }));
+    assert.deepEqual(o.courses, []);
+    assert.equal(o.today.length, 1);
+    assert.match(o.today[0], /onboarding/);
+  } finally {
+    await fresh.close();
+  }
 });
 
 test("D9 : l'indice est compris dans Pro — aucun crédit, aucun devis, mais compté dans le quota d'assistance du jour", async () => {

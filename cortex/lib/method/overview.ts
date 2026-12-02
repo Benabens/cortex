@@ -140,7 +140,7 @@ export async function semesterOverview(userId: string, day = todayDate()): Promi
  * la première action est alors l'onboarding, jamais un job payant choisi au hasard des documents.
  */
 export function needsOnboarding(courses: readonly CourseOverview[]): boolean {
-  return courses.length > 0 && courses.every((c) => c.exam.date == null);
+  return courses.every((c) => c.exam.date == null);
 }
 
 const ONBOARDING_LINE = "No exam date is known yet, so there is no plan to order: run the onboarding first (start_session with role " +
@@ -177,8 +177,13 @@ function todayLine(c: CourseOverview): string {
     case "exam_soon": return `${name}: exam in ${a.days} day(s) — a mock exam (generate_mock_exam) and the top 5 of the error log.`;
     case "not_on_cortex": return `${name}: not on Cortex yet — create the course and collect its materials (onboarding role).`;
     case "no_sheets": return `${name}: no exercise sheet on Cortex — collect this week's sheet and its solution (request_upload).`;
-    case "next_sheet": return `${name}: next sheet #${a.sheet.id} — prepare it (prepare_series), then exercise 1 (get_exercise).`;
+    // Sans date d'examen, rien ne justifie un job payant pour cette matière : l'exercice (gratuit), et la date à obtenir.
+    case "next_sheet": return c.exam.date
+      ? `${name}: next sheet #${a.sheet.id} — prepare it (prepare_series), then exercise 1 (get_exercise).`
+      : `${name}: next sheet #${a.sheet.id} — exercise 1 (get_exercise); its exam date is unknown, add it (import_exam_calendar) before any paid preparation.`;
     case "redo_missed": return `${name}: every sheet started — redo the ${a.missed} missed exercise(s) without the solution.`;
-    case "past_exams": return `${name}: sheets done — practise on past exams (generate_mock_exam).`;
+    case "past_exams": return c.exam.date
+      ? `${name}: sheets done — practise on past exams (generate_mock_exam).`
+      : `${name}: sheets done — add the exam date (import_exam_calendar) before planning past-exam practice.`;
   }
 }

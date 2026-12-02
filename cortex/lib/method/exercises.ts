@@ -290,16 +290,17 @@ export function statementCount(text: string): number {
  *   est une qu'avec au moins deux énoncés numérotés.
  * Reclassement à la lecture : rien n'est réécrit en base, la règle s'applique aussi aux cours déjà ingérés.
  */
-export function isExerciseSheet(s: { type: string; title: string; path: string }, text: string): boolean {
-  if (!SHEET_TYPES.has(s.type) || isSolution(s) || isStudyAidName(nameOf(s))) return false;
-  if (s.type === "serie" && !isWebPage(s)) return true;
-  return statementCount(text) >= 2;
+export function isExerciseSheet(s: SheetDoc, text: string): boolean {
+  const v = sheetVerdict(s);
+  return v === "text" ? statementCount(text) >= 2 : v;
 }
 
-const isWebPage = (s: { path: string }) => /\.html?$/i.test(s.path);
-/** Faut-il lire le texte pour trancher (`isExerciseSheet`) ? */
-const needsText = (s: { type: string; title: string; path: string }) =>
-  SHEET_TYPES.has(s.type) && !isSolution(s) && !isStudyAidName(nameOf(s)) && !(s.type === "serie" && !isWebPage(s));
+type SheetDoc = { type: string; title: string; path: string };
+/** Ce que le nom et le type suffisent à trancher ; « text » : il faut compter les énoncés (`isExerciseSheet`). */
+function sheetVerdict(s: SheetDoc): boolean | "text" {
+  if (!SHEET_TYPES.has(s.type) || isSolution(s) || isStudyAidName(nameOf(s))) return false;
+  return s.type === "serie" && !/\.html?$/i.test(s.path) ? true : "text";
+}
 
 const listing = (xs: SheetRef[]) => xs.slice(0, 20).map((s) => `#${s.id} ${s.title}`).join("; ");
 /** Les mots d'un nom de fichier sans son extension (une extension commence par une lettre : « Serie 3.12 » garde son 12). */
@@ -408,7 +409,7 @@ export async function sheetOf(sheetRef: string | number): Promise<{ sheet: Sheet
 /** Les séries d'exercices du cours (`isExerciseSheet`) ; le texte n'est lu, en une requête, que pour les documents qui en ont besoin. */
 export async function listSheets(): Promise<SheetRef[]> {
   const all = await sources();
-  const ids = all.filter(needsText).map((s) => s.id);
+  const ids = all.filter((s) => sheetVerdict(s) === "text").map((s) => s.id);
   const texts = new Map<number, string>();
   if (ids.length) {
     await q.ensureTable("items");
