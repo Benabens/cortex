@@ -191,13 +191,21 @@ export async function releaseQuotaEvent(userId: string, ref: string): Promise<vo
 /**
  * Imports (ingestions) par compte et par jour (audit fuites B3, chiffrage Pro du 02/12/2026).
  * Gratuit : défaut 20 en déploiement gardé, inchangé. Pro (D9) : défaut 100 — un import coûte
- * du CPU borné mais aucun crédit ni appel au modèle (voir reserveIngest) ; au pire cas mesuré
- * (OCR, lib/ocr.ts : CORTEX_OCR_FILE_SECONDS = 240 s par fichier, 2 Go de tas, tarif Railway
- * ≈ 0,000463 $/vCPU·min + 0,000231 $/Go·min) un import coûte ≈ 0,003 € ; 100/jour pendant 30
- * jours ≈ 10,2 €/mois, sous les 12,42 €/mois du Pro annuel (le moins cher des deux prix Pro,
- * lib/billing/stripe-setup) même dans ce pire cas qui ne se produit pas en pratique (l'OCR
- * n'est pas activé sur cette instance : sans lui, l'extraction réelle mesurée ne coûte que
- * quelques millisecondes par page). « unlimited » pour lever l'une ou l'autre limite.
+ * du CPU borné mais aucun crédit ni appel au modèle (voir reserveIngest).
+ *
+ * Pire cas RETENU : le plus gros document légitime que l'ingestion accepte encore, pas le
+ * coupe-circuit anti-abus. `document-check.ts` refuse tout PDF de plus de `pdfMaxPages()`
+ * (lib/ingest-limits.ts, défaut 1500 pages) avant même l'extraction ; mesuré ici (unpdf,
+ * extractText sur des PDF réels de Cortex, docs/gabarits et docs/examlayout) entre 2,8 et
+ * 26,6 ms/page. Avec une marge large (100 ms/page, ≈4× le plus lent mesuré) sur 1500 pages :
+ * 150 s par import, 1 vCPU + 2 Go de tas, tarif Railway (≈0,000463 $/vCPU·min +
+ * 0,000231 $/Go·min) ≈ 0,0021 €/import. (Le coupe-circuit `INGEST_TIMEOUT_MS`, 20 min, est un
+ * filet anti-abus — bombe de décompression, PDF piégé — pas un coût représentatif : au même
+ * tarif il rendrait même les 20/jour du plan Free "non rentables", ce n'est donc pas la bonne
+ * base de calcul ici.) 100/jour pendant 30 jours ≈ 6,3 €/mois, sous les 12,42 €/mois du Pro
+ * annuel (le moins cher des deux prix Pro, lib/billing/stripe-setup) — marge ≈ 49 %. En
+ * pratique (taille réelle d'un cours, pas le plafond de 1500 pages) le coût mesuré est 10 à
+ * 100× plus bas. « unlimited » pour lever l'une ou l'autre limite.
  */
 export function dailyIngestQuota(pro: boolean): number | null {
   return intLimit(pro ? "DAILY_INGEST_QUOTA_PRO" : "DAILY_INGEST_QUOTA", pro ? 100 : 20);
