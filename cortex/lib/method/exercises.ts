@@ -155,7 +155,7 @@ async function textOf(id: number): Promise<string> {
 }
 
 /** Corrigé : un mot de corrigé dans le nom (lib/exam-names), ou « sol » isolé (« serie3_sol.pdf »). */
-const isSolution = (s: { title: string; path: string }) => isSolutionName(`${s.title} ${s.path}`) || /(?:^|[^\p{L}])sols?(?:[^\p{L}]|$)/iu.test(`${s.title} ${s.path}`);
+export const isSolution = (s: { title: string; path: string }) => isSolutionName(`${s.title} ${s.path}`) || /(?:^|[^\p{L}])sols?(?:[^\p{L}]|$)/iu.test(`${s.title} ${s.path}`);
 
 /**
  * Le corrigé d'une feuille d'exercices (D7) : il reste sur Cortex jusqu'à reveal_solution, donc hors de

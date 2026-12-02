@@ -75,9 +75,22 @@ export function conflictPath(p: string, day: string, taken: (candidate: string) 
   }
 }
 
+/** En-tête YAML en tête de fichier (BOM et fins de ligne Windows tolérés). */
+const HEADER = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+
+/** Le corps d'une note, sans son en-tête YAML. */
+export function noteBody(content: string): string {
+  return content.replace(HEADER, "");
+}
+
+/** Le titre d'une note : son premier titre de niveau 1. */
+export function noteTitle(content: string): string | null {
+  return /^#\s+(.+?)\s*$/m.exec(content)?.[1] ?? null;
+}
+
 /** En-tête YAML minimal : lignes « clé: valeur » entre deux « --- ». Pas de YAML imbriqué. */
 export function parseHeader(content: string): Record<string, string> | null {
-  const m = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
+  const m = HEADER.exec(content);
   if (!m) return null;
   const out: Record<string, string> = {};
   for (const line of m[1].split(/\r?\n/)) {

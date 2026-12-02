@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Download, FileText, Plug } from "lucide-react";
-import { useLocale, useTranslations } from "use-intl/react";
+import { useTranslations } from "use-intl/react";
 import { NoteBlocks } from "@/components/method/NoteBlocks";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -10,27 +10,23 @@ import { LoadError } from "@/components/ui/LoadError";
 import { MathText } from "@/components/ui/MathText";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/primitives";
-import type { FolderEntry, FolderView } from "@/lib/method/folder-view";
+import { useFmt } from "@/lib/i18n/use-fmt";
+import type { FolderEntry, FolderView, NoteFolder } from "@/lib/method/folder-view";
 import { useApi, useCourse, withCourse } from "@/lib/ux/api";
 import { cn } from "@/lib/ux/cn";
 
-/** « AAAA-MM-JJ HH:MM:SS » (UTC, base) → Date. */
-const at = (s: string) => new Date(`${s.replace(" ", "T").slice(0, 19)}Z`);
 const nameOf = (p: string) => p.split("/").pop()!.replace(/\.md$/i, "");
 type KeyNote = "readme" | "avancement" | "a-revoir" | "journal-erreurs" | "ce-qui-tombe" | "infos-cours";
-type Group = "key" | "notes" | "cours" | "series" | "annales" | "fiches" | "other";
-const GROUPS: Group[] = ["notes", "cours", "series", "annales", "fiches"];
-const groupOf = (n: FolderEntry): Group => (n.key ? "key" : GROUPS.includes(n.folder as Group) ? (n.folder as Group) : "other");
+type Group = "key" | NoteFolder | "other";
+const groupOf = (n: FolderEntry): Group => (n.key ? "key" : n.folder || "other");
 
 /** Vue du dossier matière (B24) : la copie des notes synchronisées, en lecture seule (D8). */
 export default function DossierPage() {
   const t = useTranslations("folder");
-  const locale = useLocale();
+  const f = useFmt();
   const { courseId, ready } = useCourse();
   const [selected, setSelected] = useState<string | null>(null);
   const { data, loading, error, refetch } = useApi<FolderView>(`/api/notes${selected ? `?path=${encodeURIComponent(selected)}` : ""}`);
-  const when = (s: string, style: "date" | "datetime" = "date") =>
-    new Intl.DateTimeFormat(locale, style === "date" ? { day: "numeric", month: "short" } : { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(at(s));
   const current = data?.file?.path ?? null;
   const empty = (ready && !courseId) || data?.notes.length === 0;
 
@@ -40,7 +36,7 @@ export default function DossierPage() {
         {data && data.notes.length > 0 && courseId && (
           <div className="flex flex-col items-start gap-2 sm:items-end">
             <p className="text-[0.85rem] text-ink-3">
-              {data.last_sync ? t("lastSync", { when: when(data.last_sync, "datetime") }) : t("neverSynced")}
+              {data.last_sync ? t("lastSync", { when: f.dateTime(data.last_sync) }) : t("neverSynced")}
             </p>
             <Button size="sm" variant="secondary" href={withCourse("/api/notes/export", courseId)}>
               <Download className="size-3.5" strokeWidth={2.25} aria-hidden="true" />
@@ -84,7 +80,7 @@ export default function DossierPage() {
             </select>
           </label>
           <FileList
-            notes={data.notes} current={current} onPick={setSelected} when={when}
+            notes={data.notes} current={current} onPick={setSelected} when={(s) => f.date(s, "short")}
             label={(n) => (n.key ? t(`key.${n.type as KeyNote}`) : nameOf(n.path))}
             groupLabel={(g) => t(`group.${g}`)}
             listLabel={t("listLabel")} week={(n) => t("week", { n })}
@@ -97,7 +93,7 @@ export default function DossierPage() {
                   <code className="min-w-0 break-all font-mono text-[0.82rem] text-ink-3">{data.file.path}</code>
                   <span className="flex items-center gap-2 text-[0.8rem] text-ink-3">
                     {data.file.origin === "cortex" && <Badge size="xs" tone="info">{t("toPull")}</Badge>}
-                    {t("updated", { when: when(data.file.updated_at, "datetime") })}
+                    {t("updated", { when: f.dateTime(data.file.updated_at) })}
                   </span>
                 </header>
                 {data.file.rules && data.file.rules.length > 0 && (

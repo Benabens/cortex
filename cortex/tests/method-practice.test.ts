@@ -136,7 +136,7 @@ async function seedSources(user: string, course: string, docs: Array<{ title: st
     await q.ensureTable("sources");
     await q.ensureTable("items");
     for (const d of docs) {
-      const type = d.title.startsWith("Cours") ? "lecture" : "serie";
+      const type = d.title.startsWith("Cours") ? "lecture" : d.title.startsWith("Final") ? "final" : "serie";
       const sid = Number(await q.insert(`INSERT INTO sources (type, title, path, year, recency_weight) VALUES (?,?,?,?,1)`, type, d.title, `series/${d.title}.pdf`, null));
       const iid = await q.insert(`INSERT INTO items (source_id, type, title, text) VALUES (?,?,?,?)`, sid, "page", d.title, d.text);
       await indexItemForSearch(iid, sid, d.title, d.text);
@@ -144,7 +144,7 @@ async function seedSources(user: string, course: string, docs: Array<{ title: st
   });
 }
 
-test("journal d'erreurs : classé par coût, règles identiques additionnées, lignes sans règle ignorées", () => {
+test("journal d'erreurs : classé par coût, règles identiques additionnées, lignes sans règle ou hors liste ignorées", () => {
   const rules = rankedRules(LOG);
   assert.deepEqual(rules.map((r) => [r.rule, r.count]), [
     ["Variance binomiale : np(1-p), pas np", 3],
@@ -152,6 +152,8 @@ test("journal d'erreurs : classé par coût, règles identiques additionnées, l
   ], "×1 + ×2 de la même règle = 3, et à coût égal la plus récente d'abord");
   assert.equal(rules[1].where, "Serie 4, ex. 1");
   assert.deepEqual(rankedRules("- 2026-12-01 · Feuille, ex. 1 — ✗ a · ✓ b · ⇒ Poser le support"), [{ rule: "Poser le support", count: 1, where: "Feuille, ex. 1", line: 0 }]);
+  // Le modèle du kit « journal d'erreurs » cite le format dans un titre : ce n'est pas une règle.
+  assert.deepEqual(rankedRules("# Journal\n## Entrées (✗ écrit · ✓ attendu · ⇒ règle (×N))\nUn paragraphe ⇒ pas une entrée"), []);
 });
 
 test("ce qui tombe : les pièges et les sections de l'étudiant, jamais le format", () => {
@@ -229,6 +231,25 @@ test("kit d'une page : chemin et en-tête B5, matière du cours sans corrigé, t
   assert.equal(errorCode(await call(alice, "build_revision_page", { course: "PROB-1", format: "visualiser" })), "invalid_input", "le sujet manque");
 });
 
+test("D7 : le kit cours + méthodes montre les annales sans leur corrigé, ni séparé ni intégré", async () => {
+  await seedSources(ALICE, "PROB-1", [
+    { title: "Final 2024", text: "Exercice 1 : Soit X de loi binomiale B(10, 0.3). Calculer la variance de X.\nSolution : Var(X) = 2.1 exactement." },
+    { title: "Final 2024 solutions", text: "Exercice 1 : la variance de la loi binomiale vaut 2.1 exactement, par np(1-p)." },
+  ]);
+  const kit = out<Kit>(await call(alice, "build_revision_page", { course: "PROB-1", format: "lecture_methods", chapter: "loi binomiale variance" }));
+  const exams = kit.material.filter((m) => m.kind === "past_exam");
+  assert.ok(exams.some((m) => m.source === "Final 2024" && /B\(10, 0\.3\)/.test(m.text)), "l'énoncé de l'annale");
+  assert.ok(!exams.some((m) => m.source === "Final 2024 solutions"), "jamais le corrigé d'annale");
+  assert.ok(!JSON.stringify(kit.material).includes("2.1 exactement"), "ni la solution intégrée à l'énoncé");
+});
+
+test("une page qui existe déjà se met à jour sur place (D3) ; une page neuve s'écrit", async () => {
+  const log = out<Kit & { next_step: string }>(await call(alice, "build_revision_page", { course: "PROB-1", format: "error_log" }));
+  assert.match(log.next_step, /already exists[\s\S]*update it in place, keeping every entry/);
+  const fresh = out<Kit & { next_step: string }>(await call(alice, "build_revision_page", { course: "PROB-1", format: "box", topic: "inégalité de Markov" }));
+  assert.match(fresh.next_step, /^Write the page at fiches\/box-inegalite-de-markov\.md/);
+});
+
 test("D7 : le corrigé commenté ne contient un corrigé qu'après réussite ou révélation", async () => {
   const leaks = (v: unknown) => ["4.8", "2.88", "1/6 exactement"].filter((s) => JSON.stringify(v).includes(s));
   const before = out<Kit>(await call(alice, "build_revision_page", { course: "PROB-1", format: "commented_solution", sheet: "Serie 3 2026" }));
@@ -269,6 +290,35 @@ test("cheat sheet : le texte est échappé, la garde passe, et un LaTeX brut ne 
   assert.doesNotMatch(tex, /\\input\{\/etc/);
   assert.doesNotMatch(tex, /(^|[^\\])\\write18/);
   assert.match(tex, /\$E\[X\] = np\$/, "une formule sûre reste une formule");
+});
+
+test("cheat sheet : un échec de composition compte dans le quota du jour et ne renvoie rien du compilateur", async () => {
+  const { inCourseOf } = await import("../lib/mcp/courses");
+  const { examsDir } = await import("../lib/paths");
+  const { CHEAT_SHEETS_PER_DAY } = await import("../lib/method/cheat-sheet");
+  const { today } = await import("../lib/method/note-format");
+  const { q } = await import("../db/q");
+  // Un fichier à la place du dossier des PDF : la composition échoue à coup sûr, avec ou sans tectonic.
+  const dir = await inCourseOf(ALICE, "PROB-1", async () => examsDir());
+  const aside = fs.existsSync(dir) ? `${dir}.aside` : null;
+  if (aside) fs.renameSync(dir, aside);
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  fs.writeFileSync(dir, "pas un dossier");
+  try {
+    await inCourseOf(ALICE, "PROB-1", async () => {
+      await q.ensureTable("cheat_sheets");
+      for (let i = 1; i < CHEAT_SHEETS_PER_DAY; i++) await q.insert(`INSERT INTO cheat_sheets (title, created_at) VALUES ('ancienne', ?)`, `${today()} 00:00:00`);
+    });
+    const failed = await call(alice, "render_cheat_sheet", { course: "PROB-1", markdown: "# Lois\n- $E[X] = np$" });
+    assert.equal(failed.isError, true);
+    assert.match(failed.content?.[0]?.text ?? "", /could not be composed/);
+    assert.doesNotMatch(JSON.stringify(failed), /EEXIST|ENOTDIR|compilation|\/u\/|exams/, "ni chemin ni message du compilateur");
+    assert.equal(errorCode(await call(alice, "render_cheat_sheet", { course: "PROB-1", markdown: "# Lois" })), "quota_exceeded", "la tentative ratée a compté");
+  } finally {
+    fs.rmSync(dir, { force: true });
+    if (aside) fs.renameSync(aside, dir);
+    await inCourseOf(ALICE, "PROB-1", () => q.run(`DELETE FROM cheat_sheets`));
+  }
 });
 
 test("cheat sheet en PDF : servie à son propriétaire seulement (sauté sans tectonic)", async (t) => {

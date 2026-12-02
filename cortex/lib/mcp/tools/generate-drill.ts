@@ -7,9 +7,7 @@ import { activeAssistantJob, getJob, ReservationRefused, type Job } from "@/lib/
 import { log } from "@/lib/metrics";
 import { redactMessage } from "@/lib/observability";
 import { FIELD_LIMITS } from "@/lib/field-limits";
-import { dueConcepts } from "@/lib/schedule";
-import { studyThemes, TARGET_SOURCES, type TargetSource } from "@/lib/method/targets";
-import { topWeaknessTopic } from "@/lib/weaknesses";
+import { drillConcept, TARGET_SOURCES, TargetEmptyError } from "@/lib/method/targets";
 import { clip } from "../content";
 import { courseLabel } from "../courses";
 import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, generationStatus, quoteSchema, quoteSummary } from "../schemas";
@@ -33,27 +31,6 @@ const output = z.object({
     track_with: z.string(),
   }).nullable().describe("When status is started or already_running: the background job that writes the question."),
 });
-
-/**
- * Concept par défaut (B21) : la règle la plus coûteuse du journal d'erreurs, puis le point faible le
- * plus grave, puis un piège de « ce qui tombe », puis le concept le plus en retard en répétition
- * espacée. Avec `target`, seulement cette source-là.
- */
-async function defaultConcept(target?: TargetSource): Promise<string | null> {
-  // Une ligne du journal retouchée à la main peut dépasser la borne d'un concept.
-  const first = async (source: TargetSource) => {
-    const theme = (await studyThemes(source, 1).catch(() => []))[0];
-    return theme ? clip(theme, FIELD_LIMITS.concept) : null;
-  };
-  if (target) return first(target);
-  const weakest = async () => { try { return await topWeaknessTopic(); } catch { return null; } }; // pas encore de table des faiblesses
-  const due = async () => { try { return (await dueConcepts(1))[0] ?? null; } catch { return null; } };
-  for (const next of [() => first("error_log"), weakest, () => first("what_comes_up"), due]) {
-    const concept = await next();
-    if (concept) return concept;
-  }
-  return null;
-}
 
 /** Notion d'un job drill (sa cible JSON), ou null. */
 function conceptOfJob(job: Pick<Job, "target">): string | null {
@@ -83,12 +60,11 @@ export default defineTool({
   output,
   async run(args, ctx) {
     return ctx.inCourse(args.course, async (c) => {
-      const concept = args.concept?.trim() || (await defaultConcept(args.target));
-      if (!concept) {
-        throw new ToolError("invalid_input", args.target
-          ? `Cortex's copy of this course has no ${args.target === "error_log" ? "error log entry (notes/journal-erreurs.md)" : "trap in notes/ce-qui-tombe.md"} yet: sync the course folder with sync_course, or specify the concept with “concept”.`
-          : "This course has no error log entry, tracked weak point or concept due for review. Specify the concept to practise with “concept”.");
-      }
+      const concept = args.concept?.trim() || (await drillConcept(args.target).catch((e) => {
+        if (e instanceof TargetEmptyError) throw new ToolError("invalid_input", `${e.message}, or specify the concept with “concept”.`);
+        throw e;
+      }));
+      if (!concept) throw new ToolError("invalid_input", "This course has no error log entry, tracked weak point or concept due for review. Specify the concept to practise with “concept”.");
       const base = { course: courseRefOf(c), concept: clip(concept, FIELD_LIMITS.concept), confirmation: null, declined: null, drill: null, job: null };
       // Le cours dans la consigne de suivi : les job_id sont numérotés par cours.
       const track = (jobId: number) => ({ job_id: jobId, estimated_minutes: "1-3", track_with: `get_job_status with course="${c.id}" and job_id=${jobId}` });

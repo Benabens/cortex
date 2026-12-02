@@ -2077,7 +2077,7 @@
       "redo_missed": "{n, plural, one {refaire l’exercice raté sans le corrigé.} other {refaire les # exercices ratés sans le corrigé.}}",
       "past_exams": "feuilles faites : s’entraîner sur les annales (examen blanc)."
     },
-    "rules": "Heures restantes : feuilles pas encore travaillées × {h} h. Risque : ces heures face à ta disponibilité d’ici l’examen (ta fiche), partagée entre les matières encore à passer ; au-delà de 100 % élevé, de 70 % moyen. Sans date d’examen ni disponibilité, le risque reste inconnu.",
+    "rules": "Heures restantes : feuilles pas encore travaillées × {h} h. Poids / h : crédits de la matière ÷ heures de toutes ses feuilles (0 quand tout est fait) ; à risque égal, la matière qui rapporte le plus par heure passe devant. Risque : les heures restantes face à ta disponibilité d’ici l’examen (ta fiche), partagée entre les matières encore à passer ; au-delà de 100 % élevé, de 70 % moyen. Sans date d’examen ni disponibilité, le risque reste inconnu.",
     "planTitle": "Le point du semestre fait partie de Pro",
     "planBody": "Il rassemble toutes tes matières à partir de ta fiche et de ton travail sur Cortex.",
     "planCta": "Voir mon compte",
@@ -2087,6 +2087,7 @@
     "connect": "Connecter ton assistant",
     "openFolder": "Ouvrir le dossier de {name}",
     "sep": " : ",
-    "noSheets": "aucune feuille"
+    "noSheets": "aucune feuille",
+    "pointsPerHour": "Poids / h"
   }
 }

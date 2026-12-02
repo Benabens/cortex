@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { nowStr, q } from "@/db/q";
 import { normalize, tokenize } from "@/lib/text";
-import { NOTE_MAX_BYTES, checkNote, conflictPath, normalizeNotePath, type NoteProblem, type NoteType } from "./note-format";
+import { NOTE_MAX_BYTES, checkNote, conflictPath, normalizeNotePath, type NoteProblem, type NoteType, noteBody, noteTitle } from "./note-format";
 
 /**
  * COPIE DES NOTES DE L'ÉTUDIANT CHEZ CORTEX (B6-B9, méthode) — dans le schéma du cours (tenant),
@@ -85,7 +85,8 @@ async function put(path: string, content: string, origin: NoteOrigin, mtime: str
   );
 }
 
-export type NoteHit = { path: string; type: NoteType; title: string | null; content: string };
+/** `body` : la note sans son en-tête YAML (un extrait ne montre jamais l'en-tête). */
+export type NoteHit = { path: string; type: NoteType; title: string | null; body: string };
 
 /**
  * Recherche dans la copie des notes (B22) : tous les mots, sans accents ni casse, sur l'ombre
@@ -106,7 +107,7 @@ export async function searchNotes(query: string, limit = 10): Promise<NoteHit[]>
     `SELECT path, type, content FROM course_notes WHERE type <> 'conflit' AND ${terms.map(() => "text_norm LIKE ?").join(" AND ")} ORDER BY updated_at DESC, path LIMIT ?`,
     ...terms.map((t) => `%${t}%`), limit,
   );
-  return rows.map((r) => ({ ...r, title: /^#\s+(.+?)\s*$/m.exec(r.content)?.[1] ?? null }));
+  return rows.map((r) => ({ path: r.path, type: r.type, title: noteTitle(r.content), body: noteBody(r.content) }));
 }
 
 /** Place restante dans le cours pour `adding` octets de plus sur `newFiles` fichiers nouveaux. */
@@ -183,8 +184,26 @@ export async function syncNotes(files: SyncFile[]): Promise<SyncReport> {
       report.conflicts.push({ path: c.path, kept_as: keptAs, winner: localWins ? "local" : "cortex" });
     });
   }
+  const accepted = files.length - report.rejected.length;
+  if (accepted > 0) {
+    await q.ensureTable("notes_syncs");
+    await q.insert(`INSERT INTO notes_syncs (at, files) VALUES (?, ?)`, nowStr(), accepted);
+  }
   report.to_pull = await toPull();
   return report;
+}
+
+/**
+ * Date de la dernière synchro depuis l'ordinateur (B24) : le dernier appel qui a accepté un fichier ; pour une
+ * copie d'avant ce journal des appels, la dernière note reçue de l'ordinateur.
+ */
+export async function lastSync(): Promise<string | null> {
+  await ready();
+  await q.ensureTable("notes_syncs");
+  const call = await q.get<{ at: string | null }>(`SELECT max(at) at FROM notes_syncs`);
+  if (call?.at) return call.at;
+  const note = await q.get<{ at: string | null }>(`SELECT max(updated_at) at FROM course_notes WHERE origin = 'local' AND type <> 'conflit'`);
+  return note?.at ?? null;
 }
 
 /** Copies que l'ordinateur n'a pas encore (écrites ici ou mises de côté par un conflit). */

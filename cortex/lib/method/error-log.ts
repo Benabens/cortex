@@ -23,17 +23,19 @@ export function journalEntry(e: { day: string; sheet: { title: string }; n: numb
 export type ErrorRule = { rule: string; count: number; where: string | null; line: number };
 
 const COUNTER = /\s*\(\s*[×x]\s*(\d{1,4})\s*\)\s*$/i;
+/** Une entrée est un élément de liste ; un titre ou un paragraphe qui décrit le format n'en est pas une. */
+const ENTRY = /^\s*(?:[-*+]|\d{1,3}[.)])\s/;
 
 /**
  * Les règles du journal, une par erreur distincte, classées par coût : le compteur (une erreur qui
  * revient coûte plus de points), puis la plus récente (le journal s'écrit vers le bas). Deux lignes
- * qui portent la même règle s'additionnent.
+ * qui portent la même règle s'additionnent. Seuls les éléments de liste comptent.
  */
 export function rankedRules(content: string): ErrorRule[] {
   const byRule = new Map<string, ErrorRule>();
   content.split("\n").forEach((raw, line) => {
     const at = raw.indexOf("⇒");
-    if (at < 0) return;
+    if (at < 0 || !ENTRY.test(raw)) return;
     const tail = raw.slice(at + 1);
     const count = Number(COUNTER.exec(tail)?.[1] ?? 1) || 1;
     const rule = tail.replace(COUNTER, "").replace(/\s+/g, " ").trim();

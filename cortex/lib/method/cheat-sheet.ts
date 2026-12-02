@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { q } from "@/db/q";
+import { nowStr, q } from "@/db/q";
 import { compileExamPdf } from "@/lib/exam-latex";
 import { shapePreamble } from "@/lib/exam-preamble";
+import { log } from "@/lib/metrics";
 import { examsDir } from "@/lib/paths";
 import { storage } from "@/lib/storage";
 import { esc, texEscape } from "@/lib/tex-escape";
@@ -34,7 +35,8 @@ export async function renderCheatSheet(markdown: string, title: string, day: str
   const done = await q.get<{ n: number | string }>(`SELECT count(*) n FROM cheat_sheets WHERE substr(created_at, 1, 10) = ?`, day);
   if (Number(done?.n ?? 0) >= CHEAT_SHEETS_PER_DAY) throw new ExerciseError(429, `${CHEAT_SHEETS_PER_DAY} cheat sheets per course and per day at most; try again tomorrow.`);
 
-  const id = await q.insert(`INSERT INTO cheat_sheets (title, created_at) VALUES (?, ?)`, title, `${day} ${new Date().toISOString().slice(11, 19)}`);
+  // La ligne reste même si la composition échoue : chaque tentative compte dans le quota du jour.
+  const id = await q.insert(`INSERT INTO cheat_sheets (title, created_at) VALUES (?, ?)`, title, `${day} ${nowStr().slice(11)}`);
   const base = `fiche-${id}`;
   try {
     const file = await storage().withLocalDir([examsDir()], async () => {
@@ -55,19 +57,10 @@ export async function renderCheatSheet(markdown: string, title: string, day: str
     await q.run(`UPDATE cheat_sheets SET file = ? WHERE id = ?`, file, id);
     return { id, title, file };
   } catch (e) {
-    await q.run(`DELETE FROM cheat_sheets WHERE id = ?`, id);
     if (e instanceof TexHazardError) throw new ExerciseError(400, "The cheat sheet contains LaTeX commands that are not allowed; write it in Markdown, formulas between $…$.");
-    throw new ExerciseError(502, `The PDF could not be composed: ${e instanceof Error ? e.message : String(e)}`);
+    log("error", "cheat_sheet.compile_failed", { id, error: e instanceof Error ? e.message.slice(0, 500) : String(e).slice(0, 500) });
+    throw new ExerciseError(502, "The PDF could not be composed; shorten or simplify the cheat sheet and try again.");
   }
-}
-
-/** Les cheat sheets composées du cours COURANT, la plus récente d'abord. */
-export async function listCheatSheets(): Promise<Array<CheatSheet & { created_at: string }>> {
-  await q.ensureTable("cheat_sheets");
-  const rows = await q.all<{ id: number | string; title: string; file: string; created_at: string }>(
-    `SELECT id, title, file, created_at FROM cheat_sheets WHERE file IS NOT NULL ORDER BY id DESC LIMIT 50`,
-  );
-  return rows.map((r) => ({ ...r, id: Number(r.id) }));
 }
 
 /** Le source LaTeX complet de la fiche (exporté pour les tests : la garde et la compilation le lisent tel quel). */

@@ -8,7 +8,7 @@ import { activeJob, costForJob } from "@/lib/jobs";
 import { log } from "@/lib/metrics";
 import { redactMessage } from "@/lib/observability";
 import { errorText } from "@/lib/i18n/user-error";
-import { focusOf, studyThemes, TARGET_SOURCES } from "@/lib/method/targets";
+import { TARGET_SOURCES, TargetEmptyError, withTargetFocus } from "@/lib/method/targets";
 import { clip } from "../content";
 import { courseLabel } from "../courses";
 import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, examFormatOf, generationStatus, quoteSchema, quoteSummary } from "../schemas";
@@ -73,16 +73,10 @@ export default defineTool({
         if (!ch) throw new ToolError("not_found", `Chapter “${clip(ref, 60)}” was not found in this course plan. get_study_plan lists the available chapters.`);
         chapterFocus = clip(`Chapter ${ch.lectureNo ?? ch.seq}: ${ch.title}${ch.subtitle ? ` (${ch.subtitle})` : ""}`, 220);
       }
-      const requested = [chapterFocus, args.focus?.trim()].filter(Boolean).join(", ");
-      let targetFocus: string | null = null;
-      if (args.target) {
-        const themes = await studyThemes(args.target);
-        if (!themes.length) {
-          throw new ToolError("invalid_input", `Cortex's copy of this course has no ${args.target === "error_log" ? "error log entry (notes/journal-erreurs.md)" : "trap in notes/ce-qui-tombe.md"} yet: sync the course folder with sync_course, or use “focus”.`);
-        }
-        targetFocus = focusOf(themes, Math.max(60, FIELD_LIMITS.focus - requested.length - 2));
-      }
-      const focus = [requested, targetFocus].filter(Boolean).join(", ") || null;
+      const focus = await withTargetFocus([chapterFocus, args.focus?.trim()].filter(Boolean).join(", "), args.target).catch((e) => {
+        if (e instanceof TargetEmptyError) throw new ToolError("invalid_input", `${e.message}, or use “focus”.`);
+        throw e;
+      });
       // Même règle que la route : un sujet trop long est refusé, jamais tronqué en silence.
       if (focus && focus.length > FIELD_LIMITS.focus) {
         throw new ToolError("invalid_input", `The requested focus exceeds ${FIELD_LIMITS.focus} characters. Shorten “focus”.`);

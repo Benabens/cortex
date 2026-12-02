@@ -21,7 +21,7 @@ copie chez Cortex), fiche étudiant. Outils : `docs/MCP.md` § 3.
 | `exercises` | `getExercise`, `revealSolution`, `judgedAttempt`, `guardText` (D7), `listSheets`, `attemptsSummary` | B15 |
 | `tutor` | `hintFor(sheet, n, level, attempt?)` | B15 |
 | `error-log` | `journalEntry`, `rankedRules(content)` (module pur : format du journal, écrit et relu au même endroit) | B15, B20 |
-| `targets` | `studyThemes(error_log \| what_comes_up, max?)`, `focusOf(themes, limit)` | B20, B21 |
+| `targets` | `studyThemes(error_log \| what_comes_up, max?)`, `withTargetFocus(requested, target?)` (examen blanc), `drillConcept(target?)` (exercice ciblé), `TargetEmptyError` | B20, B21 |
 | `revision` | `revisionKit(format, {topic, chapter, sheet, exercise})` | B23 |
 | `md-blocks`, `cheat-sheet` | `parseMarkdown` (module pur, sans HTML brut) ; `renderCheatSheet(markdown, title, day)`, `cheatSheetTex` | B23, B24 |
 | `folder-view` | `folderView(path?)` : liste (notes clés d'abord), dernière synchro, une note en blocs + règles du journal | B24 |
@@ -36,10 +36,11 @@ Les outils MCP (`lib/mcp/tools/*`) ne font que valider, appeler ces modules et t
 
 - `/cours/dossier` (B24) : la copie des notes du cours, en lecture seule (D8), par `GET /api/notes?path=` ;
   rendu React des blocs de `md-blocks` (formules par `MathText`, liens https seulement, jamais de HTML brut),
-  date de la dernière synchro depuis l'ordinateur, top du journal d'erreurs avec compteurs, export .zip.
+  date de la dernière synchro depuis l'ordinateur (`lastSync()` : table `notes_syncs`, une ligne par appel de
+  `sync_course` qui accepte un fichier, même inchangé), top du journal d'erreurs avec compteurs, export .zip.
   Lire ses notes reste permis sans Pro (D9).
 - `/semestre` (B25) : `semesterOverview` toutes matières, action du jour localisée par `nextAction` ; réservé à
-  Pro (D9), sans prix affiché.
+  Pro (D9), sans prix affiché ; colonne « poids / h » (`points_per_hour`) à côté du risque.
 - `/compte/assistants` (B26) : bloc « Démarrer la méthode » (prompt `onboarding` du connecteur pour Claude,
   phrase à coller pour ChatGPT et Claude).
 

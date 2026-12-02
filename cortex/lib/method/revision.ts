@@ -7,8 +7,8 @@ import { getCourse } from "@/lib/courses";
 import { resolveExamFormat } from "@/lib/exam-format";
 import { rankedHits } from "@/lib/search";
 import { ERROR_LOG_PATH, rankedRules } from "./error-log";
-import { attemptsOf, ExerciseError, exerciseForServer, isSheetSolution, sheetForServer, type SheetRef } from "./exercises";
-import { typeForPath, today } from "./note-format";
+import { attemptsOf, ExerciseError, exerciseForServer, isSolution, sheetForServer, SHEET_TYPES, stripInlineSolution, type SheetRef } from "./exercises";
+import { noteBody, noteTitle, typeForPath, today } from "./note-format";
 import { listNotes, readNote } from "./notes";
 import { revisionFormatGuide } from "./playbook";
 import { examFieldsFor, getProfile } from "./profile";
@@ -133,6 +133,8 @@ const STATEMENT_CHARS = 4_000;
 const SOLUTION_CHARS = 6_000;
 const FICHES_CHARS = 16_000;
 const EXAM_TYPES = new Set(["final", "midterm", "sample_questions"]);
+/** Documents qui portent des corrigés : feuilles d'exercices et annales. */
+const withSolutions = (type: string) => SHEET_TYPES.has(type) || EXAM_TYPES.has(type);
 
 const clipText = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
 
@@ -180,8 +182,12 @@ export async function revisionKit(format: RevisionFormat, subject: RevisionSubje
   const title = `${spec.title[lang]}${name ? ` — ${name}` : ""}`;
   const template = [header, "", `# ${title}`, "", ...spec.sections[lang].flatMap((s) => [`## ${s}`, ""])].join("\n");
   const withheld = (exercises ?? []).filter((e) => e.status === "attempted" || e.status === "not_attempted").map((e) => e.n);
+  // D3 : une page qui existe déjà (le journal d'erreurs, presque toujours) se met à jour sur place, jamais remplacée.
+  const exists = await readNote(path).catch(() => null);
   const next = [
-    `Write the page at ${path} in the student's course folder, starting with the header above and following the template; then sync_course.`,
+    exists
+      ? `The page ${path} already exists in the student's course folder: update it in place, keeping every entry and edit of the student (the local file is the source of truth), with the template as a guide; then sync_course.`
+      : `Write the page at ${path} in the student's course folder, starting with the header above and following the template; then sync_course.`,
     withheld.length ? `Solutions withheld for exercise(s) ${withheld.join(", ")} (D7): the student attempts first (check_answer), then reveal_solution if asked — it counts as missed — and you call build_revision_page again.` : "",
     format === "cheat_sheet" ? "When the student validates it, call render_cheat_sheet with the final Markdown to get the PDF." : "",
   ].filter(Boolean).join(" ");
@@ -202,12 +208,13 @@ async function kitExercise(sheet: SheetRef, p: { n: number; label: string; state
 }
 
 /**
- * Les passages du cours sur `query` (jamais un corrigé de feuille, D7), les plus pertinents d'abord ;
- * avec `exams`, aussi les exercices d'annales où le sujet est tombé.
+ * Les passages du cours sur `query`, les plus pertinents d'abord ; avec `exams`, aussi les exercices
+ * d'annales où le sujet est tombé. D7 : jamais un corrigé de feuille ni d'annale (l'examen disséqué garde
+ * le sien jusqu'à une tentative), et un énoncé de feuille ou d'annale est coupé avant sa solution intégrée.
  */
 async function passages(query: string, opts: { exams?: boolean } = {}): Promise<Material[]> {
   const hits = (await rankedHits(query, 60, "or").catch(() => []))
-    .filter((h) => !isSheetSolution({ type: h.sourceType, title: h.sourceTitle, path: h.sourcePath }));
+    .filter((h) => !(withSolutions(h.sourceType) && isSolution({ title: h.sourceTitle, path: h.sourcePath })));
   const seen = new Set<number>();
   const unique = hits.filter((h) => !seen.has(Number(h.itemId)) && seen.add(Number(h.itemId)));
   const course = unique.filter((h) => !EXAM_TYPES.has(h.sourceType)).slice(0, PASSAGES);
@@ -218,7 +225,11 @@ async function passages(query: string, opts: { exams?: boolean } = {}): Promise<
   const rows = await q.all<{ id: number | string; text: string | null }>(`SELECT id, text FROM items WHERE id IN (${ids.map(() => "?").join(",")})`, ...ids);
   const text = new Map(rows.map((r) => [Number(r.id), String(r.text ?? "")]));
   return picked
-    .map((h) => ({ source: h.sourceTitle, kind: EXAM_TYPES.has(h.sourceType) ? "past_exam" : h.sourceType, title: h.title, text: clipText((text.get(Number(h.itemId)) ?? "").replace(/\s+\n/g, "\n").trim(), PASSAGE_CHARS) }))
+    .map((h) => {
+      const raw = (text.get(Number(h.itemId)) ?? "").replace(/\s+\n/g, "\n").trim();
+      const body = withSolutions(h.sourceType) ? stripInlineSolution(raw) : raw;
+      return { source: h.sourceTitle, kind: EXAM_TYPES.has(h.sourceType) ? "past_exam" : h.sourceType, title: h.title, text: clipText(body, PASSAGE_CHARS) };
+    })
     .filter((m) => m.text);
 }
 
@@ -235,9 +246,9 @@ async function cheatSheetMaterial(course: { id: string; examCode?: string | null
     if (budget <= 200) break;
     const note = await readNote(meta.path);
     if (!note) continue;
-    const text = clipText(note.content.replace(/^---\n[\s\S]*?\n---\n?/, "").trim(), budget);
+    const text = clipText(noteBody(note.content).trim(), budget);
     budget -= text.length;
-    out.push({ source: meta.path, kind: "student_fiche", title: /^#\s+(.+)$/m.exec(text)?.[1] ?? null, text });
+    out.push({ source: meta.path, kind: "student_fiche", title: noteTitle(text), text });
   }
   return out;
 }

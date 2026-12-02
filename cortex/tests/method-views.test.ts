@@ -2,7 +2,8 @@
  * LES VUES DE LA MÉTHODE DANS L'APP (phase 4, couche F : B24-B25) — par la route réelle, PGlite, sans modèle.
  *
  * Verrouillé : la vue du dossier liste les notes clés d'abord (ordre du dossier B5), écarte les copies de
- * conflit, date la dernière synchro depuis l'ordinateur (une note écrite par Cortex n'en est pas une), rend
+ * conflit, date la dernière synchro depuis l'ordinateur (même sans changement ; une note écrite par Cortex
+ * n'en est pas une, et une copie d'avant le journal des synchros retombe sur la dernière note reçue), rend
  * une note en blocs (jamais de HTML brut) et le journal avec ses règles classées ; un chemin hors du dossier
  * ne rend rien ; un autre compte reçoit 404 ; la réponse n'est jamais mise en cache. La prochaine action
  * d'une matière suit l'ordre de B18 : examen imminent, cours absent, aucune feuille, feuille suivante,
@@ -29,6 +30,16 @@ const ALICE = "usr_alice_views";
 const BOB = "usr_bob_views";
 let COURSE = "";
 let BOB_COURSE = "";
+const FILES: Record<string, string> = {
+  "cours/cours-s09.md": "# Semaine 9\nLa loi $\\mathcal{B}(n,p)$.",
+  "fiches/loi-binomiale.md": "# Box\n1. Reconnaître",
+  "notes/journal-erreurs.md": [
+    "# Journal d'erreurs",
+    "- 2026-11-20 · Serie 3, ex. 2 — ✗ Var = np · ✓ np(1-p) · ⇒ Variance binomiale : $np(1-p)$ (×1)",
+    "- 2026-11-22 · Serie 4, ex. 1 — ✗ P(A∩B) = P(A)P(B) · ✓ dépendants · ⇒ Vérifier l'indépendance (×3)",
+  ].join("\n"),
+  "notes/avancement.md": "# Avancement\n- Semaine 9 faite\n\n<script>alert(1)</script>",
+};
 
 const note = (p: string, body: string) => `---\nmatiere: PROB-1\ntype: ${typeForPath(p)}\nsemaine: ${p.startsWith("cours/") ? "9" : "-"}\nmaj: 2026-12-01\n---\n\n${body}\n`;
 
@@ -54,19 +65,10 @@ before(async () => {
   const { q } = await import("../db/q");
   await inCourseOf(ALICE, "PROB-1", async () => {
     // Synchro de l'ordinateur à t0, puis une note écrite par Cortex (téléphone, web) plus tard : la synchro reste t0.
-    const files = {
-      "cours/cours-s09.md": "# Semaine 9\nLa loi $\\mathcal{B}(n,p)$.",
-      "fiches/loi-binomiale.md": "# Box\n1. Reconnaître",
-      "notes/journal-erreurs.md": [
-        "# Journal d'erreurs",
-        "- 2026-11-20 · Serie 3, ex. 2 — ✗ Var = np · ✓ np(1-p) · ⇒ Variance binomiale : $np(1-p)$ (×1)",
-        "- 2026-11-22 · Serie 4, ex. 1 — ✗ P(A∩B) = P(A)P(B) · ✓ dépendants · ⇒ Vérifier l'indépendance (×3)",
-      ].join("\n"),
-      "notes/avancement.md": "# Avancement\n- Semaine 9 faite\n\n<script>alert(1)</script>",
-    };
-    const r = await syncNotes(Object.entries(files).map(([p, body]) => ({ path: p, content: note(p, body) })));
+    const r = await syncNotes(Object.entries(FILES).map(([p, body]) => ({ path: p, content: note(p, body) })));
     assert.equal(r.rejected.length, 0, JSON.stringify(r.rejected));
     await q.run(`UPDATE course_notes SET updated_at = '2026-12-01 08:00:00'`);
+    await q.run(`UPDATE notes_syncs SET at = '2026-12-01 08:00:00'`);
     await writeNote("notes/a-revoir.md", note("notes/a-revoir.md", "# À revoir\n- Série 4, ex. 1"));
     await q.run(`UPDATE course_notes SET updated_at = '2026-12-01 20:00:00' WHERE path = 'notes/a-revoir.md'`);
     await q.run(
@@ -100,6 +102,22 @@ test("dossier : notes clés d'abord dans l'ordre du dossier, sans copie de confl
   assert.deepEqual(v.notes.map((n) => n.key), [true, true, true, false, false]);
   assert.equal(v.notes[3].semaine, 9);
   assert.equal(v.last_sync, "2026-12-01 08:00:00", "la note écrite par Cortex à 20 h n'est pas une synchro");
+});
+
+test("dossier : une synchro sans changement date la synchro ; sans journal des synchros, la dernière note reçue", async () => {
+  const { inCourseOf } = await import("../lib/mcp/courses");
+  const { syncNotes } = await import("../lib/method/notes");
+  const { q } = await import("../db/q");
+  const before = Date.now() - 2000;
+  await inCourseOf(ALICE, "PROB-1", async () => {
+    const r = await syncNotes(Object.entries(FILES).map(([p, body]) => ({ path: p, content: note(p, body) })));
+    assert.equal(r.unchanged.length, Object.keys(FILES).length);
+  });
+  const synced = ((await (await view(ALICE, COURSE)).json()) as FolderView).last_sync ?? "";
+  assert.ok(new Date(`${synced.replace(" ", "T")}Z`).getTime() >= before, `synchro du moment, pas ${synced}`);
+
+  await inCourseOf(ALICE, "PROB-1", () => q.run(`DELETE FROM notes_syncs`));
+  assert.equal(((await (await view(ALICE, COURSE)).json()) as FolderView).last_sync, "2026-12-01 08:00:00");
 });
 
 test("dossier : la première note est rendue en blocs, le HTML reste du texte", async () => {

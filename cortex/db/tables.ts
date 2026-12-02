@@ -530,6 +530,16 @@ export const TABLES: TableSpec[] = [
     ],
   },
   {
+    // Appels de synchro des notes (lib/method/notes, B6, B24) : la date de la dernière synchro depuis
+    // l'ordinateur, même quand rien n'a changé (une note inchangée ne touche pas course_notes).
+    name: "notes_syncs",
+    cols: [
+      { name: "id", type: "int", pk: true, ai: true },
+      { name: "at", type: "text", nn: true, def: now },
+      { name: "files", type: "int", nn: true, def: 0 },
+    ],
+  },
+  {
     // Cache LLM par hash de contenu — dédup des appels identiques.
     name: "llm_cache",
     cols: [

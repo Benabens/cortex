@@ -77,7 +77,7 @@ export default defineTool({
         source_title: clip(n.path, 200),
         source_type: SOURCE_TYPE_LABELS.student_note,
         title: n.title ? clip(n.title, 200) : null,
-        snippet: clip(contextExcerpt(withoutFrontMatter(n.content), query), EXCERPT_CHARS + 40),
+        snippet: clip(contextExcerpt(n.body, query), EXCERPT_CHARS + 40),
       }));
       const hits = [...course.slice(0, inProgram), ...notes, ...course.slice(inProgram)];
       return {
@@ -93,11 +93,6 @@ export default defineTool({
     ? `${o.course.label}: ${o.total} passage(s) found for “${clip(o.query, 60)}”.`
     : `${o.course.label}: nothing found for “${clip(o.query, 60)}” in the course materials.`,
 });
-
-/** Le corps d'une note, sans son en-tête YAML (B5). */
-function withoutFrontMatter(content: string): string {
-  return content.replace(/^---\n[\s\S]*?\n---\n?/, "");
-}
 
 /** Texte brut des items trouvés (le moteur ne rend qu'un surlignage de quelques mots). */
 async function itemTexts(ids: number[]): Promise<Map<number, string>> {

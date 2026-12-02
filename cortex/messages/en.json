@@ -2077,7 +2077,7 @@
       "redo_missed": "{n, plural, one {redo the missed exercise without the solution.} other {redo the # missed exercises without the solution.}}",
       "past_exams": "sheets done: practise on past exams (mock exam)."
     },
-    "rules": "Hours left: sheets not worked yet × {h} h. Risk: those hours against your availability until the exam (your profile), shared between the courses still ahead; above 100% high, above 70% medium. Without an exam date or availability, the risk stays unknown.",
+    "rules": "Hours left: sheets not worked yet × {h} h. Weight / h: the course’s credits ÷ the hours of all its sheets (0 when everything is done); at equal risk, the course worth the most per hour goes first. Risk: the hours left against your availability until the exam (your profile), shared between the courses still ahead; above 100% high, above 70% medium. Without an exam date or availability, the risk stays unknown.",
     "planTitle": "The semester view is part of Pro",
     "planBody": "It brings all your courses together from your profile and your work on Cortex.",
     "planCta": "See my account",
@@ -2087,6 +2087,7 @@
     "connect": "Connect your assistant",
     "openFolder": "Open the folder of {name}",
     "sep": ": ",
-    "noSheets": "no sheet"
+    "noSheets": "no sheet",
+    "pointsPerHour": "Weight / h"
   }
 }

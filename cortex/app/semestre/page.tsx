@@ -7,6 +7,7 @@ import { OWNER_USER } from "@/db/context";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ensureCoursesLoaded } from "@/lib/courses";
+import { fmt } from "@/lib/i18n/format";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { methodAccess } from "@/lib/method/access";
 import { nextAction, semesterOverview, type CourseOverview, type Risk } from "@/lib/method/overview";
@@ -23,6 +24,7 @@ const RISK_TONE: Record<Risk, Tone> = { high: "danger", medium: "warning", low: 
 type T = Awaited<ReturnType<typeof getT<"semester">>>;
 
 const nameOf = (c: CourseOverview) => (c.course.code && c.course.code !== c.course.name ? `${c.course.code} · ${c.course.name}` : c.course.name);
+const rowKey = (c: CourseOverview, i: number) => `${c.course.cortex_id ?? c.course.profile_id}-${i}`;
 const folderHref = (c: CourseOverview) => (c.course.cortex_id ? `/cours/dossier?course=${encodeURIComponent(c.course.cortex_id)}` : null);
 
 function actionText(c: CourseOverview, t: T): string {
@@ -63,7 +65,7 @@ export default async function SemestrePage() {
 
   await ensureCoursesLoaded();
   const o = await semesterOverview(userId);
-  const date = (d: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" }).format(new Date(`${d}T00:00:00Z`));
+  const f = fmt(locale);
   const meta = [
     o.semester_week != null ? t("week", { n: o.semester_week }) : null,
     o.weekly_hours != null ? t("weeklyHours", { n: o.weekly_hours }) : null,
@@ -89,13 +91,14 @@ export default async function SemestrePage() {
 
   const today = o.courses.slice(0, 3);
   const exam = (c: CourseOverview) => (c.exam.date
-    ? <>{date(c.exam.date)}<span className="block text-[0.8rem] text-ink-3">{t("inDays", { n: c.exam.days_left ?? 0 })}</span></>
+    ? <>{f.date(c.exam.date)}<span className="block text-[0.8rem] text-ink-3">{t("inDays", { n: c.exam.days_left ?? 0 })}</span></>
     : <span className="text-ink-3">{t("noDate")}</span>);
   const sheets = (c: CourseOverview) => (!c.sheets ? t("notOnCortex") : !c.sheets.total ? t("noSheets")
     : `${t("sheetsWorked", { worked: c.sheets.worked, total: c.sheets.total })}${c.sheets.missed_exercises ? ` · ${t("missed", { n: c.sheets.missed_exercises })}` : ""}`);
   const last = (c: CourseOverview) => (c.last_exercise ? t("daysAgo", { n: c.last_exercise.days_ago }) : t("none"));
   const behind = (c: CourseOverview) => (c.weeks.behind != null ? t("weeksBehind", { n: c.weeks.behind }) : t("none"));
   const hours = (c: CourseOverview) => (c.hours_needed != null ? t("hoursValue", { n: c.hours_needed }) : t("none"));
+  const yieldOf = (c: CourseOverview) => (c.points_per_hour != null ? f.number(c.points_per_hour) : t("none"));
   const CourseName = ({ c }: { c: CourseOverview }) => {
     const href = folderHref(c);
     return href
@@ -114,7 +117,7 @@ export default async function SemestrePage() {
         <h2 id="today-title" className="text-xl font-semibold text-ink-1">{t("todayTitle")}</h2>
         <ol className="mt-4 flex flex-col gap-3">
           {today.map((c, i) => (
-            <li key={`${c.course.cortex_id ?? c.course.profile_id}-${i}`} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 text-[0.95rem] leading-relaxed">
+            <li key={rowKey(c, i)} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 text-[0.95rem] leading-relaxed">
               <span className="pt-px font-mono text-[0.85rem] text-ink-4" aria-hidden="true">{i + 1}.</span>
               <p className="min-w-0 text-ink-2"><CourseName c={c} />{t("sep")}{actionText(c, t)}</p>
             </li>
@@ -130,18 +133,19 @@ export default async function SemestrePage() {
           <table className="w-full border-collapse text-left text-[0.88rem]">
             <thead className="text-[0.8rem] text-ink-3">
               <tr>
-                {[t("course"), t("exam"), t("sheets"), t("lastExercise"), t("behind"), t("hours"), t("risk")].map((h) => <th key={h} scope="col" className="px-4 py-3 font-medium">{h}</th>)}
+                {[t("course"), t("exam"), t("sheets"), t("lastExercise"), t("behind"), t("hours"), t("pointsPerHour"), t("risk")].map((h) => <th key={h} scope="col" className="px-4 py-3 font-medium">{h}</th>)}
               </tr>
             </thead>
             <tbody className="text-ink-2">
               {o.courses.map((c, i) => (
-                <tr key={`${c.course.cortex_id ?? c.course.profile_id}-${i}`} className="border-t border-line align-top">
+                <tr key={rowKey(c, i)} className="border-t border-line align-top">
                   <th scope="row" className="px-4 py-3 font-normal"><CourseName c={c} /></th>
                   <td className="whitespace-nowrap px-4 py-3">{exam(c)}</td>
                   <td className="px-4 py-3 tabular-nums">{sheets(c)}</td>
                   <td className="px-4 py-3">{last(c)}</td>
                   <td className="whitespace-nowrap px-4 py-3">{behind(c)}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{hours(c)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">{yieldOf(c)}</td>
                   <td className="px-4 py-3"><Badge size="xs" tone={RISK_TONE[c.risk]}>{t(`riskLabel.${c.risk}`)}</Badge></td>
                 </tr>
               ))}
@@ -151,7 +155,7 @@ export default async function SemestrePage() {
 
         <ul className="d2-card divide-y divide-line md:hidden">
           {o.courses.map((c, i) => (
-            <li key={`${c.course.cortex_id ?? c.course.profile_id}-${i}`} className="flex flex-col gap-2 p-4">
+            <li key={rowKey(c, i)} className="flex flex-col gap-2 p-4">
               <div className="flex items-start justify-between gap-3">
                 <CourseName c={c} />
                 <Badge size="xs" tone={RISK_TONE[c.risk]}>{t(`riskLabel.${c.risk}`)}</Badge>
@@ -162,6 +166,7 @@ export default async function SemestrePage() {
                 <dt className="text-ink-3">{t("lastExercise")}</dt><dd className="text-ink-2">{last(c)}</dd>
                 <dt className="text-ink-3">{t("behind")}</dt><dd className="text-ink-2">{behind(c)}</dd>
                 <dt className="text-ink-3">{t("hours")}</dt><dd className="text-ink-2">{hours(c)}</dd>
+                <dt className="text-ink-3">{t("pointsPerHour")}</dt><dd className="text-ink-2">{yieldOf(c)}</dd>
               </dl>
             </li>
           ))}
