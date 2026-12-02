@@ -121,15 +121,31 @@ export async function semesterOverview(userId: string, day = todayDate()): Promi
     return { ...r, risk, points_per_hour: pph };
   });
   const order: Record<Risk, number> = { high: 0, medium: 1, low: 2, unknown: 3 };
-  courses.sort((a, b) => order[a.risk] - order[b.risk] || (b.points_per_hour ?? -1) - (a.points_per_hour ?? -1) || (a.exam.days_left ?? 9999) - (b.exam.days_left ?? 9999));
+  const label = (c: CourseOverview) => c.course.code ?? c.course.name;
+  // Sans aucune date d'examen, risque et urgence sont inconnus partout : le classement « points par heure »
+  // seul serait un ordre inventé (il tient au nombre de documents). Ordre neutre : par code.
+  if (needsOnboarding(courses)) courses.sort((a, b) => label(a).localeCompare(label(b)));
+  else courses.sort((a, b) => order[a.risk] - order[b.risk] || (b.points_per_hour ?? -1) - (a.points_per_hour ?? -1) || (a.exam.days_left ?? 9999) - (b.exam.days_left ?? 9999));
 
   return {
     day, semester_week: semesterWeek, rhythm: str(g("work.rhythm")), weekly_hours: weeklyHours,
     rules: { hours_per_sheet: HOURS_PER_SHEET },
     courses,
-    today: courses.slice(0, 3).map(todayLine),
+    today: needsOnboarding(courses) ? [ONBOARDING_LINE] : courses.slice(0, 3).map(todayLine),
   };
 }
+
+/**
+ * Le point ne peut rien ordonner tant qu'aucune matière n'a de date d'examen (fiche vide ou sans dates) :
+ * la première action est alors l'onboarding, jamais un job payant choisi au hasard des documents.
+ */
+export function needsOnboarding(courses: readonly CourseOverview[]): boolean {
+  return courses.length > 0 && courses.every((c) => c.exam.date == null);
+}
+
+const ONBOARDING_LINE = "No exam date is known yet, so there is no plan to order: run the onboarding first (start_session with role " +
+  "\"onboarding\": the student profile with update_student_profile, then the exam dates with import_exam_calendar). " +
+  "Until then, suggest no paid job.";
 
 /**
  * L'action du jour d'une matière, en données : l'app la traduit (B25), l'assistant en reçoit la ligne

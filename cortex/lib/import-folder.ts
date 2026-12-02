@@ -1,6 +1,6 @@
 import { currentCourse } from "@/db/client";
 import { coursePaths, DEFAULT_COURSE } from "@/lib/courses";
-import { examKind, examYear } from "@/lib/exam-names";
+import { examKind, examYear, isStudyAidName } from "@/lib/exam-names";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -41,6 +41,9 @@ export function classifyFile(rel: string): { bucket: "refs" | "lectures" | "seri
   if (/\.(png|jpe?g|webp)$/.test(f)) return { bucket: "images", type: "image", year };
   const kind = examKind(rel);
   if (kind) return { bucket: "refs", type: kind, year: examYear(rel) };
+  // Un support d'étude (fiche, visualisation, checklist…) n'est jamais une série, même nommé « exercise-… » :
+  // une page web va aux sites, le reste aux notes (lib/exam-names).
+  if (isStudyAidName(path.basename(rel))) return ext === ".html" || ext === ".htm" ? { bucket: "sites", type: "site", year: null } : { bucket: "notes", type: "note", year: null };
   if (/\/notes?\/|study.?guide|hints|scope|conventions?|checklist|\bplan\b|syllabus|formula|cheat/.test(f)) return { bucket: "notes", type: "note", year: null };
   if (/s[ée]rie|exercise|\bexo\b|tutorial|homework|pset|problem.?set|\btd\b|\btp\b|solution|corrig/.test(f)) return { bucket: "series", type: "serie", year: null };
   if (/lecture|cours|slides?|chapter|chapitre|\bweek\b|\bcm\b|handout/.test(f) || ext === ".pptx" || ext === ".docx") return { bucket: "lectures", type: "course_pdf", year: null };

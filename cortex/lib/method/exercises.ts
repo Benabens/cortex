@@ -1,5 +1,5 @@
 import { q } from "@/db/q";
-import { isSolutionName } from "@/lib/exam-names";
+import { isSolutionName, isStudyAidName } from "@/lib/exam-names";
 import { FIELD_LIMITS } from "@/lib/field-limits";
 import { journalEntry } from "./error-log";
 import { today } from "./note-format";
@@ -62,6 +62,8 @@ const headingFamily = (names: string): HeadingFamily => ({
 const EXERCISE_HEADING = headingFamily(String.raw`exercices?|exercises?|exerc[ií]cios?|ejercicios?|esercizi[oi]|aufgaben?|probl[eè]mes?|problems?`);
 /** Dans un document de corrigé : « Solution 3 », « Corrigé 3 », « Lösung 3 »… */
 const NUMBERED_SOLUTION = headingFamily(SOLUTION_NAMES);
+/** « Question n » en milieu de ligne (PDF sans retours), en suite 1, 2, 3… (`headsOf`) ; pas « Q4 » seul, trop court. */
+const QUESTION_FAMILY = headingFamily(String.raw`questions?`);
 const QUESTION_HEADING = new RegExp(String.raw`^[ \t>#*_-]*(questions?|q)${HEADING_NUMBER}.*$`, "gimu");
 /**
  * Une ligne qui ouvre une solution : « Solution : », « Corrigé », « Correction de l'exercice 2 »… en tête de
@@ -258,19 +260,52 @@ async function textOf(id: number): Promise<string> {
   return (await q.all<{ text: string | null }>(`SELECT text FROM items WHERE source_id = ? ORDER BY id`, id)).map((r) => r.text ?? "").join("\n");
 }
 
-/** Corrigé : un mot de corrigé dans le nom (lib/exam-names), ou « sol » isolé (« serie3_sol.pdf »). */
-export const isSolution = (s: { title: string; path: string }) => isSolutionName(`${s.title} ${s.path}`) || /(?:^|[^\p{L}])sols?(?:[^\p{L}]|$)/iu.test(`${s.title} ${s.path}`);
+/** Corrigé : un mot de corrigé dans le nom (lib/exam-names), ou « sol » / « soln » isolé (« serie3_sol.pdf », « pnp_w_soln.pdf »). */
+export const isSolution = (s: { title: string; path: string }) => isSolutionName(`${s.title} ${s.path}`) || /(?:^|[^\p{L}])sol(?:ns?|s)?(?:[^\p{L}]|$)/iu.test(`${s.title} ${s.path}`);
 
 /**
  * Le corrigé d'une feuille d'exercices (D7) : il reste sur Cortex jusqu'à reveal_solution, donc hors de
  * tout ce que l'assistant lit directement (recherche dans le cours, extraits).
  */
 export const isSheetSolution = (s: { type: string; title: string; path: string }) => SHEET_TYPES.has(s.type) && isSolution(s);
+
+/** Le nom d'un document : son titre et son nom de fichier (pas ses dossiers : « fiches/serie3.pdf » reste une série). */
+const nameOf = (s: { title: string; path: string }) => `${s.title} ${s.path.split("/").pop() ?? ""}`;
+
+/** Nombre d'énoncés numérotés d'un texte : titres « Exercice n / Problem n / Aufgabe n », sinon « Question n ». */
+export function statementCount(text: string): number {
+  const distinct = (heads: Head[]) => new Set(heads.map((h) => h.n)).size;
+  return Math.max(distinct(headsOf(text, EXERCISE_HEADING)), distinct(lineHeads(text, QUESTION_HEADING)), distinct(headsOf(text, QUESTION_FAMILY)));
+}
+
+/**
+ * Une SÉRIE d'exercices (la notion de la méthode : point du semestre, préparateur) : un document d'énoncés
+ * numérotés. Le type stocké n'y suffit pas : `exercise` est le type fourre-tout d'un document inconnu à
+ * l'ingestion (il dit « matière à exercices » à la génération, qui le garde tel quel), et le motif de nom
+ * « exercise » range en `serie` des pages comme « exercise-svm-boundary.html ». Donc :
+ * - jamais un corrigé, ni un support d'étude d'après son nom (fiche, checklist, visualisation, résumé…) ;
+ * - un document rangé comme série (dossier séries, catégorie déclarée par l'assistant) en PDF ou en texte en
+ *   est une, même quand l'extraction a perdu ses titres ;
+ * - un document de type inconnu, ou une page web (une page d'exercice interactive, un corrigé pas à pas), n'en
+ *   est une qu'avec au moins deux énoncés numérotés.
+ * Reclassement à la lecture : rien n'est réécrit en base, la règle s'applique aussi aux cours déjà ingérés.
+ */
+export function isExerciseSheet(s: { type: string; title: string; path: string }, text: string): boolean {
+  if (!SHEET_TYPES.has(s.type) || isSolution(s) || isStudyAidName(nameOf(s))) return false;
+  if (s.type === "serie" && !isWebPage(s)) return true;
+  return statementCount(text) >= 2;
+}
+
+const isWebPage = (s: { path: string }) => /\.html?$/i.test(s.path);
+/** Faut-il lire le texte pour trancher (`isExerciseSheet`) ? */
+const needsText = (s: { type: string; title: string; path: string }) =>
+  SHEET_TYPES.has(s.type) && !isSolution(s) && !isStudyAidName(nameOf(s)) && !(s.type === "serie" && !isWebPage(s));
+
 const listing = (xs: SheetRef[]) => xs.slice(0, 20).map((s) => `#${s.id} ${s.title}`).join("; ");
 /** Les mots d'un nom de fichier sans son extension (une extension commence par une lettre : « Serie 3.12 » garde son 12). */
 const nameWords = (name: string) => words(name.replace(/\.[a-z][a-z0-9]{1,3}$/i, ""));
 /** Nom d'une feuille sans extension, chemin ni mots de corrigé : « serie 3 2026 » pour « series/Serie3_2026_corrige.pdf ». */
-const stem = (s: Source) => nameWords(s.title).filter((w) => !isSolutionName(w) && !/^sols?$/.test(w)).join(" ");
+const stem = (s: Source) => nameWords(s.title).filter((w) => !isSolutionName(w) && !/^sol(?:ns?|s)?$/.test(w)).join(" ");
 
 /** La feuille (un énoncé) désignée par son numéro ou un morceau de son titre ou de son nom de fichier. */
 function findSheet(ref: string | number, all: Source[]): Source {
@@ -358,15 +393,25 @@ export async function sheetForServer(sheetRef: string | number): Promise<{ sheet
   return { sheet: ref(l.sheet), parts: l.parts };
 }
 
-/** Une feuille du cours et les numéros de ses exercices (sans texte), pour désigner une feuille entière. */
+/**
+ * Une SÉRIE du cours et les numéros de ses exercices (sans texte), pour désigner une feuille entière
+ * (prepare_series) : une fiche, une visualisation ou une checklist est refusée (`isExerciseSheet`).
+ */
 export async function sheetOf(sheetRef: string | number): Promise<{ sheet: SheetRef; exercises: number[] }> {
   const l = await loadSheet(sheetRef);
+  if (!isExerciseSheet(l.sheet, await textOf(l.sheet.id))) {
+    throw new ExerciseError(400, `#${l.sheet.id} ${l.sheet.title} is not an exercise sheet (numbered exercises to solve): notes, summaries, checklists and visualisations are not prepared. Sheets: ${listing(await listSheets()) || "none"}.`);
+  }
   return { sheet: ref(l.sheet), exercises: l.parts.map((p) => p.n) };
 }
 
-/** Les feuilles d'exercices du cours (documents de feuille qui ne sont pas des corrigés). */
+/** Les séries d'exercices du cours (`isExerciseSheet`) ; le texte n'est lu que pour les documents qui en ont besoin. */
 export async function listSheets(): Promise<SheetRef[]> {
-  return (await sources()).filter((s) => SHEET_TYPES.has(s.type) && !isSolution(s)).map(ref);
+  const out: SheetRef[] = [];
+  for (const s of await sources()) {
+    if (isExerciseSheet(s, needsText(s) ? await textOf(s.id) : "")) out.push(ref(s));
+  }
+  return out;
 }
 
 // ── Tentatives ───────────────────────────────────────────────────────────────

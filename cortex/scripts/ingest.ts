@@ -18,7 +18,7 @@ import { coursePaths, DEFAULT_COURSE, ensureCoursesLoaded, getCourse } from "../
 import { readablePages } from "../lib/ocr";
 import { importFolder } from "../lib/import-folder";
 import { readAllRefs, writeRef } from "../lib/sources";
-import { examKind, examYear } from "../lib/exam-names";
+import { examKind, examYear, isStudyAidName } from "../lib/exam-names";
 import { sourceTypeForFolder } from "../lib/course-source";
 import { extractOfficeText, type OfficeExtension } from "../lib/office-documents";
 import { htmlPageText } from "../lib/html-text";
@@ -413,6 +413,8 @@ function inferGenericType(rel: string): { type: string; year: number | null } {
   const f = rel.toLowerCase();
   const kind = examKind(rel);
   if (kind) return { type: kind, year: examYear(rel) };
+  // Même règle que l'import (lib/import-folder) : un support d'étude n'est jamais une série.
+  if (isStudyAidName(path.basename(rel))) return { type: /\.html?$/.test(f) ? "site" : "note", year: null };
   if (/(^|\/)notes?\/|study.?guide|hints|scope|checklist|\bplan\b/.test(f)) return { type: "note", year: null };
   if (/s[ée]rie|exercise|\bexo\b|tutorial|homework|pset|problem.?set|\/series?\//.test(f)) return { type: "serie", year: null };
   if (/cheat|formula|recap|summary/.test(f)) return { type: "cheatsheet", year: null };
