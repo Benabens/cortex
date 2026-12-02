@@ -460,7 +460,31 @@ export async function compileExamPdf(base: string): Promise<string> {
 function publicCompileError(base: string, e: Error & { detail?: string }, line: number | null): Error {
   if (!e.detail) return e; // aucun moteur, délai dépassé : rien du journal dans le message
   console.error(`[latex] ${base}.tex non compilé :`, e.detail);
-  return new Error(`Échec compilation LaTeX${line ? ` (ligne ${line} du source)` : ""}.`);
+  // La nature de la panne voyage à côté du message (Sentry, avertissement du PDF), jamais dedans
+  const { kind, command } = texFailure(readLog(base) || e.detail);
+  return Object.assign(new Error(`Échec compilation LaTeX${line ? ` (ligne ${line} du source)` : ""}.`), { texKind: kind, texCommand: command });
+}
+
+/** En-têtes « ! … » de TeX repris tels quels ; tout autre (un \errmessage peut citer du texte) devient « autre erreur TeX ». */
+const TEX_KINDS = new Set([
+  "Undefined control sequence", "Missing $ inserted", "Missing { inserted", "Missing } inserted", "Extra }, or forgotten $",
+  "Extra }, or forgotten \\right", "Missing \\right. inserted", "Extra \\right", "Limit controls must follow a math operator",
+  "Double superscript", "Double subscript", "Misplaced alignment tab character &", "Missing number, treated as zero",
+  "Illegal unit of measure (pt inserted)", "Display math should end with $$", "Argument of \\frac has an extra }",
+  "Bad math environment delimiter", "Text line contains an invalid character", "TeX capacity exceeded, sorry",
+  "Missing \\endcsname inserted", "Misplaced \\cr", "Misplaced \\noalign",
+]);
+
+/**
+ * Nature d'un échec TeX, sans rien du texte de la ligne fautive : l'en-tête « ! … » s'il est dans
+ * TEX_KINDS, et pour une commande inconnue son nom, lu au bout de la ligne « l.N » (TeX la coupe
+ * juste après). C'est ce qui manquait au repli « formules en texte » du 02/12/2026 : la cause était perdue.
+ */
+export function texFailure(log: string): { kind?: string; command?: string } {
+  const head = /^! (.+?)\.?$/m.exec(log)?.[1]?.trim();
+  const kind = head ? (TEX_KINDS.has(head) ? head : "autre erreur TeX") : undefined;
+  const at = kind === "Undefined control sequence" ? /^l\.\d+ .*?(\\[A-Za-z@]{1,40})$/m.exec(log)?.[1] : undefined;
+  return { ...(kind ? { kind } : {}), ...(at ? { command: at } : {}) };
 }
 
 async function compileOnce(base: string): Promise<string> {

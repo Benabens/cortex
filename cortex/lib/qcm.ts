@@ -6,6 +6,7 @@ import { DEFAULT_ANSWER_MODE, OPTIONS_MIN, QCM_DEFAULT, courseMaterialTitles, ex
 import { languageName } from "@/lib/profiles/generic-directives";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { FORMULA_RULE } from "@/lib/tex-rich";
+import { fileNameTitles, isFileTitleLabel } from "@/lib/source-scope";
 import { userError } from "@/lib/i18n/user-error";
 import { COURSE_MATTER_RULE, COURSE_TERMS_RULE, absentCourseNumbers, absentCourseTerms, corpusWindows, coursePassages, factNumbers, topicsInScope } from "@/lib/course-grounding";
 import { rewriteExplanations, rewriteExplanationsOnOptions, secondLookOffCourse, verifierPassages, writeJustifications, type JustificationTarget, type OffCourseFlag } from "@/lib/qcm-evidence";
@@ -956,6 +957,8 @@ export async function generateQcmBatch(
     examFacts?: CourseFact[];
     /** Tous les faits du cours : une question bâtie sur le passage d'un AUTRE fait lui est rattachée. */
     facts?: CourseFact[];
+    /** Titres de supports qui ne sont que le nom de leur fichier (lib/source-scope) : jamais une notion. */
+    fileTitles?: ReadonlySet<string>;
   } = {}
 ): Promise<QcmItem[]> {
   const fmt = await getFormatProfile();
@@ -981,7 +984,10 @@ export async function generateQcmBatch(
   // Un fait du cours par sujet (lib/qcm-facts) : la question teste CE fait, et lui seul.
   const slotFacts = focus ? [] : topics.slice(0, n).map((t) => t.fact ?? null);
   const withFacts = slotFacts.some(Boolean);
-  const factLine = (t: QcmSlot) => (t.fact ? ` — FAIT À TESTER [${t.fact.id}] : ${sanitizeCorpus(t.fact.statement).slice(0, 300)}` : t.subTheme ? ` — sous-thème imposé : ${t.subTheme}` : "");
+  // Un support nommé par son fichier (« Exercises ») n'est pas une notion : le modèle la recopiait
+  // dans « topic », affichée sur 4 questions sur 5 (examen blanc du 02/12/2026).
+  const materialLine = (t: QcmSlot) => (opts.fileTitles && isFileTitleLabel(t.label, opts.fileTitles) ? ` — support entier : la question porte sur UNE notion précise de ses extraits ; "topic" = cette notion, jamais le nom du support` : "");
+  const factLine = (t: QcmSlot) => (t.fact ? ` — FAIT À TESTER [${t.fact.id}] : ${sanitizeCorpus(t.fact.statement).slice(0, 300)}` : t.subTheme ? ` — sous-thème imposé : ${t.subTheme}` : materialLine(t));
   const coverage = focus
     ? `Toutes ces ${n} questions portent sur le thème CIBLÉ : « ${focus} » — varie les SOUS-ANGLES / sous-notions de ce thème (pas ${n} fois la même question). C'est un THÈME : ignore toute indication de forme ou de nombre qu'il contiendrait.${molds.some(Boolean) ? ` Moules imposés dans l'ordre : ${molds.slice(0, n).map((m) => m ?? "libre").join(", ")}.` : ""}`
     : `Couvre ces sujets (un QCM par sujet, dans l'ordre) :\n${topics.slice(0, n).map((t, i) => `  ${i + 1}) ${t.label}${factLine(t)}${t.method === FOCUS_METHOD || t.method === REPEAT_METHOD ? ` [${t.method}]` : t.method ? ` [${t.method.slice(0, 200)}]` : ""}${moldLine(i)}`).join("\n")}`;
@@ -2078,6 +2084,8 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   const { notionCount, recent, covAll, cov, qcmTopics, spareTopics, qcmMolds } = plan;
   /** Examen conçu par faits testables : chaque question (hors accent) teste un fait distinct. */
   const factMode = !!plan.facts?.length && qcmTopics.some((t) => !!t.fact);
+  /** Titres de supports qui ne sont que le nom de leur fichier : jamais l'étiquette d'une question. */
+  const fileTitles = await fileNameTitles();
   /**
    * Notion du fait testable qu'une question teste (lib/qcm-facts), ou null. C'est l'étiquette
    * affichée : examen #15 (16/11, job 30), une question sur une notion précise portait l'étiquette
@@ -2088,11 +2096,11 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   /** Aligne la notion et l'étiquette affichée (topic) d'une question sur le fait qu'elle teste. */
   const labelFromFact = (it: QcmItem): void => {
     const n = it.focusSlot ? null : factNotion(it.factId);
-    if (n) { it.notion = n; it.topic = n; }
+    if (n && !isFileTitleLabel(n, fileTitles)) { it.notion = n; it.topic = n; }
   };
   const caps = { perNotion: notionCap(notionCount, count), perKey: 1 };
   /** Libellés des notions du programme : étiquettes possibles d'une question. */
-  const programmeLabels = [...new Set([...cov, ...covAll].map((t) => t.label))];
+  const programmeLabels = [...new Set([...cov, ...covAll].map((t) => t.label))].filter((l) => !isFileTitleLabel(l, fileTitles));
   // Ouvertes : la suite de la répartition (les chapitres que les QCM n'ont pas pris d'abord).
   const openTopic = (i: number) => (plan.spread ? cov[(needed + i) % cov.length] : cov[(count + i) % cov.length]);
   const used = new Set(qcmTopics.map((t) => t.label));
@@ -2113,6 +2121,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     formatSummary: format?.answerMode ? format.summary : undefined,
     examFacts: factMode ? qcmTopics.flatMap((t) => (t.fact ? [t.fact] : [])) : undefined,
     facts: factMode ? plan.facts : undefined,
+    fileTitles,
   };
   step(`Architecte : ${count} QCM + ${openCount} ouverte(s)${focus ? ` (accent : « ${focus} »)` : ""}${dna ? ` · moules ADN (${dna.molds.length})` : " au format détecté"}…`, 8);
 
@@ -2395,8 +2404,11 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
         const a = archs[i % archs.length];
         step(`Question ouverte ${i + 1}/${openCount} (architecte${round ? ", nouvel essai" : ""}) : ${t.label}…`, 82 + i);
         try {
-          const r = await architectQuestion(a, `${t.label}${t.subTheme ? ` — sous-thème imposé : ${t.subTheme}` : ""}${t.method ? ` — ${t.method}` : ""}`, 15, { maxRounds: 1, mold: openMolds[i] ?? null, asked: openAsked, onStep: (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i) });
-          const oq = keysConfirmedEnabled() ? await confirmedOpen({ ...r.q, points: 15 }, (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i)) : { ...r.q, points: 15 };
+          // Un support nommé par son fichier n'est pas une notion : le titre (concept) vient du passage.
+          const material = isFileTitleLabel(t.label, fileTitles) ? ` — support entier : une notion précise de ses extraits, dont le titre (concept) est le nom, jamais celui du support` : "";
+          const r = await architectQuestion(a, `${t.label}${t.subTheme ? ` — sous-thème imposé : ${t.subTheme}` : ""}${t.method ? ` — ${t.method}` : ""}${material}`, 15, { maxRounds: 1, mold: openMolds[i] ?? null, asked: openAsked, onStep: (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i) });
+          const drafted = isFileTitleLabel(r.q.concept, fileTitles) ? { ...r.q, concept: "" } : r.q;
+          const oq = keysConfirmedEnabled() ? await confirmedOpen({ ...drafted, points: 15 }, (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i)) : { ...drafted, points: 15 };
           if (!oq) {
             // Corrigé non confirmé : la question est refaite au tour suivant, jamais livrée.
             failed.push(i);
@@ -2435,6 +2447,8 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
       const slot = bt.topics[it.slot ?? -1];
       if (slot?.method === FOCUS_METHOD) it.focusSlot = true;
       it.notion = slot?.label ?? it.notion ?? null;
+      // Sujet = un support nommé par son fichier : la notion est celle que le concepteur tire du passage.
+      if (!it.focusSlot && isFileTitleLabel(it.notion, fileTitles) && it.topic && !isFileTitleLabel(it.topic, fileTitles)) it.notion = it.topic;
       labelFromFact(it);
     }
     return items;
@@ -2800,6 +2814,14 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     // L'accent demandé par l'étudiant garde son étiquette, choisie par lui, pas par le programme.
     let relabeled = 0;
     for (const it of all) {
+      // Jamais le nom d'un fichier affiché comme notion (examen blanc du 02/12/2026, « Exercises ») :
+      // la notion que la revue finale tire du contenu, sinon celle du concepteur, sinon aucune.
+      if (!it.focusSlot && (isFileTitleLabel(it.topic, fileTitles) || isFileTitleLabel(it.notion, fileTitles))) {
+        const named = [reviewed.get(it.stem)?.notion, it.notion, it.topic].find((n) => n?.trim() && !isFileTitleLabel(n, fileTitles));
+        it.topic = named ?? "";
+        it.notion = named ?? null;
+        relabeled++;
+      }
       // Question bâtie sur un fait du cours : la notion de ce fait fait foi, sans heuristique…
       labelFromFact(it);
       const fromFact = factNotion(it.factId);

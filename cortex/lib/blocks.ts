@@ -13,6 +13,7 @@ import { untypesetChars } from "@/lib/tex-escape";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { FORMULA_RULE } from "@/lib/tex-rich";
 import { NO_FLAG, coverageTopics, runPool } from "@/lib/qcm";
+import { fileNameTitles, isFileTitleLabel } from "@/lib/source-scope";
 import { examsDir } from "@/lib/paths";
 import { PhaseProgress, phaseLine } from "@/lib/progress";
 import { runPython } from "@/lib/sandbox-exec";
@@ -66,7 +67,8 @@ export type BlockPart = {
 export type ExamBlock = { title: string; section: string | null; scenario: string; parts: BlockPart[]; points: number; verified: number | null };
 
 /** Contexte commun des demandes ; `others` : les sujets des AUTRES questions de l'examen, à ne pas reprendre. */
-type BlockCtx = { system: string; previous: string[]; focus?: string; others?: string[] };
+/** `fileTitles` : titres de supports qui ne sont que le nom de leur fichier (lib/source-scope), jamais un titre de question. */
+type BlockCtx = { system: string; previous: string[]; focus?: string; others?: string[]; fileTitles?: ReadonlySet<string> };
 
 /** Ce qu'un bloc couvre : une section de l'annale modèle, ou une notion du cours. */
 type BlockSlot = { theme: string; section: string | null; query: string[]; notions: string[] };
@@ -387,12 +389,13 @@ export function blockSystemPrompt(plan: BlockPlan, n: number, counterExamples: s
 }
 
 async function generateBlock(slot: BlockSlot, i: number, n: number, plan: BlockPlan, ctx: BlockCtx, guidance: string | null, passages: { src: string; text: string }[]): Promise<ExamBlock> {
+  const fileTitle = (label: string | null | undefined) => isFileTitleLabel(label, ctx.fileTitles ?? new Set());
   const allows = (k: PartKind) => !plan.kinds || plan.kinds.includes(k);
   const trueFalse = allows("scq") && isTrueFalseSlot(slot);
   const shape: PartShape = { ...plan, options: trueFalse ? 2 : plan.options ? choiceOptions(plan) : undefined };
   const prompt = [
     `QUESTION ${i + 1}/${n}`,
-    `THÈME : ${sanitizeCorpus(slot.theme).replace(/\s+/g, " ").slice(0, 400)}`,
+    `THÈME : ${sanitizeCorpus(slot.theme).replace(/\s+/g, " ").slice(0, 400)}${fileTitle(slot.theme) ? ` — support entier : une notion précise de ses extraits, dont le titre (title) est le nom, jamais celui du support` : ""}`,
     slot.notions.length ? `Notions du cours à mobiliser si elles s'y prêtent : ${slot.notions.map((x) => sanitizeCorpus(x).slice(0, 100)).join(" ; ")}.` : "",
     ctx.focus ? `Accent demandé par l'étudiant (un thème, pas une forme) : « ${sanitizeCorpus(ctx.focus).slice(0, 200)} ».` : "",
     ctx.previous.length ? `Déjà posées dans les examens précédents de ce cours (ne les reprends pas) :\n${ctx.previous.slice(0, 12).map((x) => `  · ${sanitizeCorpus(x).slice(0, 140)}`).join("\n")}` : "",
@@ -408,7 +411,8 @@ async function generateBlock(slot: BlockSlot, i: number, n: number, plan: BlockP
     { check: (v) => blockIssue(v, plan.partsMin, plan.partsMax, shape) },
   );
   const parts = (raw.parts ?? []).map(cleanPart).map(shuffleOptions);
-  return { title: sectionLabel(text(raw.title)) ?? sectionLabel(slot.section) ?? "", section: slot.section, scenario: String(raw.scenario ?? "").trim(), parts, points: parts.reduce((s, p) => s + p.points, 0), verified: null };
+  const title = [sectionLabel(text(raw.title)), sectionLabel(slot.section)].find((t) => t && !fileTitle(t)) ?? "";
+  return { title, section: slot.section, scenario: String(raw.scenario ?? "").trim(), parts, points: parts.reduce((s, p) => s + p.points, 0), verified: null };
 }
 
 /**
@@ -725,7 +729,7 @@ export async function generateBlockExam(
   const { slots, spares } = await planSlots(plan);
   if (!slots.length) throw new Error("Aucune notion ni section du cours à couvrir : prépare le cours avant de générer.");
   const { counterExamplesBlock } = await import("@/lib/question-reports");
-  const ctx = { system: blockSystemPrompt(plan, n, await counterExamplesBlock().catch(() => "")), previous: await recentBlockPrompts(), focus: opts.focus };
+  const ctx = { system: blockSystemPrompt(plan, n, await counterExamplesBlock().catch(() => "")), previous: await recentBlockPrompts(), focus: opts.focus, fileTitles: await fileNameTitles() };
   step(`Architecte : ${n} questions composées (scénario + ${plan.partsMin} à ${plan.partsMax} sous-questions)${plan.sections.length ? `, une par section de l'annale modèle` : ""}…`, 8);
 
   const built = new Map<number, ExamBlock>();

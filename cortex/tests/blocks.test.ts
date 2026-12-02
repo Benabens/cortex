@@ -813,3 +813,41 @@ test("C × distracteurs éliminables : le marqueur rangé dans l'option (objet o
   assert.match(retry("Ethical theories"), /éliminables sans le cours : « [^»]+ » \(contredit_enonce : the scenario says the post IS flagged\) — contredit un fait du scénario/);
   assert.match(retry("Keyword filtering"), /« [^»]+ » \(hors_sujet \(sentiment score, another chapter\)\) ; « [^»]+ » \(absolu\/contredit_enonce \(« guarantees »\)\) — ne répond pas à la question posée[^\n]* ; un mot absolu/);
 });
+
+/** Cours dont le seul support est une banque d'exercices sans chapitres : son titre n'est que le nom du fichier. */
+async function bankCourse(): Promise<string> {
+  const { buildCourseRow } = await import("../lib/course-create");
+  const { insertCourse } = await import("../db/courses-store");
+  const { reloadCourses } = await import("../lib/courses");
+  const { runWithCourse, ensureFts } = await import("../db/client");
+  const { q } = await import("../db/q");
+  const { indexItemForSearch } = await import("../lib/search");
+  const row = buildCourseRow({ name: `Bank ${Math.random().toString(36).slice(2, 7)}`, code: "FIC-232", language: "en", examFormat: { kind: "composite", questionCount: 1 } }, "owner");
+  await insertCourse(row);
+  await reloadCourses();
+  await runWithCourse(row.id, async () => {
+    ensureFts();
+    for (const t of ["sources", "items", "topics"]) await q.ensureTable(t);
+    const sid = await q.insert(`INSERT INTO sources (type, title, path, year, recency_weight) VALUES (?,?,?,?,?)`, "serie", "Exercises", "series/Exercises.pdf", null, 1);
+    const text = "Exercise 1. A feedback loop is reinforcing or balancing; a ranking fed by engagement narrows the feed.";
+    const iid = await q.insert(`INSERT INTO items (source_id, type, title, text) VALUES (?,?,?,?)`, sid, "serie", "Exercises — p.1", text);
+    await indexItemForSearch(iid, sid, "Exercises", text);
+  });
+  return row.id;
+}
+
+test("C × banque d'exercices (MATH-232, 02/12) : le titre d'une question n'est jamais le nom du fichier support", async () => {
+  const { runWithCourse } = await import("../db/client");
+  const { generateBlockExam, getBlockExam } = await import("../lib/blocks");
+  const plan = { blockCount: 1, partsMin: 3, partsMax: 3, sections: [], totalPoints: null };
+  for (const [title, expected] of [["Exercises", ""], ["Reinforcing feedback loops", "Reinforcing feedback loops"]]) {
+    const id = await bankCourse();
+    script = { "Exercises": [{ ...block("E", [scq("E"), short("E"), code("[1, 2]")]), title }] };
+    prompts.length = 0;
+    const r = await runWithCourse(id, () => generateBlockExam(plan, {}));
+    assert.equal(r.count, 1);
+    assert.match(prompts[0], /^THÈME : Exercises — support entier : .*jamais celui du support/m);
+    const exam = (await runWithCourse(id, () => getBlockExam(r.id, true)))!;
+    assert.equal(exam.blocks[0].title, expected, `titre recopié du concepteur : ${title}`);
+  }
+});
