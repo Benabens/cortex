@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { captureError } from "@/lib/observability";
 import { esc, mathSymbolTex } from "@/lib/tex-escape";
 
 /**
@@ -56,6 +57,10 @@ const MATH_COMMANDS: Record<string, number> = Object.fromEntries([
     "tilde", "dot", "ddot", "overline", "underline", "pmod", "boldsymbol"].map((n) => [n, 1] as const),
   ...["frac", "dfrac", "tfrac", "binom"].map((n) => [n, 2] as const),
 ]);
+/** Commandes sans argument qui ne sont pas un symbole : jamais l'argument d'un accent ou d'une fraction. */
+const NOT_AN_ARGUMENT = new Set(["displaystyle", "limits", "nolimits", "quad", "qquad"]);
+/** Commandes écrites par `mathSymbolTex` pour un symbole Unicode (« ≤ » → \le), relevées à mesure. */
+const SYMBOL_COMMANDS = new Set<string>();
 /** Arguments lus comme du texte : lettres, chiffres et ponctuation simple seulement. */
 const TEXT_ARG = new Set(["text", "operatorname", "mathrm"]);
 const SIZES = new Set(["left", "right", "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr"]);
@@ -125,8 +130,16 @@ export function mathTex(m: string): string | null {
           out += `{${arg}}`;
           j = end;
         } else if (/[A-Za-z0-9]/.test(m[j] ?? "")) {
-          out += m[j];
+          // toujours entre accolades : « \bar X » collé donnait « \barX » (Undefined control sequence,
+          // examen blanc du 02/12/2026 : tout le PDF repassait en formules texte)
+          out += `{${m[j]}}`;
           j++;
+        } else if (m[j] === "\\" && !TEXT_ARG.has(name)) {
+          // « \hat\sigma », « \sqrt\pi » : un symbole sans argument, entre accolades lui aussi
+          const sym = /^[a-zA-Z]+/.exec(m.slice(j + 1))?.[0];
+          if (!sym || MATH_COMMANDS[sym] !== 0 || NOT_AN_ARGUMENT.has(sym)) return null;
+          out += `{\\${sym}}`;
+          j += 1 + sym.length;
         } else return null;
       }
       i = j - 1;
@@ -145,9 +158,14 @@ export function mathTex(m: string): string | null {
     if (/[A-Za-z0-9 +\-*/=<>()[\]|,.;:!'?{}^_]/.test(ch)) { out += ch; continue; }
     const sym = mathSymbolTex(ch);
     if (sym === null) return null;
+    for (const [, n] of sym.matchAll(/\\([a-zA-Z]+)/g)) SYMBOL_COMMANDS.add(n);
     out += `{${sym}}`;
   }
-  return depth === 0 && sized === 0 ? out : null;
+  if (depth !== 0 || sized !== 0) return null;
+  // Dernière garde : la sortie n'appelle que des commandes connues. Une commande collée à la
+  // suivante (le « \barX » du 02/12) ne compile pas : cette formule reste du texte, pas tout le PDF.
+  for (const [, n] of out.matchAll(/\\([a-zA-Z]+)/g)) if (MATH_COMMANDS[n] === undefined && !SIZES.has(n) && !SYMBOL_COMMANDS.has(n)) return null;
+  return out;
 }
 
 /** Argument d'un indice ou d'un exposant écrit sans délimiteurs : `{…}`, ou court (cf. bareAtoms). */
@@ -350,14 +368,21 @@ export function withFormulasAsText<T>(fn: () => Promise<T>): Promise<T> {
  * Rend et compile par `build` ; s'il échoue alors qu'une formule a été composée, recommence avec
  * les formules en texte (`asText`). Sans formule, l'échec remonte tel quel : rien à retenter.
  */
-export async function formulasOrText<T>(build: () => Promise<T>): Promise<{ value: T; asText: boolean }> {
+export async function formulasOrText<T>(build: () => Promise<T>): Promise<{ value: T; asText: boolean; cause?: string }> {
   const seen = { n: 0 };
   try {
     return { value: await composed.run(seen, build), asText: false };
   } catch (e) {
     if (!seen.n) throw e;
-    console.error("[tex] formules en texte, la compilation échouait :", (e as Error).message);
-    return { value: await withFormulasAsText(build), asText: true };
+    const { texKind, texCommand } = e as { texKind?: string; texCommand?: string };
+    console.error("[tex] formules en texte, la compilation échouait :", (e as Error).message, texCommand ?? "");
+    // Le worker détaché n'a pas de sortie : sans Sentry, la cause du repli était perdue (02/12/2026).
+    // Étiquettes techniques seulement : la nature de l'erreur TeX et le nom de la commande.
+    captureError(e, {
+      area: "tex", fallback: "formulas_as_text",
+      ...(texKind ? { tex_kind: texKind } : {}), ...(texCommand ? { tex_command: texCommand } : {}),
+    }, { level: "warning", fingerprint: ["tex-formulas-as-text", texKind ?? "inconnue", texCommand ?? ""] });
+    return { value: await withFormulasAsText(build), asText: true, ...(texKind ? { cause: texKind } : {}) };
   }
 }
 

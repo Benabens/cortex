@@ -81,6 +81,30 @@ test("QCM et question ouverte : formules composées, puces en vraie liste, snake
   assert.ok(key.some((l) => /^•\s*deux$/.test(l)), "explication : liste perdue");
 });
 
+// Examen blanc du 02/12/2026 (validation de la méthode MCP) : « \bar X » sortait « \barX » (Undefined
+// control sequence), le PDF entier repassait en formules texte ; « \hat\sigma » restait du texte.
+test("accent et argument sans accolades (\\bar X, \\hat\\sigma, \\frac12) : tout le PDF composé, sans repli", async (t) => {
+  const { texAvailable } = await import("../lib/exam-latex");
+  if (toolsMissing(t, texAvailable)) return;
+  const { runWithCourse } = await import("../db/client");
+  const { buildQcmArtifact } = await import("../lib/qcm-latex");
+  const { examsDir } = await import("../lib/paths");
+  const items = [{
+    topic: "Estimateurs", type: "scq" as const,
+    stem: String.raw`Soit $\bar Y = n^{-1}\sum_{k=1}^n Y_k$ et $\hat\tau^2 = \frac{1}{n}\sum_{k=1}^n (Y_k - \bar Y)^2$, avec $\int_0^1 g(u)\,du = \frac12$. Que vaut $\hat\theta$ ?`,
+    options: [String.raw`$\hat\theta = \bar Y^2/\hat\tau^2$`, String.raw`$\hat\theta = \hat\tau^2/\bar Y$`, String.raw`$\tilde\theta = \sqrt\pi$`, String.raw`$\vec v \cdot \dot x$`],
+    correct: [0], misconceptions: ["", "", "", ""], explanation: String.raw`Car $\mathbb E[\bar Y] = \mu$.`, verified: 1 as const,
+  }];
+  const { out, dir } = await runWithCourse(course, async () => ({ out: await buildQcmArtifact(4414, { items, open: [] }, "2026-12-02"), dir: examsDir() }));
+  assert.equal(out.texError, undefined, out.texError);
+  assert.equal(out.texWarning, undefined, out.texWarning);
+  for (const file of ["qcm-4414.pdf", "qcm-4414-corrige.pdf"]) {
+    const lines = pdfLines(path.join(dir, file));
+    assertComposed(lines, file);
+    assert.ok(!lines.some((l) => /frac|int_|hat|bar /.test(l)), `${file} : nom de commande imprimé`);
+  }
+});
+
 test("question composée : scénario, sous-questions, options, réponse et barème composés", async (t) => {
   const { texAvailable } = await import("../lib/exam-latex");
   if (toolsMissing(t, texAvailable)) return;

@@ -460,7 +460,22 @@ export async function compileExamPdf(base: string): Promise<string> {
 function publicCompileError(base: string, e: Error & { detail?: string }, line: number | null): Error {
   if (!e.detail) return e; // aucun moteur, délai dépassé : rien du journal dans le message
   console.error(`[latex] ${base}.tex non compilé :`, e.detail);
-  return new Error(`Échec compilation LaTeX${line ? ` (ligne ${line} du source)` : ""}.`);
+  const { kind, command } = texFailure(readLog(base) || e.detail);
+  const where = [line ? `ligne ${line} du source` : "", kind ?? ""].filter(Boolean).join(" : ");
+  return Object.assign(new Error(`Échec compilation LaTeX${where ? ` (${where})` : ""}.`), { texKind: kind, texCommand: command });
+}
+
+/**
+ * Nature d'un échec TeX, sans rien du texte de la ligne fautive : l'en-tête « ! … » quand il n'est
+ * fait que de mots (« Undefined control sequence », « Missing $ inserted »), et pour une commande
+ * inconnue son nom, lu au bout de la ligne « l.N » (TeX la coupe juste après). C'est ce qui
+ * manquait au repli « formules en texte » du 02/12/2026 : sans journal, la cause était perdue.
+ */
+export function texFailure(log: string): { kind?: string; command?: string } {
+  const head = /^! (.+?)\.?$/m.exec(log)?.[1]?.trim();
+  const kind = head && /^[A-Za-z][A-Za-z $&{}^_,-]{0,79}$/.test(head) ? head : head ? "autre erreur TeX" : undefined;
+  const at = kind === "Undefined control sequence" ? /^l\.\d+ .*?(\\[A-Za-z@]{1,40})$/m.exec(log)?.[1] : undefined;
+  return { ...(kind ? { kind } : {}), ...(at ? { command: at } : {}) };
 }
 
 async function compileOnce(base: string): Promise<string> {

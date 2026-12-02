@@ -244,10 +244,11 @@ export async function buildQcmArtifact(examId: number, data: QcmExamData, dateLa
   // qui ne compile pas ne doit pas faire passer les questions ouvertes en texte simple.
   const compile = async (d: () => QcmExamData, solutions: boolean) => {
     const r = await formulasOrText(async () => compileExamPdf(await write(d(), solutions)));
-    if (r.asText) formulasAsText = true;
+    if (r.asText) formulasAsText = r.cause ?? formulasAsText ?? "";
     return r.value;
   };
-  let formulasAsText = false;
+  /** Repli « formules en texte » : sa cause TeX (« » si inconnue) ; null sans repli. */
+  let formulasAsText: string | null = null;
   let pdf: string;
   let warning: string | undefined;
   try {
@@ -276,6 +277,6 @@ export async function buildQcmArtifact(examId: number, data: QcmExamData, dateLa
       reportAnswerKeyPdfFailure();
     }
   }
-  if (formulasAsText) warning = `${warning ? `${warning} ; ` : ""}formules imprimées en texte (elles ne compilaient pas)`;
+  if (formulasAsText !== null) warning = `${warning ? `${warning} ; ` : ""}formules imprimées en texte (elles ne compilaient pas${formulasAsText ? ` : ${formulasAsText}` : ""})`;
   return { file: pdf, ...(warning ? { texWarning: warning } : {}) };
 }
