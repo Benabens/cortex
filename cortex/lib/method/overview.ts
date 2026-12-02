@@ -121,15 +121,31 @@ export async function semesterOverview(userId: string, day = todayDate()): Promi
     return { ...r, risk, points_per_hour: pph };
   });
   const order: Record<Risk, number> = { high: 0, medium: 1, low: 2, unknown: 3 };
-  courses.sort((a, b) => order[a.risk] - order[b.risk] || (b.points_per_hour ?? -1) - (a.points_per_hour ?? -1) || (a.exam.days_left ?? 9999) - (b.exam.days_left ?? 9999));
+  const label = (c: CourseOverview) => c.course.code ?? c.course.name;
+  // Sans aucune date d'examen, risque et urgence sont inconnus partout : le classement « points par heure »
+  // seul serait un ordre inventé (il tient au nombre de documents). Ordre neutre : par code.
+  if (needsOnboarding(courses)) courses.sort((a, b) => label(a).localeCompare(label(b)));
+  else courses.sort((a, b) => order[a.risk] - order[b.risk] || (b.points_per_hour ?? -1) - (a.points_per_hour ?? -1) || (a.exam.days_left ?? 9999) - (b.exam.days_left ?? 9999));
 
   return {
     day, semester_week: semesterWeek, rhythm: str(g("work.rhythm")), weekly_hours: weeklyHours,
     rules: { hours_per_sheet: HOURS_PER_SHEET },
     courses,
-    today: courses.slice(0, 3).map(todayLine),
+    today: needsOnboarding(courses) ? [ONBOARDING_LINE] : courses.slice(0, 3).map(todayLine),
   };
 }
+
+/**
+ * Le point ne peut rien ordonner tant qu'aucune matière n'a de date d'examen (fiche vide ou sans dates) :
+ * la première action est alors l'onboarding, jamais un job payant choisi au hasard des documents.
+ */
+export function needsOnboarding(courses: readonly CourseOverview[]): boolean {
+  return courses.every((c) => c.exam.date == null);
+}
+
+const ONBOARDING_LINE = "No exam date is known yet, so there is no plan to order: run the onboarding first (start_session with role " +
+  "\"onboarding\": the student profile with update_student_profile, then the exam dates with import_exam_calendar). " +
+  "Until then, suggest no paid job.";
 
 /**
  * L'action du jour d'une matière, en données : l'app la traduit (B25), l'assistant en reçoit la ligne
@@ -161,8 +177,13 @@ function todayLine(c: CourseOverview): string {
     case "exam_soon": return `${name}: exam in ${a.days} day(s) — a mock exam (generate_mock_exam) and the top 5 of the error log.`;
     case "not_on_cortex": return `${name}: not on Cortex yet — create the course and collect its materials (onboarding role).`;
     case "no_sheets": return `${name}: no exercise sheet on Cortex — collect this week's sheet and its solution (request_upload).`;
-    case "next_sheet": return `${name}: next sheet #${a.sheet.id} — prepare it (prepare_series), then exercise 1 (get_exercise).`;
+    // Sans date d'examen, rien ne justifie un job payant pour cette matière : l'exercice (gratuit), et la date à obtenir.
+    case "next_sheet": return c.exam.date
+      ? `${name}: next sheet #${a.sheet.id} — prepare it (prepare_series), then exercise 1 (get_exercise).`
+      : `${name}: next sheet #${a.sheet.id} — exercise 1 (get_exercise); its exam date is unknown, add it (import_exam_calendar) before any paid preparation.`;
     case "redo_missed": return `${name}: every sheet started — redo the ${a.missed} missed exercise(s) without the solution.`;
-    case "past_exams": return `${name}: sheets done — practise on past exams (generate_mock_exam).`;
+    case "past_exams": return c.exam.date
+      ? `${name}: sheets done — practise on past exams (generate_mock_exam).`
+      : `${name}: sheets done — add the exam date (import_exam_calendar) before planning past-exam practice.`;
   }
 }

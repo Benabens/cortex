@@ -116,3 +116,21 @@ export function pickEnonces<R extends { path: string; title: string; year: numbe
   out.push(...noYear.filter((r) => !isSol(r) || !statements.has(stemOf(r.path))));
   return out.sort((a, b) => (a.year ?? 0) - (b.year ?? 0));
 }
+
+/**
+ * Support d'étude (fiche, checklist, visualisation, résumé, notes…), en plusieurs langues : jamais une série
+ * d'exercices, quel que soit le dossier où il est rangé (point du semestre du 02/12/2026 : « FICHES — révision »,
+ * « Checklist — … », « Algo Viz — visualisations » comptaient comme séries). « visu » et « viz » entiers, pas
+ * « visual » (un cours de vision a des séries « Visual recognition »).
+ */
+const STUDY_AID = word([
+  "fiches?", "cheat-?sheets?", "cheats?", "antiseches?", "spickzettel", "formulaires?", "formula-?sheets?", "aide-?memoires?",
+  "check-?lists?", "visus?", "viz", "visuali[sz]ations?", "animations?", "pas-?a-?pas", "etape-?par-?etape", "step-?by-?step", "walk-?throughs?",
+  "overviews?", "vue-?d-?ensemble", "base-?de-?connaissances", "knowledge-?base",
+  "resumes?", "summary", "summaries", "zusammenfassung(?:en)?", "resumen(?:es)?", "riassunt[oi]", "syntheses?", "recap(?:itulatif)?s?",
+  "notes?", "lecture-?notes", "glossa(?:ire|ry|ries)", "mind-?maps?", "cartes?-?mentales?",
+].join("|"));
+
+export function isStudyAidName(s: string): boolean {
+  return STUDY_AID.test(norm(s).replace(/[\s.'’—–]+/g, "-"));
+}

@@ -161,7 +161,7 @@ const errorCode = (r: ToolResult) => (r._meta?.["com.cortexexam/error"] as { cod
 const out = <T>(r: ToolResult) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent as T; };
 
 /** Feuilles du cours telles que l'ingestion réelle les laisse : type « serie », année vide, une page = un item indexé. */
-async function seedSources(user: string, course: string, docs: Array<{ title: string; text: string }>): Promise<void> {
+async function seedSources(user: string, course: string, docs: Array<{ title: string; text: string; type?: string; path?: string }>): Promise<void> {
   const { inCourseOf } = await import("../lib/mcp/courses");
   const { q } = await import("../db/q");
   const { indexItemForSearch } = await import("../lib/search");
@@ -169,7 +169,7 @@ async function seedSources(user: string, course: string, docs: Array<{ title: st
     await q.ensureTable("sources");
     await q.ensureTable("items");
     for (const d of docs) {
-      const sid = Number(await q.insert(`INSERT INTO sources (type, title, path, year, recency_weight) VALUES (?,?,?,?,1)`, "serie", d.title, `series/${d.title}.pdf`, null));
+      const sid = Number(await q.insert(`INSERT INTO sources (type, title, path, year, recency_weight) VALUES (?,?,?,?,1)`, d.type ?? "serie", d.title, d.path ?? `series/${d.title}.pdf`, null));
       const iid = await q.insert(`INSERT INTO items (source_id, type, title, text) VALUES (?,?,?,?)`, sid, "page", d.title, d.text);
       await indexItemForSearch(iid, sid, d.title, d.text);
     }
@@ -358,6 +358,55 @@ test("get_semester_overview : toutes les matières, retard réel, risque, et quo
   assert.equal(o.today.length, 2);
   assert.match(o.today[0], /prepare_series/);
   assert.match(o.today[1], /not on Cortex yet/);
+});
+
+test("get_semester_overview sans date d'examen ni fiche : une fiche, une checklist, une visualisation ne sont pas des séries ; l'onboarding d'abord, aucun job payant", async () => {
+  out(await call(bob, "create_course", { name: "Visualisations", code: "VIZ-1" }));
+  // Tels que la prod les avait : le type fourre-tout `exercise`, des pages web, avant la vraie série.
+  await seedSources(BOB, "VIZ-1", [
+    { title: "FICHES — révision VIZ-1", type: "exercise", path: "fiches/index.html", text: "FICHES Révision active. Exercise 1 vu en TD. Exercise 2 à revoir." },
+    { title: "Checklist — taper une URL → quels paquets ?", type: "exercise", path: "exercices/checklist_url_to_packets.html", text: "Question 1 DNS ? Question 2 ARP ?" },
+    { title: "Algo Viz — visualisations interactives", type: "exercise", path: "ressources/algo_viz.html", text: "DFS BFS Dijkstra" },
+    { title: "Serie 1 2026", text: "Exercice 1 : Tracer y = x².\nExercice 2 : Tracer y = 1/x." },
+  ]);
+  type Overview = { today: string[]; courses: Array<{ course: { code: string | null }; risk: string; hours_needed: number | null; sheets: { total: number; next_sheet: { title: string } | null } | null }> };
+  const o = out<Overview>(await call(bob, "get_semester_overview", { day: "2026-12-10" }));
+  const viz = o.courses.find((c) => c.course.code === "VIZ-1")!;
+  assert.equal(viz.sheets!.total, 1, "seule la série compte");
+  assert.equal(viz.sheets!.next_sheet!.title, "Serie 1 2026");
+  assert.equal(viz.hours_needed, 3);
+  // Aucune date : pas d'ordre inventé (par code), et la première action est l'onboarding, sans job payant.
+  assert.deepEqual(o.courses.map((c) => c.course.code), ["ALG-1", "VIZ-1"]);
+  assert.match(o.today[0], /onboarding/);
+  assert.match(o.today[0], /import_exam_calendar/);
+  assert.ok(o.today.every((l) => !/prepare_series|generate_mock_exam/.test(l)), o.today.join("\n"));
+  // prepare_series (payant) refuse un document qui n'est pas une série, avant tout devis.
+  assert.equal(errorCode(await call(bob, "prepare_series", { course: "VIZ-1", sheet: "FICHES" })), "invalid_input");
+  assert.equal(errorCode(await call(bob, "prepare_series", { course: "VIZ-1", sheet: "Algo Viz" })), "invalid_input");
+  // Une seule matière datée : le plan se fait, mais la matière sans date ne reçoit aucun job payant.
+  out(await call(bob, "update_student_profile", { changes: [
+    { key: "courses.alg.cortex_course", value: "ALG-1", provenance: "declared" }, { key: "courses.alg.exam.date", value: "2027-01-20", provenance: "declared" },
+  ] }));
+  const mixed = out<Overview>(await call(bob, "get_semester_overview", { day: "2026-12-10" }));
+  const vizLine = mixed.today.find((l) => l.startsWith("VIZ-1"))!;
+  assert.ok(vizLine, mixed.today.join("\n"));
+  assert.doesNotMatch(vizLine, /prepare_series|generate_mock_exam/);
+  assert.match(vizLine, /get_exercise/);
+  assert.match(vizLine, /import_exam_calendar/);
+});
+
+test("get_semester_overview sur un compte sans aucune matière : l'onboarding comme première action", async () => {
+  const { authRun } = await import("../db/auth-store");
+  await authRun(`INSERT INTO users (id, email, name) VALUES (?,?,?)`, "usr_new_overview", "new@example.com", "New");
+  const fresh = await mcp("usr_new_overview");
+  try {
+    const o = out<{ today: string[]; courses: unknown[] }>(await call(fresh, "get_semester_overview", { day: "2026-12-10" }));
+    assert.deepEqual(o.courses, []);
+    assert.equal(o.today.length, 1);
+    assert.match(o.today[0], /onboarding/);
+  } finally {
+    await fresh.close();
+  }
 });
 
 test("D9 : l'indice est compris dans Pro — aucun crédit, aucun devis, mais compté dans le quota d'assistance du jour", async () => {

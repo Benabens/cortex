@@ -10,7 +10,7 @@ import { ensureCoursesLoaded } from "@/lib/courses";
 import { fmt } from "@/lib/i18n/format";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { methodAccess } from "@/lib/method/access";
-import { nextAction, semesterOverview, type CourseOverview, type Risk } from "@/lib/method/overview";
+import { needsOnboarding, nextAction, semesterOverview, type CourseOverview, type Risk } from "@/lib/method/overview";
 import type { Tone } from "@/lib/ux/labels";
 
 export const dynamic = "force-dynamic";
@@ -115,6 +115,8 @@ export default async function SemestrePage() {
 
       <section className="d2-card p-5 sm:p-6" aria-labelledby="today-title">
         <h2 id="today-title" className="text-xl font-semibold text-ink-1">{t("todayTitle")}</h2>
+        {/* Sans aucune date d'examen : rien à ordonner, l'onboarding d'abord (même règle que get_semester_overview). */}
+        {needsOnboarding(o.courses) ? <p className="mt-4 max-w-2xl text-[0.95rem] leading-relaxed text-ink-2">{t("onboarding")}</p> : (
         <ol className="mt-4 flex flex-col gap-3">
           {today.map((c, i) => (
             <li key={rowKey(c, i)} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 text-[0.95rem] leading-relaxed">
@@ -123,6 +125,7 @@ export default async function SemestrePage() {
             </li>
           ))}
         </ol>
+        )}
       </section>
 
       <section aria-labelledby="courses-title" className="flex flex-col gap-3">
