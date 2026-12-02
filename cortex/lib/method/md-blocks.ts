@@ -40,10 +40,12 @@ function closing(text: string, marker: string, from: number): number {
   return -1;
 }
 
+const HREF_MAX = 2_000;
+
 /** Fin de l'adresse d'un lien ; une adresse de plus de 2 000 caractères n'en est pas une (borne la relecture). */
 function linkClosing(text: string, from: number): number {
   let depth = 0;
-  for (let i = from; i < Math.min(text.length, from + 2_000); i++) {
+  for (let i = from; i < Math.min(text.length, from + HREF_MAX); i++) {
     if (text[i] === "\\") {
       i++;
     } else if (text[i] === "(") {
@@ -67,6 +69,13 @@ function inlines(text: string, depth = 0): Inline[] {
     const at = closing(text, marker, from);
     if (at < 0) none.set(marker, Math.min(from, none.get(marker) ?? Infinity));
     return at;
+  };
+  // Prochaine « ) » brute (mémo qui n'avance qu'avec la lecture) : sans « ) » dans la fenêtre d'une adresse, pas
+  // de relecture ; une ligne de 50 000 « [a]( » ne coûte plus 2 000 caractères par crochet.
+  let paren = -2;
+  const parenWithin = (from: number): boolean => {
+    if (paren === -2 || (paren >= 0 && paren < from)) paren = text.indexOf(")", from);
+    return paren >= 0 && paren < from + HREF_MAX;
   };
   let i = 0;
   while (i < text.length) {
@@ -97,7 +106,7 @@ function inlines(text: string, depth = 0): Inline[] {
     if (ch === "[") {
       const labelEnd = find("]", i + 1);
       if (labelEnd >= 0 && text[labelEnd + 1] === "(") {
-        const hrefEnd = linkClosing(text, labelEnd + 2);
+        const hrefEnd = parenWithin(labelEnd + 2) ? linkClosing(text, labelEnd + 2) : -1;
         if (hrefEnd >= 0) {
           const label = text.slice(i + 1, labelEnd);
           const href = text.slice(labelEnd + 2, hrefEnd);

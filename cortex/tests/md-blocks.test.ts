@@ -55,7 +55,7 @@ test("random fuzz never throws", () => {
 });
 
 test("unclosed markers on one long line stay linear", () => {
-  for (const s of ["[".repeat(100_000), "[a](".repeat(50_000), "*a ".repeat(60_000), "`".repeat(100_000)]) {
+  for (const s of ["[".repeat(100_000), "[a](".repeat(50_000), `${"[a](".repeat(50_000)})`, "*a ".repeat(60_000), "`".repeat(100_000)]) {
     const started = Date.now();
     parseMarkdown(s);
     assert.ok(Date.now() - started < 1_000, `${s.slice(0, 4)}… took too long`);

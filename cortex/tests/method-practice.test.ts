@@ -26,6 +26,9 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-practice-"));
 const ENV: Record<string, string> = {
   CORTEX_DATA_DIR: DATA_DIR, DB_DRIVER: "postgres", DATABASE_URL: "pglite://memory", MCP_ENABLED: "1", AUTH_URL: "https://cortex.test",
   LLM_BASE_URL: "http://127.0.0.1:9/v1", MAX_GLOBAL_ASSIST_JOBS: "0", MAX_GLOBAL_JOBS: "0",
+  // Moteur « disponible » (adresse posée) sans dépendre d'une CLI installée sur la machine (la CI n'en a pas) :
+  // aucun appel n'est fait, les outils payants s'arrêtent au devis et l'adresse est morte.
+  LLM_PROVIDER: "openai-compatible",
 };
 Object.assign(process.env, ENV);
 
