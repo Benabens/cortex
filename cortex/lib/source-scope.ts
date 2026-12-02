@@ -83,6 +83,34 @@ export function materialLabel(title: string): string | null {
   return t;
 }
 
+/** Un titre comparé à un nom de fichier : minuscules, « _ » et « - » en espaces, sans extension. */
+const fileKey = (s: string) => s.normalize("NFC").toLowerCase().replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * Le titre d'une source n'est que le nom de son fichier (« Exercises » pour `series/Exercises.pdf`) :
+ * l'ingestion le prend tel quel quand le support n'a pas de chapitres. Ce n'est pas une notion, et
+ * il ne s'affiche jamais comme tel (examen blanc du 02/12/2026 : 4 questions sur 5 « Exercises »).
+ * Un chapitre (« Exercises — Estimation ») ou un titre écrit à l'ajout d'un texte en est un.
+ */
+export function isFileNameTitle(title: string, sourcePath: string): boolean {
+  const base = (sourcePath ?? "").split(/[\\/]/).pop() ?? "";
+  // Un chemin sans extension est un titre écrit à l'ajout d'un texte, rangé sous ce titre
+  return /\.[a-z0-9]{2,5}$/i.test(base) && !!fileKey(title) && fileKey(title) === fileKey(base);
+}
+
+/** Titres (forme de `fileKey`) des sources du cours courant qui ne sont que le nom de leur fichier. */
+export async function fileNameTitles(): Promise<Set<string>> {
+  try {
+    const rows = await q.all<{ title: string | null; path: string | null }>(`SELECT title, path FROM sources`);
+    return new Set(rows.filter((r) => isFileNameTitle(r.title ?? "", r.path ?? "")).map((r) => fileKey(r.title ?? "")));
+  } catch {
+    return new Set();
+  }
+}
+
+/** `label` est-il le titre-nom-de-fichier d'un support (cf. fileNameTitles) ? */
+export const isFileTitleLabel = (label: string | null | undefined, titles: ReadonlySet<string>): boolean => !!label && titles.has(fileKey(label));
+
 /**
  * Titre et début du premier item de chaque source (ou des sources `ids`). Le début est coupé ICI,
  * pas en SQL : sur une base SQL_ASCII, `substr` coupe en octets, au milieu d'un « é », et le pilote
