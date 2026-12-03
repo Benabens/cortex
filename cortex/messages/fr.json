@@ -2047,6 +2047,7 @@
     "weeklyHours": "{n} h par semaine",
     "rhythm": "Rythme : {rhythm}",
     "todayTitle": "Aujourd’hui",
+    "onboarding": "Aucune date d’examen pour l’instant : rien à ordonner. Commence par l’onboarding avec ton assistant (ta fiche, puis tes dates d’examen) ; le plan classera ensuite tes matières.",
     "coursesTitle": "Toutes les matières",
     "course": "Matière",
     "exam": "Examen",

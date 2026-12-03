@@ -107,3 +107,12 @@ test("un coefficient collé à la variable fait partie de la formule : « 2x_t �
     assert.ok(!/(?<!\\)\$/.test(texInline(s)), `${s} → ${texInline(s)}`);
   }
 });
+
+test("un argument sans accolades est mis entre accolades : « \\bar X » ne devient jamais « \\barX » (examen blanc du 02/12)", () => {
+  assert.equal(texInline(String.raw`$\bar X$`), String.raw`$\bar{X}$`);
+  assert.equal(texInline(String.raw`$\hat\sigma^2$`), String.raw`$\hat{\sigma}^2$`);
+  assert.equal(texInline(String.raw`$\frac12 + \sqrt\pi$`), String.raw`$\frac{1}{2} + \sqrt{\pi}$`);
+  // jamais un non-symbole en argument, ni une commande dans un argument texte
+  assert.equal(texInline(String.raw`$\hat\quad x$`), String.raw`\$\textbackslash{}hat\textbackslash{}quad x\$`);
+  assert.equal(texInline(String.raw`$\text\alpha$`), String.raw`\$\textbackslash{}text\textbackslash{}alpha\$`);
+});

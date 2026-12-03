@@ -141,16 +141,32 @@ function distinctive(options: string[]): string[] {
   if (words.length < 2) return options;
   let common = 0;
   while (words.every((w) => common < w.length - 1 && w[common].toLowerCase() === words[0][common].toLowerCase())) common++;
+  // Jamais à l'intérieur d'une formule : on recule jusqu'à un mot hors de « $…$ »
+  while (common > 0 && openMath(words[0].slice(0, common).join(" "))) common--;
   return common >= 3 ? words.map((w) => `…${w.slice(common).join(" ")}`) : options;
 }
 
-/** Début d'une option, coupé sur un mot : de quoi la reconnaître sans la recopier. */
+/** Le texte s'arrête-t-il dans une formule « $…$ » ouverte (nombre impair de « $ » non échappés) ? */
+const openMath = (s: string) => (s.replace(/\\\$/g, "").match(/\$/g) ?? []).length % 2 === 1;
+
+/**
+ * Début d'une option, coupé sur un mot : de quoi la reconnaître sans la recopier. Jamais au milieu
+ * d'une formule : sa moitié s'imprimait en source avec son « $ » (examen MATH-232 du 03/12).
+ */
 function head(option: string, max = 70): string {
   const s = option.trim().replace(/\s+/g, " ");
   if (s.length <= max) return s.replace(/[.;:,]+$/u, "");
   const cut = s.slice(0, max);
   const sp = cut.lastIndexOf(" ");
-  return `${(sp > 30 ? cut.slice(0, sp) : cut).replace(/[.;:,]+$/u, "")}…`;
+  let kept = sp > 30 ? cut.slice(0, sp) : cut;
+  if (openMath(kept)) {
+    // Recule avant la formule ouverte ; si elle ouvre l'option, la garde entière
+    const start = kept.lastIndexOf("$", kept.length);
+    const before = kept.slice(0, start).trimEnd();
+    const end = s.indexOf("$", start + 1);
+    kept = before.length >= 15 || end < 0 ? before : s.slice(0, end + 1);
+  }
+  return `${kept.replace(/[.;:,]+$/u, "")}…`;
 }
 
 /**

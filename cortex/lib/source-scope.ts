@@ -83,6 +83,45 @@ export function materialLabel(title: string): string | null {
   return t;
 }
 
+/** Extension d'un support (pas « Chapter 1.10 », qui finit par un numéro). */
+const DOC_EXT = /\.(pdf|md|markdown|txt|docx?|pptx?|odt|rtf|html?|tex|ipynb)$/i;
+
+/** Un titre comparé à un nom de fichier : minuscules, « _ » et « - » en espaces, sans extension. */
+const fileKey = (s: string) => s.normalize("NFC").toLowerCase().replace(DOC_EXT, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * Le titre d'une source n'est que le nom de son fichier (« Exercises » pour `series/Exercises.pdf`) :
+ * l'ingestion le prend tel quel quand le support n'a pas de chapitres. Ce n'est pas une notion, et
+ * il ne s'affiche jamais comme tel (examen blanc du 02/12/2026 : 4 questions sur 5 « Exercises »).
+ * Un chapitre (« Exercises — Estimation ») ou un titre écrit à l'ajout d'un texte en est un.
+ */
+export function isFileNameTitle(title: string, sourcePath: string): boolean {
+  const base = (sourcePath ?? "").split(/[\\/]/).pop() ?? "";
+  // Un chemin sans extension est un titre écrit à l'ajout d'un texte, rangé sous ce titre
+  return DOC_EXT.test(base) && !!fileKey(title) && fileKey(title) === fileKey(base);
+}
+
+/**
+ * Titres (forme de `fileKey`) des sources du cours courant qui ne sont que le nom de leur fichier,
+ * moins les notions analysées du cours : « Regression.pdf » n'écarte pas la notion « Regression ».
+ * Base illisible → aucun (l'étiquette reste celle d'avant).
+ */
+export async function fileNameTitles(): Promise<Set<string>> {
+  try {
+    const rows = await q.all<{ title: string | null; path: string | null }>(`SELECT title, path FROM sources`);
+    const titles = new Set(rows.filter((r) => isFileNameTitle(r.title ?? "", r.path ?? "")).map((r) => fileKey(r.title ?? "")));
+    if (!titles.size) return titles;
+    const notions = await q.all<{ label: string | null }>(`SELECT label FROM topics`).catch(() => []);
+    for (const n of notions) titles.delete(fileKey(n.label ?? ""));
+    return titles;
+  } catch {
+    return new Set();
+  }
+}
+
+/** `label` est-il le titre-nom-de-fichier d'un support (cf. fileNameTitles) ? */
+export const isFileTitleLabel = (label: string | null | undefined, titles: ReadonlySet<string>): boolean => !!label && titles.has(fileKey(label));
+
 /**
  * Titre et début du premier item de chaque source (ou des sources `ids`). Le début est coupé ICI,
  * pas en SQL : sur une base SQL_ASCII, `substr` coupe en octets, au milieu d'un « é », et le pilote

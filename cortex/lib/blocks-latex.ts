@@ -110,18 +110,19 @@ export async function buildBlocksArtifact(examId: number, blocks: ExamBlock[], d
     fs.writeFileSync(path.join(examsDir(), `${name}.tex`), tex);
     return name;
   };
-  const asText = "formules imprimées en texte (elles ne compilaient pas)";
+  const asText = (cause?: string) => `formules imprimées en texte (elles ne compilaient pas${cause ? ` : ${cause}` : ""})`;
   let pdf: string;
   const warnings: string[] = [];
   try {
     const r = await formulasOrText(async () => compileExamPdf(await write(false)));
     pdf = r.value;
-    if (r.asText) warnings.push(`énoncé : ${asText}`);
+    if (r.asText) warnings.push(`énoncé : ${asText(r.cause)}`);
   } catch (e) {
     return { file: fs.existsSync(path.join(examsDir(), `${base}.tex`)) ? `${base}.tex` : "", texError: (e as Error).message };
   }
   try {
-    if ((await formulasOrText(async () => compileExamPdf(await write(true)))).asText) warnings.push(`corrigé : ${asText}`);
+    const key = await formulasOrText(async () => compileExamPdf(await write(true)));
+    if (key.asText) warnings.push(`corrigé : ${asText(key.cause)}`);
   } catch (e) {
     console.error(`[blocks] corrigé #${examId} non compilé :`, (e as Error).message);
     warnings.push(`corrigé non compilé : ${(e as Error).message.slice(0, 200)}`);

@@ -479,3 +479,20 @@ test("les mots « juste »/« faux » de l'explication couvrent toutes les langu
   }
   assert.equal(assembleExplanation(r, options, [0], "xx").split("\n")[0], english);
 });
+
+test("une option citée n'est jamais coupée au milieu d'une formule (MATH-232, 03/12 : « …product \\$C ×… » imprimé avec son $)", async () => {
+  const { assembleExplanation } = await import("../lib/qcm-rationale");
+  const dollars = (s: string) => (s.replace(/\\\$/g, "").match(/\$/g) ?? []).length;
+  const options = [
+    String.raw`$\binom{73}{8}$, the number of ways to choose 8 characters from $C$ with repetition allowed`,
+    String.raw`$8^{66}$, the number of maps that assign one of the 8 positions to each character of $C$`,
+    String.raw`$66^8/8!$, the eightfold Cartesian product divided by the orderings of the 8 positions`,
+    String.raw`$|C|^8 = 66^8$, the size of the eightfold Cartesian product $C \times C \times \dots \times C$`,
+  ];
+  const text = assembleExplanation({ key: "Chaque position prend l'un des 66 caractères.", wrong: ["Pas de choix sans ordre.", "Sens inversé.", "L'ordre compte.", ""], lang: "en" }, options, [3]);
+  for (const line of text.split("\n")) assert.equal(dollars(line) % 2, 0, `formule coupée : ${line}`);
+  // Options au début commun (citées à partir du premier mot qui diffère) : la coupe ne tombe pas dans une formule non plus.
+  const same = [String.raw`Let $X \sim \mathrm{Exp}(\lambda)$ with mean one: the variance is 1`, String.raw`Let $X \sim \mathrm{Exp}(\lambda)$ with mean one: the variance is 2`];
+  const t2 = assembleExplanation({ key: "Variance = 1.", wrong: ["", "Non."], lang: "en" }, same, [0]);
+  for (const line of t2.split("\n")) assert.equal(dollars(line) % 2, 0, `formule coupée : ${line}`);
+});

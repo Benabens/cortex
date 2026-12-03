@@ -16,7 +16,7 @@ const output = z.object({
     sheets: z.object({
       total: z.number(), worked: z.number(), missed_exercises: z.number(),
       next_sheet: z.object({ id: z.number(), title: z.string() }).nullable(),
-    }).nullable().describe("Exercise sheets on Cortex and the student's work on them; null when the course is only in the profile."),
+    }).nullable().describe("Exercise sheets on Cortex (documents of numbered exercises; notes, summaries, checklists, visualisations and solutions are not sheets) and the student's work on them; null when the course is only in the profile."),
     last_exercise: z.object({ sheet_id: z.number(), exercise: z.number(), on: z.string(), days_ago: z.number() }).nullable(),
     weeks: z.object({ current: z.number().nullable(), covered: z.number().nullable(), behind: z.number().nullable() })
       .describe("Semester week, latest week covered by the lecture notes, and the gap."),
@@ -25,8 +25,8 @@ const output = z.object({
     points_per_hour: z.number().nullable().describe("Ranking score: the course weight from the profile (1 when unknown) × share of sheets not yet worked ÷ hours needed. Not a predicted grade."),
     credits: z.number().nullable(),
     grade_goal: z.string().nullable(),
-  })).describe("Every course of the account and of the profile (dropped ones and past exams left out), riskiest first."),
-  today: z.array(z.string()).describe("Up to 3 concrete actions for the day, one per course, riskiest first."),
+  })).describe("Every course of the account and of the profile (dropped ones and past exams left out), riskiest first; by code when no course has an exam date."),
+  today: z.array(z.string()).describe("Up to 3 concrete actions for the day, one per course, riskiest first. When no course has an exam date: the onboarding as the only action, no paid job."),
 });
 
 export default defineTool({

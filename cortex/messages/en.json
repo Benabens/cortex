@@ -2047,6 +2047,7 @@
     "weeklyHours": "{n} h per week",
     "rhythm": "Pace: {rhythm}",
     "todayTitle": "Today",
+    "onboarding": "No exam date yet, so nothing to order. Start with the onboarding in your assistant (your profile, then your exam dates); the plan will then rank your courses.",
     "coursesTitle": "All courses",
     "course": "Course",
     "exam": "Exam",
