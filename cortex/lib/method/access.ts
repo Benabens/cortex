@@ -1,7 +1,7 @@
 import { standingOf } from "@/lib/billing/subscription-windows";
 
 /**
- * QUI A LA MÉTHODE — décision D9 de la spec (par défaut, à confirmer par Ben) : tout dans Pro.
+ * QUI A LA MÉTHODE — décision D9 de la spec, confirmée par Ben le 02/12/2026 : tout dans Pro.
  *
  * Le plan gratuit n'embarque pas la méthode : séances (start_session), synchro et écriture des
  * notes, mise à jour de la fiche. LIRE ses propres données reste toujours permis (fiche, copie

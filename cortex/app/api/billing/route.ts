@@ -4,6 +4,7 @@ import { errorText } from "@/lib/i18n/user-error";
 import type { Locale } from "@/lib/i18n/locale";
 import { billingEnabled, creditCost, fromCenti, getSubscription, listTransactions, purchasedBalanceCenti, subscriptionCreditsCenti } from "@/lib/billing/credits";
 import { dailyLimit, usedToday } from "@/lib/billing/guards";
+import { dailyIngestLimit, usedIngestsToday } from "@/lib/billing/reserve";
 import { accountInvoices } from "@/lib/billing/invoices";
 import { listOffers } from "@/lib/billing/offers";
 import { contactEmail } from "@/lib/contact";
@@ -70,10 +71,11 @@ export async function GET(req: NextRequest) {
       // Ce que coûte un COURS : sa préparation, puis la relecture du format de ses annales (à la demande).
       prepare: fromCenti(creditCost("prepare")), format: fromCenti(creditCost("format")),
     },
-    usedToday: { gen: await usedToday("gen"), assist: await usedToday("assist") },
+    usedToday: { gen: await usedToday("gen"), assist: await usedToday("assist"), ingest: await usedIngestsToday() },
     // Limites EFFECTIVES du compte (valeur posée, sinon défaut du déploiement
-    // gardé ; null = levée) : l'écran les affiche au-dessus des offres.
-    quotas: { gen: await dailyLimit("gen"), assist: await dailyLimit("assist") },
+    // gardé ; null = levée) : l'écran les affiche au-dessus des offres. Import (D9) :
+    // plus haute pour un abonnement Pro en règle (lib/billing/reserve).
+    quotas: { gen: await dailyLimit("gen"), assist: await dailyLimit("assist"), ingest: await dailyIngestLimit() },
     storageQuotaMb: await storageQuotaMb(),
     transactions: on
       ? (await listTransactions()).map((t) => ({

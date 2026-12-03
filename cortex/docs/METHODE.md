@@ -129,8 +129,10 @@ sans fichiers locaux, ou mise de côté par un conflit : à rapatrier, listée d
   « ⇒ ? » : l'assistant écrit la règle avec l'étudiant, sinon la ligne ne compte pas (playbook `exercises`).
 - **Indexation à l'arrivée** : un support envoyé par ticket ou par `add_course_source` est indexé tout de suite,
   gratuitement et sur tout compte (`indexNewMaterial`), pour que la séance de séries n'attende pas `prepare_course`
-  (l'analyse payante du cours). Seule une nouvelle ingestion compte dans `DAILY_INGEST_QUOTA` (aucune si une est en
-  cours) ; au-delà, l'outil répond quand même et l'indexation attend `prepare_course`.
+  (l'analyse payante du cours). Seule une nouvelle ingestion compte dans `DAILY_INGEST_QUOTA` (gratuit, défaut 20) ou
+  `DAILY_INGEST_QUOTA_PRO` (défaut 100, D9 — un compte Pro collecte tout un semestre sans attendre le lendemain ;
+  chiffrage dans `lib/billing/reserve`) selon le plan (aucune si une ingestion du cours est déjà en cours) ; au-delà,
+  l'outil répond quand même et l'indexation attend `prepare_course`.
 - **Préparateur (B16)** : `prepare_series` (job `series`, au prix de la préparation de cours : pas de nouvelle
   ligne de grille, D9) écrit `series/<feuille>-preparation.md`, filtré exercice par exercice, avec le diff N−1 de
   `compare_with_previous` ; en-tête `genere_par` + `empreinte` comme « ce qui tombe » (`lib/method/generated-note` :
@@ -164,14 +166,15 @@ sans fichiers locaux, ou mise de côté par un conflit : à rapatrier, listée d
   corrigé n'y entre que pour un exercice réussi ou révélé. `render_cheat_sheet` compose la fiche validée en PDF
   (chaîne LaTeX des examens, sans modèle, 20 par cours et par jour, table `cheat_sheets` du cours).
 
-## Qui a la méthode (D9, décision par défaut à confirmer par Ben)
+## Qui a la méthode (D9, confirmée par Ben le 02/12/2026)
 
 `lib/method/access.ts` : avec la facturation (`BILLING_ENABLED=1`), la méthode est réservée à **Pro** (propriétaire
 de l'instance ou abonnement en règle) : `start_session`, `sync_course`, `write_course_file`, `update_student_profile`,
 `compare_with_previous`, `import_exam_calendar`, `get_exercise`, `get_hint`, `reveal_solution`, `prepare_series`,
 `generate_figure`, `get_semester_overview`, `build_revision_page`, `render_cheat_sheet` répondent `plan_required` au plan gratuit, sans lien ni appel à l'achat. Lire sa fiche et ses notes
 (`get_student_profile`, `get_course_file`, l'export) reste toujours permis. `METHOD_FOR_ALL=1` ouvre la méthode au
-gratuit sans changer de code. Sans facturation (dev local, instance perso) : tout le monde l'a.
+gratuit sans changer de code. Sans facturation (dev local, instance perso) : tout le monde l'a. Pro a aussi un
+quota d'imports du jour plus haut (`DAILY_INGEST_QUOTA_PRO`, décision du 02/12/2026 ci-dessous).
 
 ## Fiche étudiant (B0)
 

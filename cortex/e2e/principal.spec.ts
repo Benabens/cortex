@@ -207,8 +207,8 @@ test("nouveau compte à 0 crédit : import et consultation gratuits, préparatio
   expect(denied.status).toBe(402); expect(denied.body.error).toMatch(/30 crédit/i);
 
   await page.context().clearCookies(); await loginPersona(page, "owner");
-  const owner = await api<{ quotas: { gen: number | null; assist: number | null } }>(page, "/api/billing");
-  expect(owner.body.quotas).toEqual({ gen: null, assist: null });
+  const owner = await api<{ quotas: { gen: number | null; assist: number | null; ingest: number | null } }>(page, "/api/billing");
+  expect(owner.body.quotas).toEqual({ gen: null, assist: null, ingest: null });
 });
 
 test("suppression du compte déconnecte et efface l'accès", async ({ page }) => {

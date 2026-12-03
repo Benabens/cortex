@@ -7,6 +7,7 @@ import { reportFailure } from "@/lib/failure-report";
 import { refusal, type Refusal } from "@/lib/i18n/user-error";
 import { requestIp } from "@/lib/client-ip";
 import { claimFreeOffer } from "./free-offer";
+import { isOwner } from "./owner";
 
 /**
  * CRÉDITS (modèle payant).
@@ -263,6 +264,18 @@ export function subscriptionMonthlyCreditsCenti(): number {
 
 export async function getSubscription(userId = currentUser()): Promise<SubRow | undefined> {
   return authGet<SubRow>(`SELECT * FROM subscriptions WHERE user_id = ?`, userId);
+}
+
+/**
+ * COMPTE PRO — même périmètre que la méthode (D9, confirmée 02/12/2026, lib/method/access) :
+ * propriétaire de l'instance, ou abonnement en règle (`live` ou `renewing` : Stripe encaisse,
+ * une heure environ au renouvellement). Un achat de crédits seul ne fait pas un compte Pro.
+ * Sert aussi au quota d'imports du jour (lib/billing/reserve, DAILY_INGEST_QUOTA_PRO).
+ */
+export async function isProAccount(userId: string, now = nowStr()): Promise<boolean> {
+  if (await isOwner(userId)) return true;
+  const standing = standingOf(await getSubscription(userId), now);
+  return standing === "live" || standing === "renewing";
 }
 
 export async function resolveUserByCustomer(customerId: string): Promise<string | null> {

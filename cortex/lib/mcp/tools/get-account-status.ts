@@ -4,6 +4,7 @@ import { dailyLimit, usedToday } from "@/lib/billing/guards";
 import { getUsageLimits } from "@/lib/billing/limits";
 import { remainingLine } from "@/lib/billing/limits-text";
 import { isOwner } from "@/lib/billing/owner";
+import { dailyIngestLimit, usedIngestsToday } from "@/lib/billing/reserve";
 import { costForJob } from "@/lib/jobs";
 import { assistantSafeMessage, defineTool, READ_ONLY_HINTS } from "../tool";
 
@@ -66,7 +67,7 @@ const output = z.object({
     drill: z.number(),
     check_answer: z.number(),
   }).loose().describe("Credits per kind of generation, as charged on this instance (owner: nothing is charged)."),
-  quotas: z.object({ generations: quota, assistance: quota }),
+  quotas: z.object({ generations: quota, assistance: quota, imports: quota.describe("New course sources added per day (add_course_source, request_upload); higher on the Pro plan (D9).") }),
   usage_limits: usageLimits.describe("Every limit that can stop a generation, and how many of each kind can still be launched. Check it before suggesting a paid action."),
   app_link: z.string(),
 });
@@ -116,6 +117,7 @@ export default defineTool({
       quotas: {
         generations: { used: await usedToday("gen"), limit: await dailyLimit("gen") },
         assistance: { used: await usedToday("assist"), limit: await dailyLimit("assist") },
+        imports: { used: await usedIngestsToday(ctx.principal.userId), limit: await dailyIngestLimit(ctx.principal.userId) },
       },
       usage_limits: {
         generations: {
