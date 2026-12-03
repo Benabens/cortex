@@ -16,7 +16,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-limites-"));
 process.env.CORTEX_DATA_DIR = tmp;
 process.env.BILLING_ENABLED = "1";
 const env = process.env as Record<string, string | undefined>;
-const LIMITS = ["DAILY_GEN_QUOTA", "DAILY_ASSIST_QUOTA", "STORAGE_QUOTA_MB"];
+const LIMITS = ["DAILY_GEN_QUOTA", "DAILY_ASSIST_QUOTA", "STORAGE_QUOTA_MB", "DAILY_INGEST_QUOTA"];
 
 before(async () => {
   delete process.env.CORTEX_USER;
@@ -42,9 +42,9 @@ test("/api/billing : limites effectives du compte (défauts du déploiement gard
     return { quotas: body.quotas, storageQuotaMb: body.storageQuotaMb };
   };
   for (const k of LIMITS) delete env[k];
-  assert.deepEqual(await read(), { quotas: { gen: 10, assist: 40 }, storageQuotaMb: 150 }, "rien de posé : les défauts s'appliquent, donc s'affichent");
-  env.DAILY_GEN_QUOTA = "3"; env.DAILY_ASSIST_QUOTA = "20"; env.STORAGE_QUOTA_MB = "500";
-  assert.deepEqual(await read(), { quotas: { gen: 3, assist: 20 }, storageQuotaMb: 500 });
+  assert.deepEqual(await read(), { quotas: { gen: 10, assist: 40, ingest: 20 }, storageQuotaMb: 150 }, "rien de posé : les défauts s'appliquent, donc s'affichent");
+  env.DAILY_GEN_QUOTA = "3"; env.DAILY_ASSIST_QUOTA = "20"; env.STORAGE_QUOTA_MB = "500"; env.DAILY_INGEST_QUOTA = "5";
+  assert.deepEqual(await read(), { quotas: { gen: 3, assist: 20, ingest: 5 }, storageQuotaMb: 500 });
   for (const k of LIMITS) env[k] = "unlimited";
-  assert.deepEqual(await read(), { quotas: { gen: null, assist: null }, storageQuotaMb: null }, "limite levée : aucun chiffre");
+  assert.deepEqual(await read(), { quotas: { gen: null, assist: null, ingest: null }, storageQuotaMb: null }, "limite levée : aucun chiffre");
 });

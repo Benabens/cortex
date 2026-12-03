@@ -144,6 +144,6 @@ test("Mon compte (/api/billing) : aucune limite du jour affichée au propriétai
     const res = await billing.GET(new NextRequest("http://cortex.test/api/billing", { headers: { "x-cortex-user": user } }) as never);
     return ((await res.json()) as { quotas: unknown }).quotas;
   };
-  assert.deepEqual(await quotasOf(OWNER), { gen: null, assist: null });
-  assert.deepEqual(await quotasOf(OTHER), { gen: 1, assist: 1 });
+  assert.deepEqual(await quotasOf(OWNER), { gen: null, assist: null, ingest: null });
+  assert.deepEqual(await quotasOf(OTHER), { gen: 1, assist: 1, ingest: 20 });
 });
