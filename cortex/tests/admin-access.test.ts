@@ -121,3 +121,38 @@ test("les chiffres viennent de l'existant : coûts, encaissé, marge, perte, can
   assert.equal(body.revenue.payers, 1);
   assert.equal(body.usage.mcpShare, 0.5);
 });
+
+// ── console v2 : chaque route /api/admin/* passe par la même porte ─────────────────────────────
+
+async function call(path: string, user: string | null, method = "GET") {
+  const headers = new Headers({ "accept-language": "fr" });
+  if (user) headers.set("x-cortex-user", user);
+  const req = new NextRequest(`http://cortex.test${path}`, { headers, method });
+  if (path.startsWith("/api/admin/activity")) return (await import("../app/api/admin/activity/route")).GET(req);
+  if (path.startsWith("/api/admin/refresh")) return (await import("../app/api/admin/refresh/route")).POST(req);
+  throw new Error(`route inconnue ${path}`);
+}
+
+test("fil d'activité et actualisation : 404 pour un autre compte et pour un anonyme, sans donnée", async () => {
+  for (const [path, method] of [["/api/admin/activity", "GET"], ["/api/admin/refresh", "POST"]] as const) {
+    for (const user of [OTHER, null]) {
+      const res = await call(path, user, method);
+      assert.equal(res.status, 404, `${method} ${path} (${user ?? "anonyme"})`);
+      const body = await res.json();
+      assert.equal(body.events, undefined);
+    }
+  }
+});
+
+test("le propriétaire lit le fil d'activité, du plus récent au plus ancien, et peut l'actualiser", async () => {
+  assert.equal((await call("/api/admin/refresh", OWNER, "POST")).status, 200);
+  const res = await call("/api/admin/activity", OWNER);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.ok(Array.isArray(body.events));
+  const signups = body.events.filter((e: { kind: string }) => e.kind === "signup").map((e: { userId: string }) => e.userId);
+  assert.ok(signups.includes("usr_pay"), "l'inscription de usr_pay figure au fil");
+  assert.ok(!body.events.some((e: { userId: string }) => e.userId === OWNER), "jamais le propriétaire");
+  const times = body.events.map((e: { at: number }) => e.at);
+  assert.deepEqual(times, [...times].sort((a: number, b: number) => b - a));
+});
