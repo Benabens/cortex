@@ -93,8 +93,11 @@ test("MCP OAuth appelle chaque outil et lie les confirmations au bon compte", as
     results.set(tool.name, result); expect(result.content.length).toBeGreaterThan(0);
     if (methodPro.has(tool.name)) {
       expect(result.isError, tool.name).toBe(true);
-      expect(JSON.stringify(result.content)).toMatch(/comes with the Pro plan/);
-      expect(JSON.stringify(result.content)).not.toMatch(/https?:|\bbuy\b|purchase|upgrade/i);
+      // Refus utile (lib/method/first-contact) : ce qui est Pro, ce que fait le gratuit, et pour seul lien la page du compte.
+      const refusal = JSON.stringify(result.content);
+      expect(refusal).toMatch(/part of Cortex's Pro plan/);
+      expect(refusal.match(/https?:\/\/[^\s"\\]+/g)?.every((u) => /\/compte$/.test(u))).toBe(true);
+      expect(refusal).not.toMatch(/\bbuy\b|purchase|upgrade|checkout|compte#/i);
     } else if (result.isError && expectedBusinessErrors.has(tool.name)) {
       const body = JSON.stringify(result.content);
       // Le connecteur répond en anglais (le modèle traduit pour l'étudiant).
