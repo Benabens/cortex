@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkIndexQuota, refreshIndexUsage } from "@/lib/originals/index-quota";
 import { checkStorage, declaredBytes } from "@/lib/storage-quota";
 import { currentUser } from "@/db/context";
+import { trackServerEvent } from "@/lib/analytics/posthog";
 import { storedFileName } from "@/lib/stored-file";
 import { discardOriginal, settleOriginals, storeOriginal } from "@/lib/originals/intake";
 import { IMAGE_FILE } from "@/lib/folder-import";
@@ -88,6 +89,7 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
     const first = skipped[0];
     return apiError(req, first ? errorForFile(first.userError, first.file) : "no_usable_file", 400, { skipped: skipped.map(({ file, reason }) => ({ file, reason })) });
   }
+  trackServerEvent("source_uploaded", currentUser(), { count: saved.length, via: "web", kind: "past_exam" });
   const jobId = unread.some((p) => p.status === "no_text" && /\.pdf$/i.test(p.path)) ? await ocrJob(course) : null;
   return NextResponse.json({ ok: true, files: saved, skipped: skipped.map(({ file, reason, userError: e }) => ({ file, reason, code: e.code })), unread, formatPending: true, originals: local ? "local" : "cloud", ...(jobId != null ? { jobId } : {}) });
 });

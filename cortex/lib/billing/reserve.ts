@@ -12,6 +12,7 @@ import { billingEnabled, creditCost, ensureLedgerUnit, ensureSignupCredits, isPr
 import { quotaTrackingActive, type GateIssue, type QuotaBucket } from "./guards";
 import { SLOT_MAX_AGE_MS, launchVerdict, maxActiveJobsLimit, readCounterState, readSpendState, type LaunchSpec, type LimitsState } from "./limits";
 import { isOwner } from "./owner";
+import { currentChannel } from "@/lib/analytics/channel";
 import { isPaidProvider, spendCapUsd } from "./usage";
 import { refusal, UserFacingError, type Refusal } from "@/lib/i18n/user-error";
 
@@ -148,8 +149,8 @@ export async function reserveGeneration(o: ReserveOpts): Promise<Reservation> {
     }
     if (tracking && !owner) {
       await tx.run(
-        `INSERT INTO gen_events (user_id, bucket, kind, course, day, created_at, ref) VALUES (?,?,?,?,?,?,?)`,
-        userId, o.bucket, o.kind, course, day, t, o.ref,
+        `INSERT INTO gen_events (user_id, bucket, kind, course, day, created_at, ref, via) VALUES (?,?,?,?,?,?,?,?)`,
+        userId, o.bucket, o.kind, course, day, t, o.ref, currentChannel(),
       );
     }
     if (keepSlot) {
@@ -247,8 +248,8 @@ export async function reserveIngest(ref: string, userId = currentUser(), course 
       return { ok: false, ...refusal(429, "daily_ingest_limit", { count: cap }) };
     }
     await tx.run(
-      `INSERT INTO gen_events (user_id, bucket, kind, course, day, created_at, ref) VALUES (?,?,?,?,?,?,?)`,
-      userId, "ingest", "ingest", course, day, t, ref,
+      `INSERT INTO gen_events (user_id, bucket, kind, course, day, created_at, ref, via) VALUES (?,?,?,?,?,?,?,?)`,
+      userId, "ingest", "ingest", course, day, t, ref, currentChannel(),
     );
     return { ok: true, ref, costCenti: 0 };
   });

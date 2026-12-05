@@ -935,6 +935,17 @@ const USERS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "intro_done_at", sqlite: "TEXT", pg: "text" },
   { name: "intro_path", sqlite: "TEXT", pg: "text" },
   { name: "first_steps_hidden_at", sqlite: "TEXT", pg: "text" },
+  // Console admin (lib/admin) : date d'inscription (NULL = compte d'avant, estimée par sa
+  // première trace), pays (code ISO à deux lettres, tiré des en-têtes de la plateforme ou de
+  // la langue du navigateur, jamais de l'adresse IP, qui n'est pas gardée), méthode de la
+  // première connexion et dernière connexion.
+  { name: "created_at", sqlite: "TEXT", pg: "text" },
+  { name: "country", sqlite: "TEXT", pg: "text" },
+  { name: "signup_method", sqlite: "TEXT", pg: "text" },
+  { name: "last_login_at", sqlite: "TEXT", pg: "text" },
+  // Analytique produit (lib/analytics/posthog) : 1 = le navigateur de ce compte refuse le suivi
+  // (Do Not Track / GPC), mémorisé pour les événements envoyés hors requête (worker, webhook).
+  { name: "analytics_refused", sqlite: "INTEGER", pg: "integer" },
 ];
 const COURSES_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "exam_format", sqlite: "TEXT", pg: "text" },
@@ -968,6 +979,9 @@ const CREDIT_TX_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
  */
 const GEN_EVENTS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "ref", sqlite: "TEXT", pg: "text" },
+  // Canal du lancement : 'web' (l'app) ou 'mcp' (un assistant par le connecteur, lib/analytics/channel).
+  // NULL : ligne d'avant.
+  { name: "via", sqlite: "TEXT", pg: "text" },
 ];
 const STRIPE_PURCHASE_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "livemode", sqlite: "INTEGER", pg: "integer" },

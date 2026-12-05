@@ -52,6 +52,7 @@ export default defineRailway(() => {
     volumeMounts: { "/data": cortexAppVolume },
     // Valeurs gardées sur Railway (preserve) : aucun secret dans le dépôt.
     env: {
+      ADMIN_POSTHOG_URL: preserve(),
       AUTH_EMAIL_ENABLED: preserve(),
       AUTH_EMAIL_FROM: preserve(),
       AUTH_ENABLED: preserve(),
@@ -92,6 +93,8 @@ export default defineRailway(() => {
       LOG_LEVEL: preserve(),
       MCP_ENABLED: preserve(),
       METRICS_TOKEN: preserve(),
+      NEXT_PUBLIC_POSTHOG_HOST: preserve(),
+      NEXT_PUBLIC_POSTHOG_KEY: preserve(),
       OPS_ALERT_COST_CAP_RATIO: preserve(),
       OPS_ALERT_DB_RATIO: preserve(),
       OPS_ALERT_FAIL_MIN_JOBS: preserve(),

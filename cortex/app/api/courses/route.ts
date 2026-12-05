@@ -1,4 +1,5 @@
 import { apiError } from "@/lib/i18n/api-error";
+import { trackServerEvent } from "@/lib/analytics/posthog";
 import { NextRequest, NextResponse } from "next/server";
 import { CourseCreationLimitError, insertCourse } from "@/db/courses-store";
 import { buildCourseRow, InvalidCourseError } from "@/lib/course-create";
@@ -59,6 +60,7 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
   await reloadCourses();
   const created = listCoursesOf(u).find((c) => c.id === row.id);
   void trackLoopsEvent({ userId: u }, "course_created", { courseId: row.id }).catch(() => {});
+  trackServerEvent("course_created", u, { via: "web" });
   return NextResponse.json({ course: created ? toDto(created) : null }, { status: 201 });
 }
 )
