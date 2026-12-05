@@ -15,6 +15,7 @@
  *  - fx_default : FX_USD_JSON absent, des paiements hors dollars sont convertis au pair (1 € = 1 $) ;
  *  - jobs_unreadable : tenants dont les jobs n'ont pas pu être lus (sous-comptage).
  */
+import { collectedByUser } from "./economics";
 import type { FactJob } from "./jobs";
 import { GENERATION_JOBS } from "./metrics";
 import type { CatalogPrice } from "./revenue";
@@ -71,8 +72,7 @@ export function evaluateAlerts(f: AlertInput, t: Thresholds): Alert[] {
   const clients = new Set(f.users.filter((u) => !u.internal).map((u) => u.id));
 
   // Tout compte qui a payé un jour : un remboursement intégral (net 0) ne le sort pas de la règle.
-  const net = new Map<string, number>();
-  for (const p of f.payments) if (clients.has(p.userId) && p.grossUsd > 0) net.set(p.userId, (net.get(p.userId) ?? 0) + p.netUsd);
+  const net = collectedByUser(f.payments.filter((p) => clients.has(p.userId)));
   const cost = new Map<string, number>();
   for (const c of f.costs) if (clients.has(c.userId)) cost.set(c.userId, (cost.get(c.userId) ?? 0) + c.usd);
   const losing = [...net].filter(([id, n]) => (cost.get(id) ?? 0) > Math.max(0, n)).map(([id]) => id).sort();

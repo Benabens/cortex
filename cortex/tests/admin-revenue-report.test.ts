@@ -73,11 +73,11 @@ test("mouvements du MRR par tranche : chaque tranche range ses écarts", () => {
   assert.equal(total("churn"), -20, "b n'a pas renouvelé : perte quand sa couverture s'éteint");
 });
 
-test("prévision à 3 mois : gain net moyen de MRR par mois prolongé en ligne droite, packs à leur moyenne sur 90 jours", () => {
+test("prévision à 3 mois : gain net moyen de MRR par mois prolongé en ligne droite, packs à leur moyenne sur 90 jours (HT, avant frais, comme le MRR)", () => {
   // MRR : 100 il y a 90 jours, 110 à 60, 121 à 30, 133,1 maintenant → +11,03 $ par mois en moyenne.
   const steps = [[90, 100], [60, 110], [30, 121], [0, 133.1]] as const;
   const invoices: MrrInvoice[] = steps.map(([daysAgo, usd]) => inv("a", daysAgo + 0.5, usd));
-  const packs = [{ kind: "pack" as const, paidAt: ago(80), netUsd: 30 }, { kind: "pack" as const, paidAt: ago(10), netUsd: 60 }];
+  const packs = [{ kind: "pack" as const, paidAt: ago(80), basisUsd: 30 }, { kind: "pack" as const, paidAt: ago(10), basisUsd: 60 }];
   const f = forecast(indexMrr(invoices, []), packs, NOW, ago(200));
   assert.equal(f.monthlyGain, 11.03);
   assert.equal(f.packsPerMonth, 30, "90 $ sur 90 jours");
@@ -92,6 +92,11 @@ test("prévision à 3 mois : gain net moyen de MRR par mois prolongé en ligne d
 
   const falling = forecast(indexMrr([inv("a", 45.5, 100), inv("a", 15.5, 10)], []), [], NOW, ago(46));
   assert.deepEqual(falling.months.map((m) => m.mrr), [0, 0, 0], "une tendance à la baisse s'arrête à zéro");
+
+  // Ventes ouvertes il y a 21 jours : la moyenne des packs porte sur ces 21 jours, pas sur 90.
+  const fresh = forecast(indexMrr([], []), [{ kind: "pack" as const, paidAt: ago(3), basisUsd: 21 }], NOW, ago(21));
+  assert.deepEqual([fresh.packDays, fresh.packsPerMonth], [21, 30]);
+  assert.equal(forecast(indexMrr([], []), [], NOW, null).packDays, 0, "aucune vente : rien à prolonger");
 });
 
 test("pont de la période : somme des tranches, du MRR au début de la première au MRR de fin", () => {

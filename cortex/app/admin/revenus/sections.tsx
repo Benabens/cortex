@@ -8,6 +8,7 @@ import type { StackSeries } from "@/components/admin/charts/StackedBars";
 import type { AccountEconomics, MonthProjection, PlanBucket, PlanMargin, Share } from "@/lib/admin/economics";
 import type { MovementKind, Movements } from "@/lib/admin/movements";
 import { f, formatValue } from "@/lib/admin/present";
+import { round2 } from "@/lib/admin/revenue";
 import type { Forecast, RevenueBreakdown } from "@/lib/admin/revenue-report";
 import { cn } from "@/lib/ux/cn";
 
@@ -20,6 +21,11 @@ const MOVEMENT_LABEL: Record<MovementKind, string> = { new: "Nouveaux", reactiva
 export const MOVEMENT_SERIES: StackSeries[] = (["new", "reactivation", "expansion", "contraction", "churn"] as const).map((k) => ({
   key: k, label: MOVEMENT_LABEL[k], color: `var(--color-mv-${k})`,
 }));
+
+/** Lecture en échec : pas de zéro trompeur à la place du chiffre (le bandeau dit laquelle). */
+export function Unreadable({ source }: { source: string }) {
+  return <p className="py-6 text-center text-[0.85rem] text-ink-3">Lecture impossible : {source}. Pas de chiffre plutôt qu&apos;un faux zéro.</p>;
+}
 
 /** Pont du MRR : début, chaque famille (compte et montant, barre proportionnelle), fin. */
 export function Bridge({ start, end, moves, startLabel, endLabel }: { start: number; end: number; moves: Movements; startLabel: string; endLabel: string }) {
@@ -142,7 +148,7 @@ export function ForecastTable({ fc, now }: { fc: Forecast; now: number }) {
               <th scope="col" className="pb-1.5 font-normal">Mois</th>
               <th scope="col" className="pb-1.5 text-right font-normal">MRR</th>
               <th scope="col" className="pb-1.5 text-right font-normal">Packs</th>
-              <th scope="col" className="pb-1.5 text-right font-normal">Total du mois</th>
+              <th scope="col" className="pb-1.5 text-right font-normal">Total du mois <span className="font-normal">(HT)</span></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line font-data">
@@ -169,9 +175,10 @@ export function ForecastTable({ fc, now }: { fc: Forecast; now: number }) {
           <li>
             {fc.history > 0
               ? <>MRR : gain net moyen des {fc.history} dernier{fc.history > 1 ? "s" : ""} mois ({gain}), prolongé en ligne droite depuis le MRR actuel, jamais sous zéro.</>
-              : <>MRR : moins d&apos;un mois d&apos;historique avec des abonnés, donc tenu constant.</>}
+              : <>MRR : moins d&apos;un mois de ventes à des clients, donc tenu constant.</>}
           </li>
-          <li>{fc.packDays > 0 ? <>Packs : moyenne des {fc.packDays} derniers jours ({money(fc.packsPerMonth)} par mois de 30 jours).</> : <>Packs : aucun historique, comptés à 0.</>}</li>
+          <li>{fc.packDays > 0 ? <>Packs : moyenne des {fc.packDays} derniers jours ({money(fc.packsPerMonth)} par mois de 30 jours){fc.packDays < 90 ? ", depuis la première vente" : ""}.</> : <>Packs : aucune vente, comptés à 0.</>}</li>
+          <li>Montants hors taxes, avant frais Stripe : la même base pour le MRR et les packs.</li>
           <li>Ni saisonnalité (examens, vacances), ni changement de prix, ni perte au-delà de la tendance observée.</li>
         </ul>
       </div>
@@ -211,7 +218,9 @@ export function CapGauge({ month, capUsd }: { month: MonthProjection; capUsd: nu
 }
 
 /** Liste à barres d'une répartition du coût (part du total, montant, appels). */
-export function CostBars({ rows, total, aside, perAccount }: { rows: Share[]; total: number; aside?: number; perAccount?: { usd: number | null; accounts: number } }) {
+export function CostBars({ rows, total, aside, perAccount, label = (k) => k }: {
+  rows: Share[]; total: number; aside?: number; perAccount?: { usd: number | null; accounts: number }; label?: (key: string) => string;
+}) {
   if (rows.length === 0) return <p className="py-6 text-center text-[0.85rem] text-ink-3">Aucun appel au modèle sur cette période.</p>;
   const max = Math.max(...rows.map((r) => r.usd), 0.01);
   return (
@@ -220,7 +229,7 @@ export function CostBars({ rows, total, aside, perAccount }: { rows: Share[]; to
         {rows.slice(0, 8).map((r) => (
           <li key={r.key} className="flex flex-col gap-1">
             <div className="flex items-baseline justify-between gap-3 text-[0.8rem]">
-              <span className="min-w-0 truncate font-data text-ink-2" title={r.key}>{r.key}</span>
+              <span className="min-w-0 truncate font-data text-ink-2" title={label(r.key)}>{label(r.key)}</span>
               <span className="shrink-0 font-data text-ink-1">{money(r.usd)} <span className="text-ink-4">· {pct(r.share)} · {f.number(r.calls, 0)} appel{r.calls > 1 ? "s" : ""}</span></span>
             </div>
             <span aria-hidden="true" className="h-1.5 rounded-full bg-surface-3">
@@ -249,7 +258,16 @@ export function CostBars({ rows, total, aside, perAccount }: { rows: Share[]; to
 
 const PLAN_LABEL: Record<PlanBucket, string> = { free: "Gratuit", pack: "Pack (sans abonnement)", lapsed: "Abonnement terminé", pro_monthly: "Pro mensuel", pro_yearly: "Pro annuel" };
 
+/** Somme des formules : la marge de la période, sur la même fenêtre pour l'encaissé et le coût. */
+export function planTotal(plans: PlanMargin[]) {
+  const sum = (k: "accounts" | "revenueUsd" | "costUsd") => plans.reduce((s, p) => s + p[k], 0);
+  const revenueUsd = sum("revenueUsd");
+  const costUsd = sum("costUsd");
+  return { accounts: sum("accounts"), revenueUsd: round2(revenueUsd), costUsd: round2(costUsd), marginUsd: round2(revenueUsd - costUsd) };
+}
+
 export function PlanTable({ plans }: { plans: PlanMargin[] }) {
+  const total = planTotal(plans);
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[26rem] text-[0.8rem] [&_td]:whitespace-nowrap">
@@ -273,6 +291,15 @@ export function PlanTable({ plans }: { plans: PlanMargin[] }) {
             </tr>
           ))}
         </tbody>
+        <tfoot className="border-t border-line-strong font-data">
+          <tr>
+            <th scope="row" className="pt-2 text-left font-sans font-medium text-ink-1">Total</th>
+            <td className="pt-2 text-right text-ink-1">{total.accounts}</td>
+            <td className="pt-2 text-right text-ink-1">{money(total.revenueUsd)}</td>
+            <td className="pt-2 text-right text-ink-1">{money(total.costUsd)}</td>
+            <td className={cn("pt-2 text-right font-semibold", total.marginUsd < 0 ? "text-danger-hi" : "text-ink-1")}>{signed(total.marginUsd)}</td>
+          </tr>
+        </tfoot>
       </table>
     </div>
   );

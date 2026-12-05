@@ -7,11 +7,12 @@
  *    LTV = ARPU / taux, seulement si la base cumulée atteint CHURN_MIN_BASE (sinon null : un taux
  *    sur deux abonnés ne veut rien dire) et si une perte a été observée (sinon la LTV serait infinie) ;
  *  - passage du brut au net : brut − remboursés et contestés − TVA de ce qui est gardé − frais
- *    Stripe (frais de litige compris) = net, exactement ;
+ *    Stripe (frais de litige compris) = net, au centime d'arrondi près (chaque ligne est arrondie) ;
  *  - mouvements du MRR tranche par tranche (lib/admin/movements) ;
  *  - prévision à 3 mois : gain net moyen de MRR par mois (3 mois au plus) prolongé en ligne droite,
  *    jamais sous zéro (une croissance composée sur une petite base donne des chiffres absurdes) ;
- *    sans un mois d'historique, MRR constant ; packs à leur moyenne des 90 derniers jours.
+ *    sans un mois de ventes à des clients, MRR constant ; packs (hors taxes, avant frais, comme le
+ *    MRR) à leur moyenne des 90 derniers jours, ou depuis la première vente si elle est plus récente.
  */
 import { mrrMovements, type Movements } from "./movements";
 import { bucketEnd, type Period } from "./period";
@@ -89,14 +90,15 @@ export type Forecast = {
   months: ForecastMonth[];
 };
 
-export function forecast(index: MrrIndex, packs: Array<{ kind: string; paidAt: number; netUsd: number }>, now: number, firstDataAt: number | null): Forecast {
+export function forecast(index: MrrIndex, packs: Array<{ kind: string; paidAt: number; basisUsd: number }>, now: number, salesStart: number | null): Forecast {
   const at = (k: number) => mrrAtIndexed(index, now - k * MONTH);
-  // Mois d'historique complets depuis la première donnée, 3 au plus.
-  const history = firstDataAt === null ? 0 : Math.min(3, Math.max(0, Math.floor((now - firstDataAt) / MONTH)));
+  // Mois complets depuis la première vente à un client (pas l'inscription du propriétaire), 3 au plus.
+  const history = salesStart === null ? 0 : Math.min(3, Math.max(0, Math.floor((now - salesStart) / MONTH)));
   const mrrNow = at(0);
   const gain = history > 0 ? (mrrNow - at(history)) / history : 0;
-  const packDays = firstDataAt === null ? 0 : Math.min(90, Math.max(0, Math.floor((now - firstDataAt) / DAY)));
-  const packSum = packs.filter((p) => p.kind === "pack" && p.paidAt > now - packDays * DAY && p.paidAt <= now).reduce((s, p) => s + p.netUsd, 0);
+  // Packs hors taxes et avant frais Stripe, la même base que le MRR : le total du mois additionne des pareils.
+  const packDays = salesStart === null ? 0 : Math.min(90, Math.max(0, Math.ceil((now - salesStart) / DAY)));
+  const packSum = packs.filter((p) => p.kind === "pack" && p.paidAt > now - packDays * DAY && p.paidAt <= now).reduce((s, p) => s + p.basisUsd, 0);
   const packsPerMonth = packDays > 0 ? round2((packSum / packDays) * 30) : 0;
   const months = ([1, 2, 3] as const).map((offset) => {
     const mrr = round2(Math.max(0, mrrNow + gain * offset));

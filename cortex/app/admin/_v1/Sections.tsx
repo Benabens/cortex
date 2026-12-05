@@ -136,7 +136,6 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-
 function Cohorts({ data }: { data: AdminDashboard }) {
   const rows = data.retention.cohorts.filter((c) => c.size > 0);
   if (!rows.length) return <p className="mt-5 text-[0.8rem] text-ink-3">Aucune cohorte datée sur les 8 dernières semaines.</p>;

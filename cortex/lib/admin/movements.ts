@@ -16,6 +16,12 @@ export type Movements = Record<MovementKind, number> & { net: number; counts: Re
 
 const zero = (): Record<MovementKind, number> => ({ new: 0, reactivation: 0, expansion: 0, contraction: 0, churn: 0 });
 
+/** Montants arrondis au centime ; le solde se calcule sur les sommes exactes, avant arrondi. */
+function finalize(sums: Record<MovementKind, number>, counts: Movements["counts"]): Movements {
+  const rounded = Object.fromEntries(MOVEMENT_KINDS.map((k) => [k, round2(sums[k])])) as Record<MovementKind, number>;
+  return { ...rounded, net: round2(MOVEMENT_KINDS.reduce((s, k) => s + sums[k], 0)), counts };
+}
+
 export function mrrMovements(index: MrrIndex, from: number, to: number): Movements {
   const before = mrrByUserAt(index, from);
   const after = mrrByUserAt(index, to);
@@ -33,8 +39,7 @@ export function mrrMovements(index: MrrIndex, from: number, to: number): Movemen
     else if (b === 0) add("churn", -a);
     else add(b > a ? "expansion" : "contraction", b - a);
   }
-  const rounded = Object.fromEntries(MOVEMENT_KINDS.map((k) => [k, round2(sums[k])])) as Record<MovementKind, number>;
-  return { ...rounded, net: round2(MOVEMENT_KINDS.reduce((s, k) => s + sums[k], 0)), counts };
+  return finalize(sums, counts);
 }
 
 /** Somme de mouvements enchaînés (tranches d'une période) : ce qu'un pont début → fin montre, sans effacer un compte venu puis reparti. */
@@ -47,6 +52,5 @@ export function sumMovements(list: Movements[]): Movements {
       counts[k] += m.counts[k];
     }
   }
-  const rounded = Object.fromEntries(MOVEMENT_KINDS.map((k) => [k, round2(sums[k])])) as Record<MovementKind, number>;
-  return { ...rounded, net: round2(MOVEMENT_KINDS.reduce((s, k) => s + sums[k], 0)), counts };
+  return finalize(sums, counts);
 }
