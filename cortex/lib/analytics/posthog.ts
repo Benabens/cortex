@@ -11,7 +11,9 @@ import { log } from "@/lib/metrics";
  * fichiers, adresse IP du visiteur (les envois serveur partent de l'IP du serveur, la
  * géolocalisation y est coupée ; ceux du navigateur passent par le relais /api/ph qui ne
  * transmet pas l'IP du client). Un navigateur qui envoie Do Not Track ou Global Privacy
- * Control n'est pas suivi, ni côté navigateur ni pour les événements serveur de sa requête.
+ * Control n'est pas suivi : ni côté navigateur, ni pour les événements serveur de sa requête,
+ * ni — le choix étant mémorisé sur le compte (users.analytics_refused) — pour ceux envoyés
+ * plus tard hors requête (worker, webhook Stripe).
  */
 
 export const DEFAULT_POSTHOG_HOST = "https://eu.i.posthog.com";
@@ -64,6 +66,30 @@ async function requestHeaders(): Promise<Pick<Headers, "get"> | null> {
 }
 
 /**
+ * Mémorise le choix du navigateur de ce compte (DNT/GPC) pour les événements envoyés plus tard
+ * hors requête (fin d'une génération dans le worker, paiement confirmé par webhook Stripe).
+ * Écrit seulement s'il change ; ne lève jamais.
+ */
+export async function rememberTrackingChoice(userId: string, refused: boolean): Promise<void> {
+  try {
+    const { authRun } = await import("@/db/auth-store");
+    await authRun(`UPDATE users SET analytics_refused = ? WHERE id = ? AND coalesce(analytics_refused, 0) <> ?`, refused ? 1 : 0, userId, refused ? 1 : 0);
+  } catch {
+    // best-effort
+  }
+}
+
+async function refusedForAccount(userId: string): Promise<boolean> {
+  try {
+    const { authGet } = await import("@/db/auth-store");
+    const row = await authGet<{ r: number | null }>(`SELECT analytics_refused AS r FROM users WHERE id = ?`, userId);
+    return Number(row?.r ?? 0) === 1;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Envoie un événement serveur. Ne lève JAMAIS et n'attend pas plus de 2 s : l'analytique
  * ne doit ni casser ni ralentir une inscription, un paiement ou une génération.
  */
@@ -71,7 +97,13 @@ export async function captureServerEvent(event: ServerEvent, userId: string, pro
   const config = posthogConfig();
   if (!config || !userId) return;
   try {
-    if (trackingRefused(await requestHeaders())) return;
+    // Dans une requête : son choix fait foi (et est mémorisé) ; hors requête : le dernier mémorisé.
+    const h = await requestHeaders();
+    if (h) {
+      const refused = trackingRefused(h);
+      await rememberTrackingChoice(userId, refused);
+      if (refused) return;
+    } else if (await refusedForAccount(userId)) return;
     const r = await fetchImpl(`${config.host}/i/v0/e/`, {
       method: "POST",
       headers: { "content-type": "application/json" },

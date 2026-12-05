@@ -925,6 +925,9 @@ const USERS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "country", sqlite: "TEXT", pg: "text" },
   { name: "signup_method", sqlite: "TEXT", pg: "text" },
   { name: "last_login_at", sqlite: "TEXT", pg: "text" },
+  // Analytique produit (lib/analytics/posthog) : 1 = le navigateur de ce compte refuse le suivi
+  // (Do Not Track / GPC), mémorisé pour les événements envoyés hors requête (worker, webhook).
+  { name: "analytics_refused", sqlite: "INTEGER", pg: "integer" },
 ];
 const COURSES_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "exam_format", sqlite: "TEXT", pg: "text" },

@@ -57,6 +57,24 @@ test("relais : événements du projet configuré, géolocalisation coupée, form
   assert.ok(relayPayload(`data=${encodeURIComponent(b64(event))}`, "application/x-www-form-urlencoded", KEY).ok, "formulaire data=");
 });
 
+test("relais : ni paramètres d'URL ni adresse e-mail ne partent (ex. /verify-request?email=…)", () => {
+  const event = {
+    event: "$pageview",
+    properties: {
+      token: KEY, $current_url: "https://app.cortexexam.com/verify-request?email=alice%40example.com#x",
+      $referrer: "https://accounts.google.com/o/oauth2?code=secret", note: "écrit par alice@example.com",
+      $set_once: { $initial_current_url: "https://app.cortexexam.com/login?callbackUrl=%2Fcours" },
+    },
+  };
+  const out = relayPayload(JSON.stringify([event]), "application/json", KEY);
+  assert.ok(out.ok);
+  const p = JSON.parse(out.body).batch[0].properties;
+  assert.equal(p.$current_url, "https://app.cortexexam.com/verify-request");
+  assert.equal(p.$referrer, "https://accounts.google.com/o/oauth2");
+  assert.equal(p.$set_once.$initial_current_url, "https://app.cortexexam.com/login");
+  assert.ok(!out.body.includes("alice"), "aucune adresse e-mail");
+});
+
 test("relais : un autre projet ou un corps illisible est refusé", () => {
   const foreign = { event: "x", properties: { token: "phc_SomeoneElse0000000" } };
   assert.deepEqual(relayPayload(JSON.stringify([foreign]), "application/json", KEY), { ok: false, reason: "foreign_project" });
@@ -92,5 +110,32 @@ test("relais : seuls les chemins d'envoi passent, rien du visiteur n'est transmi
     assert.ok(!s.body.includes("203.0.113.7"));
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test("hors requête (worker, webhook) : le refus mémorisé sur le compte est respecté", async () => {
+  process.env.DB_DRIVER = "postgres";
+  process.env.DATABASE_URL = "pglite://memory";
+  process.env.NEXT_PUBLIC_POSTHOG_KEY = KEY;
+  const { authRun } = await import("../db/auth-store");
+  const { rememberTrackingChoice } = await import("../lib/analytics/posthog");
+  await authRun(`INSERT INTO users (id, email) VALUES (?,?)`, "usr_dnt", "dnt@example.com");
+  const sent: string[] = [];
+  const spy = (async (_url: string, init: RequestInit) => { sent.push(String(init.body)); return new Response(null); }) as typeof fetch;
+  try {
+    await rememberTrackingChoice("usr_dnt", true);
+    await captureServerEvent("pack_purchased", "usr_dnt", { plan: "credits_10" }, spy);
+    assert.equal(sent.length, 0, "refus mémorisé : rien ne part");
+    await rememberTrackingChoice("usr_dnt", false);
+    await captureServerEvent("pack_purchased", "usr_dnt", { plan: "credits_10" }, spy);
+    assert.equal(sent.length, 1);
+    const body = JSON.parse(sent[0]);
+    assert.equal(body.distinct_id, "usr_dnt");
+    assert.ok(!sent[0].includes("dnt@example.com"), "jamais l'adresse e-mail");
+  } finally {
+    const { closePostgres } = await import("../db/driver-postgres");
+    await closePostgres();
+    delete process.env.DB_DRIVER;
+    delete process.env.DATABASE_URL;
   }
 });

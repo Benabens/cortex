@@ -1,8 +1,7 @@
-import { authGet } from "@/db/auth-store";
 import { currentUser } from "@/db/context";
 import { GENERATION_JOBS } from "@/lib/admin/metrics";
 import { currentChannel } from "./channel";
-import { posthogConfig, trackServerEvent } from "./posthog";
+import { trackServerEvent } from "./posthog";
 
 /**
  * Événements de génération pour l'analytique produit (lib/analytics/posthog) : type de job
@@ -15,12 +14,8 @@ export function trackGenerationStarted(type: string, existing: boolean): void {
   trackServerEvent("generation_started", currentUser(), { type, via: currentChannel() });
 }
 
-/** À l'état terminal d'un job (souvent dans le worker, hors requête) : le canal est relu sur sa réservation. */
-export function trackGenerationCompleted(type: string, status: string, creditRef: string | null): void {
-  if (!GENERATION_JOBS.has(type) || !posthogConfig()) return;
-  const user = currentUser();
-  void (async () => {
-    const row = creditRef ? await authGet<{ via: string | null }>(`SELECT via FROM gen_events WHERE ref = ? LIMIT 1`, creditRef).catch(() => null) : null;
-    trackServerEvent("generation_completed", user, { type, status, via: row?.via === "mcp" || row?.via === "web" ? row.via : null });
-  })().catch(() => {});
+/** À l'état terminal d'un job (souvent dans le worker, hors requête) : le canal est celui noté à sa création (jobs.via). */
+export function trackGenerationCompleted(type: string, status: string, via: string | null): void {
+  if (!GENERATION_JOBS.has(type)) return;
+  trackServerEvent("generation_completed", currentUser(), { type, status, via: via === "mcp" || via === "web" ? via : null });
 }

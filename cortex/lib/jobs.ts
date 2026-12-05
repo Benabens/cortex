@@ -4,6 +4,7 @@ import { dbDriverName, q, nowStr } from "@/db/q";
 import { inc, log, observe } from "@/lib/metrics";
 import { trackLoopsEvent } from "@/lib/loops";
 import { trackGenerationCompleted, trackGenerationStarted } from "@/lib/analytics/events";
+import { currentChannel } from "@/lib/analytics/channel";
 import { examsDir } from "@/lib/paths";
 import { spawn } from "node:child_process";
 import { killProcessGroup } from "@/lib/process-group";
@@ -83,15 +84,15 @@ export type Job = {
 export async function ensureJobsSchema(): Promise<void> {
   await q.ensureTable("jobs");
   // Colonnes de durabilité — rattrapage pour les DB existantes.
-  try { await q.ensureColumns("jobs", ["attempts", "max_attempts", "heartbeat_at", "checkpoint_json", "worker_id", "credit_ref", "report_json", "ordered", "error_json", "step_json"]); } catch {}
+  try { await q.ensureColumns("jobs", ["attempts", "max_attempts", "heartbeat_at", "checkpoint_json", "worker_id", "credit_ref", "report_json", "ordered", "error_json", "step_json", "via"]); } catch {}
 }
 // (pas d'appel top-level : la table jobs est créée à la demande dans la DB du cours courant)
 
 export async function createJob(type: JobType, target?: string): Promise<number> {
   await ensureJobsSchema();
   const id = await q.insert(
-    `INSERT INTO jobs (type, target, status, current_step, progress) VALUES (?,?,'queued','En file…',0)`,
-    type, target ?? null,
+    `INSERT INTO jobs (type, target, status, current_step, progress, via) VALUES (?,?,'queued','En file…',0,?)`,
+    type, target ?? null, currentChannel(),
   );
   trackGenerationStarted(type, false);
   return id;
@@ -171,8 +172,8 @@ export async function createJobExclusive(type: JobType, target?: string): Promis
     const active = await q.get<{ id: number }>(activeSql, type);
     if (active) return { id: active.id, existing: true };
     const id = await q.insert(
-      `INSERT INTO jobs (type, target, status, current_step, progress, credit_ref) VALUES (?,?,'queued','En file…',0,?)`,
-      type, target ?? null, ref,
+      `INSERT INTO jobs (type, target, status, current_step, progress, credit_ref, via) VALUES (?,?,'queued','En file…',0,?,?)`,
+      type, target ?? null, ref, currentChannel(),
     );
     return { id, existing: false };
   });
@@ -203,8 +204,8 @@ export async function insertReservedJob(type: JobType, target: string, ref: stri
       if (active) return { id: active.id, existing: true };
     }
     const id = await q.insert(
-      `INSERT INTO jobs (type, target, status, current_step, progress, credit_ref) VALUES (?,?,'queued','En file…',0,?)`,
-      type, target, ref,
+      `INSERT INTO jobs (type, target, status, current_step, progress, credit_ref, via) VALUES (?,?,'queued','En file…',0,?,?)`,
+      type, target, ref, currentChannel(),
     );
     return { id, existing: false };
   });
@@ -413,10 +414,12 @@ export async function setJob(id: number, fields: Partial<{ status: JobStatus; cu
   // Métriques : durée d'un job à son état terminal.
   if (fields.status && ["done", "error", "canceled"].includes(fields.status)) {
     try {
-      const j = await q.get<{ type: string; created_at: string; credit_ref: string | null }>(`SELECT type, created_at, credit_ref FROM jobs WHERE id = ?`, id);
+      const j = await q.get<{ type: string; created_at: string }>(`SELECT type, created_at FROM jobs WHERE id = ?`, id);
       if (j) {
         inc("cortex_jobs_total", { type: j.type, status: fields.status });
-        trackGenerationCompleted(j.type, fields.status, j.credit_ref);
+        // Lu à part : une base d'avant la colonne (job créé avant le déploiement) ne doit pas sauter les métriques.
+        const via = await q.get<{ via: string | null }>(`SELECT via FROM jobs WHERE id = ?`, id).catch(() => null);
+        trackGenerationCompleted(j.type, fields.status, via?.via ?? null);
         const ms = Date.now() - new Date(j.created_at + "Z").getTime();
         if (Number.isFinite(ms) && ms >= 0) observe("cortex_job_duration_ms", ms, { type: j.type });
       }

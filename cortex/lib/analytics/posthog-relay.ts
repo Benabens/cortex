@@ -25,6 +25,31 @@ function decode(raw: string, contentType: string): unknown {
   return JSON.parse(Buffer.from(b64, "base64").toString("utf8"));
 }
 
+const EMAIL = /[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
+/**
+ * Propriétés nettoyées, à toute profondeur : une URL perd ses paramètres et son ancre (une page
+ * comme /verify-request?email=… ou un retour OAuth ?code=… les porte), et toute adresse
+ * e-mail restante est masquée. Jamais d'e-mail chez PostHog, même par l'adresse d'une page.
+ */
+function scrub(v: unknown, depth = 0): unknown {
+  if (typeof v === "string") {
+    let out = v;
+    if (/^https?:\/\//i.test(out)) {
+      try {
+        const u = new URL(out);
+        out = `${u.origin}${u.pathname}`;
+      } catch {
+        out = out.split(/[?#]/)[0];
+      }
+    }
+    return out.replace(EMAIL, "[e-mail]");
+  }
+  if (depth > 4 || v === null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map((x) => scrub(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x, depth + 1)]));
+}
+
 export function relayPayload(raw: string, contentType: string, key: string): RelayResult {
   let data: unknown;
   try {
@@ -41,7 +66,7 @@ export function relayPayload(raw: string, contentType: string, key: string): Rel
     const token = e.properties?.token ?? e.token ?? e.api_key ?? top.api_key;
     if (token !== key) return { ok: false, reason: "foreign_project" };
   }
-  const clean = events.map((e) => ({ ...e, properties: { ...(e.properties ?? {}), $geoip_disable: true, $ip: null } }));
+  const clean = events.map((e) => ({ ...e, properties: { ...(scrub(e.properties ?? {}) as Record<string, unknown>), $geoip_disable: true, $ip: null } }));
   const body = JSON.stringify({ api_key: key, batch: clean, ...(typeof top.sent_at === "string" ? { sent_at: top.sent_at } : {}) });
   return { ok: true, body, events: clean.length };
 }
