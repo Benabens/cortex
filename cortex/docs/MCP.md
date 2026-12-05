@@ -192,7 +192,18 @@ La méthode de travail embarquée dans l'assistant de l'étudiant (spec `methode
 Le métier vit dans `lib/method/` ; les outils n'en sont que des adaptateurs. Avec `BILLING_ENABLED=1`,
 `start_session`, `sync_course`, `write_course_file`, `update_student_profile`, `compare_with_previous`,
 `import_exam_calendar` et les outils de la phase 3 (tuteur, préparateur, schémas, point du semestre) répondent `plan_required` au plan gratuit (`lib/method/access.ts`, `METHOD_FOR_ALL=1` pour
-l'ouvrir) ; lire sa fiche et ses notes, et les exporter, reste permis.
+l'ouvrir) ; lire sa fiche et ses notes, et les exporter, reste permis. Ce refus n'est pas sec : il dit ce qui
+est réservé à Pro, ce que fait le gratuit, et donne la page du compte (`<app>/compte`, jamais une page de paiement).
+
+**Premier contact** (`lib/method/first-contact.ts`, 05/12/2026) : tant que l'onboarding n'est pas fait
+(`tech.onboarding_steps_done` ≠ `true`), le premier appel d'outil d'une conversation, quel qu'il soit, porte en tête
+un bloc `[first_contact]` (et `structuredContent.first_contact`) : présenter Cortex en 3-4 lignes puis proposer
+l'installation (`start_session` role `onboarding`) ; fiche commencée → proposer de reprendre ; compte gratuit → même
+présentation + ce qui est Pro. Le serveur étant sans état, une conversation = suite d'appels d'un même grant sans
+trou de plus de `MCP_CONVERSATION_IDLE_MIN` (30 min) ; réclamation atomique dans `mcp_conversations`, faite quand
+le résultat part (pas sur une élicitation). Le bloc dit au modèle de l'ignorer s'il a déjà présenté Cortex dans la
+conversation (pause longue). Gratuit (ne peut pas finir l'onboarding) : au plus une présentation par semaine et par connecteur. Textes :
+`messages/*.json` → `mcpFirstContact` (copie à retoucher : vault `projet/Cortex/Premier contact MCP - textes.md`).
 
 | Outil | Arguments | Comportement |
 |---|---|---|
