@@ -1,8 +1,8 @@
 // i18n-allow-file: console interne du seul propriétaire (404 pour tout autre compte), en français
 import Link from "next/link";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { ActivityFeed } from "@/components/admin/ActivityFeed";
 import { AlertsBanner } from "@/components/admin/AlertsBanner";
+import { DeltaBadge } from "@/components/admin/DeltaBadge";
 import { PeriodBar } from "@/components/admin/PeriodBar";
 import { RefreshButton } from "@/components/admin/RefreshButton";
 import { SourceTip } from "@/components/admin/SourceTip";
@@ -16,7 +16,7 @@ import { readAdminFacts } from "@/lib/admin/facts";
 import { adminLinks } from "@/lib/admin/links";
 import { adminHref, requireAdminPage } from "@/lib/admin/page-gate";
 import { bucketEnd, parsePeriod, type Period } from "@/lib/admin/period";
-import { bucketLabels, f, formatDelta, formatValue, niceTicks, rangeLabel, type Delta } from "@/lib/admin/present";
+import { bucketLabels, f, formatDelta, formatValue, niceTicks, rangeLabel } from "@/lib/admin/present";
 import { cn } from "@/lib/ux/cn";
 
 export const dynamic = "force-dynamic";
@@ -62,25 +62,6 @@ export default async function CockpitPage({ searchParams }: { searchParams: Prom
         </aside>
       </div>
     </div>
-  );
-}
-
-function DeltaBadge({ delta, previous, quiet = false }: { delta: Delta | null; previous: string; quiet?: boolean }) {
-  // Rien avant, rien maintenant : pas d'écart à lire.
-  if (!delta || quiet) return null;
-  const Arrow = delta.tone === "down" ? ArrowDownRight : ArrowUpRight;
-  return (
-    <span className="inline-flex items-center gap-1.5 text-[0.75rem]">
-      <span
-        className={cn("inline-flex items-center gap-0.5 font-data font-medium",
-          delta.tone === "up" ? "text-emerald-hi" : delta.tone === "down" ? "text-danger-hi" : "text-ink-3")}
-        aria-label={delta.aria}
-      >
-        {(delta.tone === "up" || delta.tone === "down") && <Arrow className="size-3.5" strokeWidth={2.25} aria-hidden="true" />}
-        {delta.text}
-      </span>
-      <span className="text-ink-4">vs <span className="font-data">{previous}</span></span>
-    </span>
   );
 }
 

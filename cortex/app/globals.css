@@ -106,6 +106,17 @@
   --spacing-rail: 244px;
 }
 
+/* Mouvements du MRR (console admin), hors @theme : aucune classe ne les nomme, Tailwind les
+   retirerait. 5 teintes catégorielles validées (dataviz : bande de clarté, chroma, daltonismes,
+   contraste sur surface-1), toujours avec légende ; le thème clair les redéfinit plus bas. */
+:root {
+  --color-mv-new: #4a81eb;
+  --color-mv-reactivation: #00a396;
+  --color-mv-expansion: #925ac9;
+  --color-mv-contraction: #b88c19;
+  --color-mv-churn: #cc323e;
+}
+
 /* — Jetons hors palette Tailwind (reflets, dégradés, ombres de pastille) : redéfinis par
      le thème clair en bas de fichier. — */
 :root {
@@ -690,6 +701,12 @@ h4 {
   --color-info: oklch(0.6 0.11 210);
   --color-warning: #a34a06; /* 5,9 · 5,5 · 5,4 */
   --color-danger: #c81e1e; /* 5,7 · 5,3 · 5,2 */
+  /* Mouvements du MRR, revalidés sur fond blanc (l'ambre est sous 3:1 : légende et tableau toujours là). */
+  --color-mv-new: #2d69de;
+  --color-mv-reactivation: #009084;
+  --color-mv-expansion: #8244ba;
+  --color-mv-contraction: #d9a00f;
+  --color-mv-churn: #b7162d;
   --color-danger-hi: #991b1b; /* 8,3 ; 7,3 sur fond rouge 8 % */
 
   --color-line: #e6eaf2;

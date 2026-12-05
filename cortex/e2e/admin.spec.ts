@@ -35,6 +35,29 @@ test("le propriétaire lit le cockpit et ses pages, sans défilement de côté s
   await expectNoHorizontalScroll(page);
 });
 
+test("la page Revenus et coûts : abonnements, mouvements du MRR, économie unitaire, état vide honnête", async ({ page }) => {
+  await loginPersona(page, "owner");
+  expect((await page.goto("/admin/revenus?p=90d"))?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: "Revenus et coûts" })).toBeVisible();
+  // Chaque chiffre des abonnements dit sa source ; la LTV ne s'invente pas sans taux de perte publiable.
+  const subs = page.getByLabel("Abonnements, à l'instant");
+  await expect(subs.getByRole("button", { name: /^Source/ })).toHaveCount(6);
+  await expect(page.getByRole("group", { name: /^Mouvements du MRR/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Du brut au net" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Prévision à 3 mois" })).toBeVisible();
+  await expect(page.getByText("Hypothèses", { exact: true })).toBeVisible();
+  for (const name of ["Plafond IA du mois", "Marge par formule", "Coût par modèle", "Coût par type de génération", "Comptes les moins rentables"]) {
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+  }
+  // La période choisie suit la navigation.
+  await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Cockpit" }).click();
+  await expect(page).toHaveURL(/\/admin\?p=90d/);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/revenus");
+  await expectNoHorizontalScroll(page);
+});
+
 test("un autre compte reçoit un 404 sur chaque page et chaque API", async ({ page }) => {
   await loginPersona(page, `admin-other-${Date.now()}`);
   for (const path of PAGES) expect((await page.goto(path))?.status(), path).toBe(404);
