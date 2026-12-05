@@ -51,10 +51,10 @@ const DEFAULT_MS: Record<string, number> = { qcm: 12 * MIN, exam: 15 * MIN, exer
  */
 const DEFAULT_UNIT_MS: Record<string, number> = { qcm: 80_000, exam: 3 * MIN };
 /**
- * Génération seule, sans historique (banc du 05/12/2026, Opus 5.5 sur CS-202 : 8 exercices en
- * ≈ 8 min). Les 3 min par exercice de la vérification complète annonçaient 24 min, soit 4 fois trop.
+ * Génération seule, sans historique (banc du 05/12/2026, Opus 5.5 : 8 exercices CS-202 en ≈ 8 min,
+ * 20 QCM + 3 ouvertes en ≈ 9 min). La vérification complète annonçait 24 et 31 min, 3 à 4 fois trop.
  */
-const LIGHT_UNIT_MS: Record<string, number> = { exam: 70_000 };
+const LIGHT_UNIT_MS: Record<string, number> = { exam: 70_000, qcm: 25_000 };
 /** Au-delà de la durée attendue × ce facteur, le job est « en retard » : plus d'estimation chiffrée. */
 const LATE_FACTOR = 1.25;
 /**
