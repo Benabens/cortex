@@ -331,7 +331,11 @@ test("D9 : avec la facturation, la méthode est réservée à Pro ; lire sa fich
     for (const [name, args] of gated) {
       const r = await call(alice, name, args);
       assert.equal(errorCode(r), "plan_required", name);
-      assert.doesNotMatch(r.content?.[0]?.text ?? "", /https?:|buy|purchase|upgrade/i, "aucun lien ni appel à l'achat vers l'assistant");
+      // Message utile (ce qui est Pro, ce que fait le gratuit) avec un seul lien : la page du compte, jamais un paiement.
+      const msg = r.content?.[0]?.text ?? "";
+      assert.match(msg, /On the free plan/);
+      assert.deepEqual(msg.match(/https?:\/\/\S+/g)?.map((u) => u.replace(/["”.]+$/, "")), [`${ISSUER}/compte`], "seul lien : la page du compte");
+      assert.doesNotMatch(msg, /buy|purchase|upgrade|checkout|compte#/i, "aucun appel à l'achat vers l'assistant");
     }
     assert.ok(out<{ fields: unknown[] }>(await call(alice, "get_student_profile")).fields.length > 0, "sa fiche reste lisible");
     assert.ok(out<{ files_total: number }>(await call(alice, "get_course_file", { course: "PROB-1" })).files_total > 0, "ses notes restent lisibles");

@@ -2091,5 +2091,11 @@
     "sep": ": ",
     "noSheets": "no sheet",
     "pointsPerHour": "Weight / h"
+  },
+  "mcpFirstContact": {
+    "pitch": "Cortex is a study method I follow with you, course by course. On your computer, one folder per course in plain Markdown files (no Obsidian needed; kept in Cortex if I can’t reach your files): your progress, what’s left to review with a weak-spot counter, your error log, and what comes up in the exam. I collect your course material wherever it lives, coach you through your problem sets like a tutor who never gives the answer, give you a daily plan that goes straight for exam points, and at the end you sit a mock exam.",
+    "ask": "Shall we set it up? I’ll ask you a few questions, one or two at a time, then create your folders and collect your material.",
+    "resume": "Your setup isn’t finished. Shall we pick up where we left off?",
+    "free": "Your account is on the free plan. The method is part of Pro: the folder per course and its memory from one session to the next, the tutor, syncing with your computer, the daily plan. On the free plan, you can already add your courses and material, search them, see your weak spots and results, and run mock exams or drills with credits. Pro is turned on from your Cortex account: {link}"
   }
 }

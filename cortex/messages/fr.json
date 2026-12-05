@@ -2091,5 +2091,11 @@
     "sep": " : ",
     "noSheets": "aucune feuille",
     "pointsPerHour": "Poids / h"
+  },
+  "mcpFirstContact": {
+    "pitch": "Cortex, c’est une méthode de révision que je suis avec toi, matière par matière. Sur ton ordi, un dossier par matière en simples fichiers Markdown (pas besoin d’Obsidian ; dans Cortex si je n’ai pas accès à tes fichiers) : ton avancement, ce qu’il te reste à revoir avec un compteur de faiblesses, ton journal d’erreurs et ce qui tombe à l’examen. Je récupère tes cours là où ils sont, je te fais bosser tes séries comme un tuteur qui ne donne jamais la réponse, je te sors chaque jour un plan qui va droit aux points d’examen, et à la fin tu passes un examen blanc.",
+    "ask": "On s’installe ? Je te pose quelques questions, une ou deux à la fois, puis je crée tes dossiers et je récupère tes cours.",
+    "resume": "Ton installation n’est pas finie. On reprend là où on s’était arrêtés ?",
+    "free": "Ton compte est en gratuit. La méthode est réservée à Pro : le dossier par matière et sa mémoire d’une séance à l’autre, le tuteur, la synchro avec ton ordi, le plan du jour. En gratuit, tu peux déjà ajouter tes cours et tes supports, chercher dedans, voir tes points faibles et tes résultats, et lancer des examens blancs ou des exercices avec des crédits. Pro s’active depuis ton compte Cortex : {link}"
   }
 }

@@ -40,7 +40,8 @@ scheduled task named "Cortex — night", daily around 05:00, with the text retur
 `night_task`. Record `night_task: true` in the profile once created.
 
 **Write last**: the profile is already saved; write `notes/avancement.md` of each course
-("onboarding done, next: …"), `sync_course` each course, and mark the onboarding steps done in the profile.
+("onboarding done, next: …"), `sync_course` each course, and mark the onboarding done: `tech.onboarding_steps_done` = `true`
+(until then, Cortex introduces itself at the start of each conversation).
 
 **Never**: ask everything at once; invent a date, a room or a rule; upload material the student is not allowed
 to share; promise a feature the client lacks.
