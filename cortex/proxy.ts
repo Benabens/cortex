@@ -38,6 +38,7 @@ const PUBLIC_PREFIXES = ["/api/auth", "/api/e2e-llm", "/login", "/verify-request
  *  public/brand/ ; l'image de partage est sous /login (déjà public). */
 // /robots.txt doit être lisible SANS session : redirigé vers /login, il n'atteindrait
 // jamais les moteurs et l'app resterait crawlable (cf. app/robots.ts, lib/seo).
+const ADMIN_PATHS = ["/admin", "/api/admin"];
 const PUBLIC_FILES = new Set(["/api/ph", "/icon.svg", "/apple-icon.png", "/manifest.webmanifest", "/robots.txt", ...MCP_ICON_PATHS]);
 
 /**
@@ -132,6 +133,11 @@ async function guarded(req: NextRequest): Promise<NextResponse> {
     return passThrough(req); // lecture seule du tenant seedé « owner »
   }
   if (!userId) {
+    // Console admin (lib/admin/access) : pour un visiteur anonyme aussi, une adresse qui n'existe pas
+    // (ni redirection vers /login ni 401, qui révéleraient une page protégée).
+    if (ADMIN_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+      return pathname.startsWith("/api/") ? apiError(req, "not_found", 404) : new NextResponse("Not found", { status: 404 });
+    }
     if (pathname.startsWith("/api/")) {
       return apiError(req, "unauthenticated", 401);
     }

@@ -21,3 +21,10 @@ test("un autre compte reçoit un 404 sur la page et sur l'API", async ({ page })
   expect((await page.goto("/admin"))?.status()).toBe(404);
   expect((await page.request.get("/api/admin")).status()).toBe(404);
 });
+
+test("un visiteur anonyme reçoit aussi un 404 (ni redirection vers /login, ni 401)", async ({ page }) => {
+  const res = await page.goto("/admin");
+  expect(res?.status()).toBe(404);
+  expect(page.url()).not.toContain("/login");
+  expect((await page.request.get("/api/admin")).status()).toBe(404);
+});
