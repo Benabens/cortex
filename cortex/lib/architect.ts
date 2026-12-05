@@ -13,6 +13,8 @@ import {
   type StepCb,
 } from "@/lib/exam";
 import { verifyAndHarden, type VerifyReport } from "@/lib/verify";
+import { genLightEnabled } from "@/lib/verif-switches";
+import { lightReviewExercises } from "@/lib/light-review";
 import { getExamDna, fewShotForMold } from "@/lib/exam-dna";
 import { MOLD_DEFS, type MoldKind } from "@/lib/molds";
 import { renderFigure, figureSpecPromptBlock, injectFigureTex, type FigureSpec } from "@/lib/figure-gen";
@@ -478,18 +480,28 @@ export async function architectExercise(
     a = pickArchetype(statement ? `${target} ${statement}` : target);
   }
   const pts = await pointsFor(a);
-  const { q: built, auditLog } = await architectQuestion(a, seed, pts, { ...opts, image, note, statement });
+  // Génération seule (CORTEX_GEN_MODE=light) : ni audit adversarial (P3) ni vérification à
+  // l'aveugle (P4) ; une passe légère d'ambiguïté à la place.
+  const light = genLightEnabled();
+  const { q: built, auditLog } = await architectQuestion(a, seed, pts, { ...opts, image, note, statement, ...(light ? { maxRounds: 0 } : {}) });
   let q = built;
 
-  // P4 — justesse + scope (vérif à l'aveugle existante ; 1 tentative car la difficulté est déjà calée)
-  step("P4 : vérification de la justesse + scope (à l'aveugle)…", 80);
   let report: VerifyReport | undefined;
-  try {
-    const v = await verifyAndHarden({ title: q.concept, questions: [q] }, regenerateExercise, 1, (m) => step(m, 84));
-    q = v.spec.questions[0] ?? q;
+  if (light) {
+    step("Relecture légère (ambiguïté)…", 80);
+    const v = await lightReviewExercises([q], (m) => step(m, 84));
+    q = v.questions[0] ?? q;
     report = v.report;
-  } catch (e) {
-    step(`P4, vérif interrompue : ${(e as Error).message}`, 86);
+  } else {
+    // P4 — justesse + scope (vérif à l'aveugle existante ; 1 tentative car la difficulté est déjà calée)
+    step("P4 : vérification de la justesse + scope (à l'aveugle)…", 80);
+    try {
+      const v = await verifyAndHarden({ title: q.concept, questions: [q] }, regenerateExercise, 1, (m) => step(m, 84));
+      q = v.spec.questions[0] ?? q;
+      report = v.report;
+    } catch (e) {
+      step(`P4, vérif interrompue : ${(e as Error).message}`, 86);
+    }
   }
 
   step("Compilation du PDF (sans garde)…", 92);

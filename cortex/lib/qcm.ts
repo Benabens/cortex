@@ -35,7 +35,7 @@ import { JUSTIFICATION_SCHEMA, assembleExplanation, distractorIndices, fillRatio
 // import statique : un require() rendait le module vide depuis que exam-latex importe katex (tests/require-esm)
 import { dropSectionCallouts, texToHtml } from "@/lib/exam-latex";
 import { log } from "@/lib/metrics";
-import { keysConfirmedEnabled, verifyV2Enabled } from "@/lib/verif-switches";
+import { genLightEnabled, keysConfirmedEnabled, verifyV2Enabled } from "@/lib/verif-switches";
 import { dominantCause, shortfallCauseOf, type ShortfallCause } from "@/lib/shortfall-cause";
 import { selfContainedLines } from "@/lib/self-contained";
 import { qcmCheckpointKey, readQcmCheckpoint, withFigurePresent, type QcmBatchState, type QcmCheckpoint, type QcmCheckpointStore, type QcmMissingState, type QcmPlan, type QcmReserveState } from "@/lib/qcm-checkpoint";
@@ -1253,15 +1253,22 @@ const VERIFY_SCHEMA = {
 /** Vérif à l'aveugle d'un lot de QCM : résous chaque QCM SANS la clé, confirme/corrige la clé.
  *  Les questions à FIGURE sont re-résolues DEPUIS la figure (vision : le solveur
  *  ouvre le PNG rendu) ; sans quoi une question de lecture de figure serait jugée au hasard. */
-export async function verifyQcmBatch(items: QcmItem[], step: StepCb): Promise<QcmItem[]> {
-  /** Rejette l'item (jamais gardé tel quel) ; `advice` guide sa régénération. */
-  const reject = (q: QcmItem, reason: string, advice: string) => {
-    q.verified = 0;
-    q.rejected = reason.slice(0, 400);
-    q.judgeIssue = `${q.rejected} — ${advice}`;
-    benchTrace("qcm.rejected", { stem: q.stem, options: q.options, correct: q.correct, reason: q.rejected });
-    step(`QCM rejeté : ${q.rejected.slice(0, 160)}`, 70);
-  };
+/** Rejette un item (jamais gardé tel quel) ; `advice` guide sa régénération. */
+const qcmRejecter = (step: StepCb) => (q: QcmItem, reason: string, advice: string) => {
+  q.verified = 0;
+  q.rejected = reason.slice(0, 400);
+  q.judgeIssue = `${q.rejected} — ${advice}`;
+  benchTrace("qcm.rejected", { stem: q.stem, options: q.options, correct: q.correct, reason: q.rejected });
+  step(`QCM rejeté : ${q.rejected.slice(0, 160)}`, 70);
+};
+
+/**
+ * Contrôles SANS MODÈLE d'un lot de QCM, faits avant le correcteur (et même s'il échoue) ; seuls
+ * contrôles de la « vérification » en génération seule (CORTEX_GEN_MODE=light). Écrit ses verdicts
+ * sur les items reçus : options répétées, justification nettoyée, explication rejetée.
+ */
+export function qcmDeterministicChecks(items: QcmItem[], step: StepCb): void {
+  const reject = qcmRejecter(step);
   // Déterministe, avant le correcteur (et même s'il échoue) : une explication qui désigne une
   // option par sa position ou sa lettre est fausse dès que les options sont mélangées.
   for (const q of items) {
@@ -1282,6 +1289,11 @@ export async function verifyQcmBatch(items: QcmItem[], step: StepCb): Promise<Qc
       else reject(q, "explication qui réfute une affirmation absente des options", "ne réfute que les options réellement proposées, jamais une affirmation qui n'y figure pas");
     }
   }
+}
+
+export async function verifyQcmBatch(items: QcmItem[], step: StepCb): Promise<QcmItem[]> {
+  const reject = qcmRejecter(step);
+  qcmDeterministicChecks(items, step);
   // Le correcteur ne voit que les questions encore en lice, sous leur numéro dans le lot.
   const judged = items.filter((q) => !q.rejected);
   if (!judged.length) return items;
@@ -1791,6 +1803,183 @@ export async function finalReview(items: QcmItem[], opts: { strict: boolean; pre
   return { audit, dup: decideDuplicates(items, out, { strict: opts.strict, previousExams, programme }), repairs };
 }
 
+const LIGHT_QCM_SCHEMA = {
+  type: "object",
+  properties: {
+    flags: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          index: { type: "integer" },
+          ambiguous: { type: "boolean", description: "true si une hypothèse manquante ou une autre lecture de l'énoncé rend une autre option défendable comme réponse." },
+          defensible_options: { type: "array", items: { type: "integer" }, description: "Index des options FAUSSES selon la clé qu'on peut défendre comme justes autant que la clé. Vide sinon." },
+          hint: { type: "string", description: "En une phrase : l'hypothèse à écrire dans l'énoncé, ou ce qui rend l'option défendable. Vide si rien." },
+        },
+        required: ["index", "ambiguous", "defensible_options", "hint"],
+        additionalProperties: false,
+      },
+    },
+    ...DUP_SCHEMA.properties,
+  },
+  required: ["flags", "notions", "duplicates", "repeats"],
+  additionalProperties: false,
+} as const;
+
+const LIGHT_QCM_FIX_SCHEMA = {
+  type: "object",
+  properties: {
+    fixes: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          index: { type: "integer" },
+          stem: { type: "string", description: "L'énoncé COMPLET, l'hypothèse écrite ; l'énoncé d'origine s'il n'y a rien à y écrire." },
+          options: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                option_index: { type: "integer" },
+                text: { type: "string", description: "L'option fausse reformulée : fausse sans discussion selon le cours, même forme et même longueur que les autres." },
+                why_wrong: { type: "string", description: "Pourquoi cette option reformulée est fausse (le détail du cours qu'elle contredit), sans citer d'autre option, ni lettre, ni numéro." },
+              },
+              required: ["option_index", "text", "why_wrong"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["index", "stem", "options"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["fixes"],
+  additionalProperties: false,
+} as const;
+
+type LightQcmFlag = { ambiguous: boolean; defensible: number[]; hint: string };
+
+/** Appel Opus (effort medium) des QCM signalés : hypothèse écrite, option défendable reformulée ; clé et autres options gardées. */
+async function lightQcmFix(items: QcmItem[], flags: Map<number, LightQcmFlag>, step: StepCb): Promise<Map<number, QcmItem>> {
+  // Numérotés 0..k-1 parmi les QCM envoyés, comme les exercices (lib/light-review : l'index de la
+  // liste complète revenait en « index 0 »).
+  const sent = [...flags.entries()];
+  const body = sent.map(([i, f], j) => {
+    const it = items[i];
+    return [
+      `Q${j}. ${sanitizeCorpus(it.stem)}`,
+      ...it.options.map((o, k) => `   (${k}) ${sanitizeCorpus(o)}`),
+      `   CLÉ : ${it.correct.join(", ")}`,
+      `   EXPLICATION : ${sanitizeCorpus(it.explanation ?? "")}`,
+      ...(f.ambiguous ? [`   HYPOTHÈSE MANQUANTE SIGNALÉE : ${f.hint}`] : []),
+      ...(f.defensible.length ? [`   OPTION(S) FAUSSE(S) DÉFENDABLE(S) SIGNALÉE(S) : ${f.defensible.join(", ")}${f.ambiguous ? "" : ` — ${f.hint}`}`] : []),
+    ].join("\n");
+  }).join("\n\n");
+  const out = new Map<number, QcmItem>();
+  const r = await completeJson<{ fixes: { index: number; stem: string; options: { option_index: number; text: string; why_wrong: string }[] }[] }>({
+    model: "opus", effort: "medium", ...QCM_CALL_LIMITS, json: { schema: LIGHT_QCM_FIX_SCHEMA },
+    system: [
+      `Tu es l'auteur de ces QCM. Une relecture a signalé, pour chacun, une hypothèse manquante (une autre option devient défendable) ou une option fausse qu'on peut défendre comme juste.`,
+      `Hypothèse manquante : écris-la dans l'énoncé, en une phrase, sans rien changer d'autre (mêmes options, même clé).`,
+      `Option défendable : reformule CETTE option pour qu'elle soit fausse sans discussion selon le cours, en gardant sa forme et sa longueur ; ne touche ni à la clé ni aux autres options. Donne why_wrong.`,
+      `Si un signalement est infondé, rends l'énoncé tel quel et aucune option.`,
+      FORMULA_RULE,
+      `Réponds UNIQUEMENT avec l'objet JSON {"fixes": [{"index": 0, "stem": "…", "options": [{"option_index": 1, "text": "…", "why_wrong": "…"}]}]}, une entrée par QCM reçu.`,
+    ].join("\n"),
+    prompt: body,
+  }, { check: (v) => (Array.isArray(v?.fixes) ? null : "le champ « fixes » (tableau) manque") }).catch((e) => {
+    reportDegraded("light_qcm_fix", e);
+    step(`Relecture légère : réécriture indisponible (${llmFailureReason(e).slice(0, 80)}), QCM gardés tels quels`, 79);
+    return null;
+  });
+  for (const f of r?.fixes ?? []) {
+    const idx = Number.isInteger(f?.index) ? sent[f.index]?.[0] : undefined;
+    const it = idx === undefined ? undefined : items[idx];
+    if (idx === undefined || !it || out.has(idx)) continue;
+    const stem = typeof f.stem === "string" ? f.stem.trim() : "";
+    const next: QcmItem = { ...it, options: [...it.options], misconceptions: [...(it.misconceptions ?? [])], rationale: it.rationale ? { ...it.rationale, wrong: [...it.rationale.wrong] } : it.rationale };
+    let changed = false;
+    if (stem && stem !== it.stem.trim() && stem.length >= it.stem.length * 0.8 && stem.length <= it.stem.length * 3 + 400) { next.stem = stem; changed = true; }
+    for (const o of Array.isArray(f.options) ? f.options : []) {
+      const k = o?.option_index;
+      const text = typeof o?.text === "string" ? o.text.trim() : "";
+      if (!Number.isInteger(k) || k < 0 || k >= it.options.length || it.correct.includes(k) || !text || text === it.options[k]) continue;
+      next.options[k] = text;
+      const why = typeof o.why_wrong === "string" ? o.why_wrong.trim() : "";
+      if (why) {
+        next.misconceptions[k] = why;
+        if (next.rationale) next.rationale.wrong[k] = why;
+      }
+      changed = true;
+    }
+    // Une reformulation qui répète une autre option n'est pas gardée.
+    if (!changed || duplicateOptionIndices(next.options, next.correct).length > duplicateOptionIndices(it.options, it.correct).length) continue;
+    if (next.rationale) syncExplanation(next);
+    out.set(idx, next);
+  }
+  return out;
+}
+
+/**
+ * GÉNÉRATION SEULE (CORTEX_GEN_MODE=light) — revue des candidats en UN appel léger (Sonnet, effort
+ * low), à la place de la revue finale (audit de la clé par Opus) : énoncé à 2e réponse défendable,
+ * option fausse défendable, et les doublons avec les mêmes consignes et la même décision que la revue
+ * finale (decideDuplicates). Aucun QCM n'est écarté pour sa clé : ceux qui sont signalés passent par
+ * UN appel Opus (lightQcmFix), sans revérification. Même forme de retour que finalReview : `audit`
+ * rend chaque QCM (réécrit s'il l'a été), `dup` null si l'appel léger échoue (plafonds seuls).
+ */
+export async function lightFinalReview(items: QcmItem[], opts: { strict: boolean; previous?: string[]; current?: string[]; step: StepCb; programme?: string[] }): Promise<{ audit: (QcmItem | null)[] | null; dup: DupResult | null; repairs?: (QcmItem | null)[]; stats: { flagged: number; fixed: number } }> {
+  if (!items.length) return { audit: [], dup: null, stats: { flagged: 0, fixed: 0 } };
+  const body = items.map((it, index) => [
+    `Q${index}. (${sanitizeCorpus(it.topic ?? "").slice(0, 80)}) ${sanitizeCorpus(it.stem)}`,
+    ...it.options.map((o, k) => `   (${k}) ${sanitizeCorpus(o)}`),
+    `   CLÉ : ${it.correct.join(", ")}`,
+    `   EXPLICATION : ${sanitizeCorpus(it.explanation ?? "")}`,
+    `   FAIT SOURCE : ${sanitizeCorpus(it.sourceFact ?? "").slice(0, 300)}`,
+  ].join("\n")).join("\n\n");
+  const previousExams = Math.min(opts.previous?.length ?? 0, PREVIOUS_STEMS);
+  const prior = [...(opts.previous ?? []).slice(0, PREVIOUS_STEMS), ...(opts.current ?? [])];
+  const previous = prior.map((stem, i) => `P${i}. ${sanitizeCorpus(stem).slice(0, 220)}`).join("\n");
+  const programme = (opts.programme ?? []).slice(0, 60);
+  const out = await completeJson<{ flags: { index: number; ambiguous: boolean; defensible_options: number[]; hint: string }[] } & DupAnswer>({
+    model: "sonnet", effort: "low", ...QCM_CALL_LIMITS, json: { schema: LIGHT_QCM_SCHEMA },
+    prompt: [
+      `Relecture RAPIDE des QCM d'un même examen avant leur envoi, avec leur clé. Deux contrôles, rendus dans le même objet JSON.`,
+      `1. AMBIGUÏTÉ (flags) : pour chaque QCM, sans le résoudre ni refaire de calcul (la clé est supposée juste sous la lecture de l'auteur) :`,
+      `  - ambiguous : une hypothèse manquante ou une lecture alternative de l'énoncé (convention non nommée, paramètre non donné, terme à deux sens) rend-elle une autre option défendable comme réponse ?`,
+      `  - defensible_options : les options FAUSSES selon la clé qu'un étudiant compétent pourrait défendre comme justes autant que la clé ; vide sinon. Un détail pédant qui ne change pas la réponse n'en fait pas une.`,
+      `  - hint : en une phrase, l'hypothèse à écrire dans l'énoncé ou ce qui rend l'option défendable ; vide si rien.`,
+      `2. DOUBLONS (notions, duplicates, repeats).`,
+      ...duplicateRules(items, { strict: opts.strict, previous: prior, programme }),
+      DATA_RULE, "", body,
+      ...(previous ? ["", `QUESTIONS DES EXAMENS PRÉCÉDENTS :`, previous] : []),
+      "",
+      `Réponds UNIQUEMENT avec {"flags": [{"index": 0, "ambiguous": false, "defensible_options": [], "hint": ""}], "notions": [{"index": i, "notion": "…", "angle": "…", "regle": "…", "programme": n}], "duplicates": [{"first": i, "second": j, "reason": "…"}], "repeats": [{"index": i, "previous": p}]} : un drapeau et une notion par QCM, first < second, listes vides s'il n'y a rien.`,
+    ].join("\n"),
+  }, { check: (v) => (Array.isArray(v?.flags) ? (Array.isArray(v?.duplicates) ? null : "le champ « duplicates » (tableau) manque") : "le champ « flags » (tableau) manque") }).catch((e) => {
+    reportDegraded("light_qcm_review", e);
+    opts.step(`Relecture légère en échec (${llmFailureReason(e).split(/\.\s/u)[0].slice(0, 80)}) : QCM gardés tels quels, plafonds par notion appliqués seuls`, 79);
+    return null;
+  });
+  if (!out) return { audit: items.slice(), dup: null, stats: { flagged: 0, fixed: 0 } };
+  const flags = new Map<number, LightQcmFlag>();
+  for (const f of out.flags) {
+    if (!Number.isInteger(f?.index) || f.index < 0 || f.index >= items.length) continue;
+    const it = items[f.index];
+    const hint = typeof f.hint === "string" ? f.hint.trim() : "";
+    const defensible = (Array.isArray(f.defensible_options) ? f.defensible_options : []).filter((k) => Number.isInteger(k) && k >= 0 && k < it.options.length && !it.correct.includes(k));
+    const ambiguous = f.ambiguous === true && !!hint;
+    if (ambiguous || defensible.length) flags.set(f.index, { ambiguous, defensible: [...new Set(defensible)], hint });
+  }
+  const fixes = flags.size ? await lightQcmFix(items, flags, opts.step) : new Map<number, QcmItem>();
+  for (const [i, f] of flags) benchTrace("light.qcm", { stem: items[i].stem, options: items[i].options, correct: items[i].correct, ambiguous: f.ambiguous, defensible: f.defensible, hint: f.hint, fixed: fixes.has(i), afterStem: fixes.get(i)?.stem ?? null, afterOptions: fixes.get(i)?.options ?? null });
+  opts.step(`Relecture légère : ${items.length} QCM, ${flags.size} signalé(s) (ambiguïté ou option défendable), ${fixes.size} réécrit(s) ; doublons contrôlés dans le même appel`, 79);
+  const audit = items.map((it, i) => fixes.get(i) ?? it);
+  return { audit, dup: decideDuplicates(items, out, { strict: opts.strict, previousExams, programme }), stats: { flagged: flags.size, fixed: fixes.size } };
+}
+
 /**
  * Budget TEMPS de la phase finale (après la revue : comblement, réparation, porte de sortie) :
  * QCM_FINAL_PHASE_BUDGET_MS, défaut 6 min (10 min jusqu'au job 28, finition v6 : examen livré en
@@ -2139,8 +2328,22 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   /** Une vérification ou une réparation groupée porte au plus GROUP questions : un appel pour un examen de 20 QCM. */
   const GROUP = 24;
   const chunked = <T,>(xs: T[]): T[][] => Array.from({ length: Math.ceil(xs.length / GROUP) }, (_, k) => xs.slice(k * GROUP, (k + 1) * GROUP));
+  /**
+   * GÉNÉRATION SEULE (CORTEX_GEN_MODE=light) : ni vérification à l'aveugle, ni audit de la revue
+   * finale, ni revérification d'une réparation ; les contrôles sans modèle seuls, puis la passe
+   * légère de la revue (lightFinalReview). Les ouvertes : architecte sans audit + passe légère.
+   */
+  const light = genLightEnabled();
+  /** Génération seule : les contrôles sans modèle tiennent lieu de vérification ; ce qui les passe est gardé. */
+  const lightVet = (items: QcmItem[]): void => {
+    qcmDeterministicChecks(items, step);
+    for (const it of items) if (!it.rejected && it.verified !== 0) it.verified = 1;
+  };
   /** verifyQcmBatch écrit ses verdicts SUR les items reçus (verified, rejected…) : rien à réassembler. */
-  const verifyGrouped = async (items: QcmItem[]): Promise<void> => { await Promise.all(chunked(items).map((c) => verifyQcmBatch(c, step))); };
+  const verifyGrouped = async (items: QcmItem[]): Promise<void> => {
+    if (light) return lightVet(items);
+    await Promise.all(chunked(items).map((c) => verifyQcmBatch(c, step)));
+  };
   /** `slots` en lots équilibrés d'au plus BATCH questions (23 → 7, 8, 8). */
   const toLots = (slots: Slot[], guidance?: string): Batch[] => {
     const n = Math.ceil(slots.length / BATCH);
@@ -2406,9 +2609,9 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
         try {
           // Un support nommé par son fichier n'est pas une notion : le titre (concept) vient du passage.
           const material = isFileTitleLabel(t.label, fileTitles) ? ` — support entier : une notion précise de ses extraits, dont le titre (concept) est le nom, jamais celui du support` : "";
-          const r = await architectQuestion(a, `${t.label}${t.subTheme ? ` — sous-thème imposé : ${t.subTheme}` : ""}${t.method ? ` — ${t.method}` : ""}${material}`, 15, { maxRounds: 1, mold: openMolds[i] ?? null, asked: openAsked, onStep: (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i) });
+          const r = await architectQuestion(a, `${t.label}${t.subTheme ? ` — sous-thème imposé : ${t.subTheme}` : ""}${t.method ? ` — ${t.method}` : ""}${material}`, 15, { maxRounds: light ? 0 : 1, mold: openMolds[i] ?? null, asked: openAsked, onStep: (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i) });
           const drafted = isFileTitleLabel(r.q.concept, fileTitles) ? { ...r.q, concept: "" } : r.q;
-          const oq = keysConfirmedEnabled() ? await confirmedOpen({ ...drafted, points: 15 }, (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i)) : { ...drafted, points: 15 };
+          const oq = keysConfirmedEnabled() && !light ? await confirmedOpen({ ...drafted, points: 15 }, (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i)) : { ...drafted, points: 15 };
           if (!oq) {
             // Corrigé non confirmé : la question est refaite au tour suivant, jamais livrée.
             failed.push(i);
@@ -2437,6 +2640,15 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
         progress.add("Questions ouvertes", pendingOpen.length); // réessai ajouté : le temps restant peut remonter
         step(`${pendingOpen.length} question(s) ouverte(s) manquante(s) → nouvel essai`, 88);
       }
+    }
+    // Génération seule : les ouvertes construites passent par UNE passe légère (lot unique), comme
+    // les exercices d'un examen ; réécrites si une hypothèse manque, jamais retirées.
+    if (light && openBySlot.size && !abandoned) {
+      const slots = [...openBySlot.keys()].sort((x, y) => x - y);
+      const { lightReviewExercises } = await import("@/lib/light-review");
+      const v = await lightReviewExercises(slots.map((k) => openBySlot.get(k)!), (m) => step(`Ouvertes · ${m}`, 88));
+      slots.forEach((k, j) => { if (v.questions[j]) openBySlot.set(k, v.questions[j]); });
+      await persist();
     }
   })();
   const tQcm = Date.now();
@@ -2539,7 +2751,8 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     // Les ouvertes déjà construites comptent comme posées (banc rs-mixte du 17/11 : un QCM et
     // une ouverte sur le même résultat d'impossibilité) : un QCM qui en reprend une part.
     const openStems = [...openBySlot.values()].map((oq) => openAsStem(oq.concept, oq.statement_tex ?? "")).filter(Boolean);
-    const { audit, dup, repairs } = await finalReview(cands, { strict: strictMode, previous: recent.map((x) => x.stem), current: [...current.map((it) => it.stem), ...openStems], step, facts: shared.facts, programme: programmeLabels });
+    const reviewOpts = { strict: strictMode, previous: recent.map((x) => x.stem), current: [...current.map((it) => it.stem), ...openStems], step, programme: programmeLabels };
+    const { audit, dup, repairs } = light ? await lightFinalReview(cands, reviewOpts) : await finalReview(cands, { ...reviewOpts, facts: shared.facts });
     const out = cands.map((it, i) => (audit ? audit[i] : it));
     // Clé refusée faute d'une hypothèse écrite : l'énoncé réparé par l'audit est revérifié à
     // l'aveugle et ne remplace le candidat que si la résolution retrouve la clé sans rien relever.

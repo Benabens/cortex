@@ -7,7 +7,7 @@ import { languageName } from "@/lib/profiles/generic-directives";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { COURSE_MATTER_RULE, corpusWindows, coursePassages, isExamLogistics } from "@/lib/course-grounding";
 import { checkFacts } from "@/lib/fact-check";
-import { keysConfirmedEnabled } from "@/lib/verif-switches";
+import { genLightEnabled, keysConfirmedEnabled } from "@/lib/verif-switches";
 import { commonStemRoots, contentRoots, notionBase, overlapRatio, sameNotionQuestion, sameSourceFact } from "@/lib/qcm-checks";
 import { normalize } from "@/lib/text";
 import type { StepCb } from "@/lib/exam";
@@ -277,7 +277,8 @@ async function extractGroup(group: string[], others: string[], k: number, lang: 
     perNotion.set(raw.notion, n + 1);
     facts.push({ id: factId(statement), notion: b.label, statement, passage: passage.slice(0, 600) });
   }
-  if (!keysConfirmedEnabled() || !facts.length) return facts;
+  // Génération seule (CORTEX_GEN_MODE=light) : pas de relecture des faits par un modèle.
+  if (!factsChecked() || !facts.length) return facts;
   const extracts = new Map(withText.map((b) => [b.label, b.passages.map((p) => p.text).join("\n")]));
   const checked = await checkFacts(facts, extracts, lang);
   const kept: CourseFact[] = [];
@@ -290,6 +291,9 @@ async function extractGroup(group: string[], others: string[], k: number, lang: 
   });
   return kept;
 }
+
+/** Faits relus par un modèle avant d'être des clés : clés confirmées, hors génération seule. */
+const factsChecked = () => keysConfirmedEnabled() && !genLightEnabled();
 
 /** Groupes de notions d'un appel : de l'ordre de 24 faits par appel, entre 3 et 8 notions. */
 function groups(labels: string[], k: number): string[][] {
@@ -305,7 +309,7 @@ async function factsFingerprint(labels: string[]): Promise<string> {
     `SELECT count(*) AS n, coalesce(sum(length(text)), 0) AS len, coalesce(max(id), 0) AS mx FROM items`,
   ).catch(() => null);
   // Faits contrôlés (CORTEX_KEYS_CONFIRMED=1) : des faits gardés sans contrôle ne servent pas.
-  const key = { v: FACTS_VERSION, ...(keysConfirmedEnabled() ? { checked: 1 } : {}), notions: [...new Set(labels.map(notionBase))].sort(), corpus: [Number(c?.n ?? 0), Number(c?.len ?? 0), Number(c?.mx ?? 0)] };
+  const key = { v: FACTS_VERSION, ...(factsChecked() ? { checked: 1 } : {}), notions: [...new Set(labels.map(notionBase))].sort(), corpus: [Number(c?.n ?? 0), Number(c?.len ?? 0), Number(c?.mx ?? 0)] };
   return crypto.createHash("sha1").update(JSON.stringify(key)).digest("hex").slice(0, 16);
 }
 
