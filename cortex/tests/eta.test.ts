@@ -212,6 +212,21 @@ test("banc du 04/11 : la durée attendue suit la taille de la commande (temps pa
   assert.ok(big.remainingMs! > 3 * small.remainingMs!, `${small.remainingMs! / MIN} → ${big.remainingMs! / MIN} min`);
 });
 
+test("génération seule, sans historique : 8 exercices annoncés ≈ 9 min (pas 24), 20+3 QCM ≈ 10 min (pas 31)", async () => {
+  const { estimateRemaining } = await import("../lib/eta");
+  const base = { type: "exam", status: "running", progress: 0, elapsedMs: 0, attempts: 0, historyMs: [], units: 8 };
+  const full = estimateRemaining(base);
+  const light = estimateRemaining({ ...base, lightGen: true });
+  assert.equal(full.remainingMs, 24 * MIN);
+  assert.ok(light.remainingMs! >= 8 * MIN && light.remainingMs! <= 10 * MIN, `${light.remainingMs! / MIN} min`);
+  // L'historique du cours, quand il existe, reste prioritaire.
+  const hist = estimateRemaining({ ...base, lightGen: true, historyMs: [16 * MIN], historyUnits: [8] });
+  assert.equal(hist.remainingMs, 16 * MIN);
+  // QCM 20 + 3 ouvertes : ≈ 9 min mesurées, 31 min annoncées par le défaut de la vérification complète.
+  const qcm = estimateRemaining({ ...base, type: "qcm", units: 23, lightGen: true });
+  assert.ok(qcm.remainingMs! >= 8 * MIN && qcm.remainingMs! <= 11 * MIN, `${qcm.remainingMs! / MIN} min`);
+});
+
 test("jobEta lit la taille de chaque commande dans la cible des jobs (count + openCount)", async () => {
   const { runWithCourse } = await import("../db/client");
   const { q, nowStr } = await import("../db/q");

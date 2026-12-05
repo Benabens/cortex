@@ -22,7 +22,19 @@
  *    3 passages) clés CS-202 7, 8, 8/8 et QCM ML 22, 22, 22/23 (réf. 6, 6, 4 et 22, 22, 19), mais
  *    examen 7,1 à 12,3 $ (réf. 6,3 à 7,5 $), au-dessus de 7 $ au p95 ; « 1 » l'active.
  *  - CORTEX_SELF_CONTAINED : la seule consigne d'énoncés auto-suffisants, pour la mesurer à part
- *    au banc. Absente : suit CORTEX_KEYS_CONFIRMED ; « 1 » ou « 0 » la force.
+ *    au banc. Absente : suit CORTEX_KEYS_CONFIRMED (et CORTEX_GEN_MODE=light) ; « 1 » ou « 0 » la force.
+ *  - CORTEX_GEN_MODE : « light » = génération seule (décision de Ben du 05/12/2026). Relecture des
+ *    13 clés « fausses » des bancs du 29-30/11 : aucune erreur de calcul ni de raisonnement d'Opus 5.5,
+ *    10 énoncés qui laissaient une 2e réponse défendable, 2 QCM à deux options défendables, 1 point
+ *    pédant. Opus rédige exercice et corrigé (consigne d'énoncés auto-suffisants comprise) ; plus
+ *    aucune re-résolution, réparation confirmée, régénération, audit adversarial, révision après
+ *    audit ni contrôle des faits par un modèle. Restent les contrôles sans modèle (accolades LaTeX,
+ *    égalités recalculées, sous-questions sans réponse, figure) et UNE passe légère par lot (Sonnet,
+ *    effort low, lib/light-review) qui signale une hypothèse manquante, deux options défendables
+ *    d'un QCM et les doublons ; si elle signale, UN appel Opus (effort medium) écrit l'hypothèse ou
+ *    reformule l'option, sans retrait ni deuxième passe. Examen, QCM (fermées et ouvertes) et
+ *    exercice seul ; le drill et check_answer gardent leurs interrupteurs. Prime sur
+ *    CORTEX_KEYS_CONFIRMED et CORTEX_VERIFY_V2 pour ces trois générations. Absent : rien ne change.
  */
 
 /** Relecture de check_answer : active sauf CORTEX_CHECK_REVIEW=0. */
@@ -45,8 +57,13 @@ export function keysConfirmedEnabled(): boolean {
   return process.env.CORTEX_KEYS_CONFIRMED === "1";
 }
 
-/** Consigne d'énoncés auto-suffisants : CORTEX_SELF_CONTAINED si posée, sinon comme CORTEX_KEYS_CONFIRMED. */
+/** Génération seule (examen, QCM, exercice) : seulement avec CORTEX_GEN_MODE=light. */
+export function genLightEnabled(): boolean {
+  return process.env.CORTEX_GEN_MODE?.trim().toLowerCase() === "light";
+}
+
+/** Consigne d'énoncés auto-suffisants : CORTEX_SELF_CONTAINED si posée, sinon avec CORTEX_KEYS_CONFIRMED ou CORTEX_GEN_MODE=light. */
 export function selfContainedEnabled(): boolean {
   const v = process.env.CORTEX_SELF_CONTAINED;
-  return v === "1" || v === "0" ? v === "1" : keysConfirmedEnabled();
+  return v === "1" || v === "0" ? v === "1" : keysConfirmedEnabled() || genLightEnabled();
 }

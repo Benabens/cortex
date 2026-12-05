@@ -163,8 +163,9 @@ test("classement des sites : le mécanique demande sonnet, le difficile opus", (
   }
   for (const f of HARD) assert.match(fs.readFileSync(path.join(root, f), "utf8"), /model: "opus"/, `${f} est difficile : « opus »`);
   // architect : P1-P3 difficiles, l'identification d'une image mécanique ; qcm-evidence : le second
-  // regard hors cours est un classement, la réécriture des explications une rédaction.
-  for (const f of ["lib/architect.ts", "lib/qcm-evidence.ts"]) {
+  // regard hors cours est un classement, la réécriture des explications une rédaction ; light-review
+  // (génération seule) : le signalement d'ambiguïté est léger, la réécriture de l'énoncé une rédaction.
+  for (const f of ["lib/architect.ts", "lib/qcm-evidence.ts", "lib/light-review.ts"]) {
     const src = fs.readFileSync(path.join(root, f), "utf8");
     assert.match(src, /model: "opus"/);
     assert.match(src, /model: "sonnet"/);
