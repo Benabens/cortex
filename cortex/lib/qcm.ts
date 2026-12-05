@@ -1863,10 +1863,13 @@ type LightQcmFlag = { ambiguous: boolean; defensible: number[]; hint: string };
 
 /** Appel Opus (effort medium) des QCM signalés : hypothèse écrite, option défendable reformulée ; clé et autres options gardées. */
 async function lightQcmFix(items: QcmItem[], flags: Map<number, LightQcmFlag>, step: StepCb): Promise<Map<number, QcmItem>> {
-  const body = [...flags.entries()].map(([i, f]) => {
+  // Numérotés 0..k-1 parmi les QCM envoyés, comme les exercices (lib/light-review : l'index de la
+  // liste complète revenait en « index 0 »).
+  const sent = [...flags.entries()];
+  const body = sent.map(([i, f], j) => {
     const it = items[i];
     return [
-      `Q${i}. ${sanitizeCorpus(it.stem)}`,
+      `Q${j}. ${sanitizeCorpus(it.stem)}`,
       ...it.options.map((o, k) => `   (${k}) ${sanitizeCorpus(o)}`),
       `   CLÉ : ${it.correct.join(", ")}`,
       `   EXPLICATION : ${sanitizeCorpus(it.explanation ?? "")}`,
@@ -1892,8 +1895,9 @@ async function lightQcmFix(items: QcmItem[], flags: Map<number, LightQcmFlag>, s
     return null;
   });
   for (const f of r?.fixes ?? []) {
-    const it = items[f?.index];
-    if (!it || !flags.has(f.index)) continue;
+    const idx = Number.isInteger(f?.index) ? sent[f.index]?.[0] : undefined;
+    const it = idx === undefined ? undefined : items[idx];
+    if (idx === undefined || !it || out.has(idx)) continue;
     const stem = typeof f.stem === "string" ? f.stem.trim() : "";
     const next: QcmItem = { ...it, options: [...it.options], misconceptions: [...(it.misconceptions ?? [])], rationale: it.rationale ? { ...it.rationale, wrong: [...it.rationale.wrong] } : it.rationale };
     let changed = false;
@@ -1913,7 +1917,7 @@ async function lightQcmFix(items: QcmItem[], flags: Map<number, LightQcmFlag>, s
     // Une reformulation qui répète une autre option n'est pas gardée.
     if (!changed || duplicateOptionIndices(next.options, next.correct).length > duplicateOptionIndices(it.options, it.correct).length) continue;
     if (next.rationale) syncExplanation(next);
-    out.set(f.index, next);
+    out.set(idx, next);
   }
   return out;
 }

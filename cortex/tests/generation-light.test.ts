@@ -72,7 +72,9 @@ function answer(kind: string, raw: string): unknown {
       return { results: Array.from({ length: n }, (_, i) => ({ index: i, ambiguous: flagged.includes(i), hypothesis: flagged.includes(i) ? HYPOTHESIS : "" })) };
     }
     case "fix": {
-      const idx = [...raw.matchAll(/EXERCICE (\d+) —/g)].map((m) => Number(m[1]));
+      // Comme Opus au banc du 05/12 : une entrée par exercice reçu, numérotée 0..k-1 dans l'ordre
+      // reçu, quel que soit le numéro affiché (l'index du lot s'y perdait).
+      const idx = [...raw.matchAll(/EXERCICE (\d+) —/g)].map((_, j) => j);
       return { fixes: idx.map((index) => ({ index, statement_tex: FIXED_STATEMENT, answer_changed: false, solution_tex: /égalité du corrigé/.test(raw) ? SOLUTION : "" })) };
     }
     case "design":
@@ -97,7 +99,7 @@ function answer(kind: string, raw: string): unknown {
       return { flags: flagQcm(n), notions: [], duplicates: [], repeats: [] };
     }
     case "fix-qcm": {
-      const idx = [...raw.matchAll(/Q(\d+)\. Question/g)].map((m) => Number(m[1]));
+      const idx = [...raw.matchAll(/Q(\d+)\. Question/g)].map((_, j) => j);
       return { fixes: idx.map((index) => ({ index, stem: "", options: [{ option_index: 1, text: `Affirmation nettement fausse reformulée ${index}.`, why_wrong: "Le cours dit l'inverse." }] })) };
     }
     case "verify":
@@ -203,6 +205,16 @@ test("examen en mode light : un lot signalé → UN appel Opus (medium) qui écr
   // L'énoncé réécrit part, une seule fois ; pas de nouvelle passe légère après la réécriture.
   assert.equal(rows.filter((x) => x.statement_html === FIXED_STATEMENT).length, 1, JSON.stringify(rows.map((x) => x.statement_html.slice(0, 80))));
   assert.equal(calls.length, 5, summary());
+});
+
+test("lot de 3, seul le 3e signalé : la réécriture revient sur le 3e (numérotation 0..k-1 du prompt)", async () => {
+  flagExercises = () => [2];
+  const { lightReviewExercises } = await import("../lib/light-review");
+  const { questions, stats } = await lightReviewExercises([exercise(0), exercise(1), exercise(2)]);
+  assert.equal(of("fix").length, 1, summary());
+  assert.match(of("fix")[0].body, /EXERCICE 0 — ARP 2/);
+  assert.equal(stats.fixed, 1);
+  assert.deepEqual(questions.map((q) => q.statement_tex === FIXED_STATEMENT), [false, false, true]);
 });
 
 test("contrôle sans modèle : une égalité fausse du corrigé déclenche la réécriture même sans signalement léger", async () => {

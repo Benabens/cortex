@@ -121,10 +121,15 @@ async function lightAmbiguityPass(qs: ExamQuestion[]): Promise<Map<number, { amb
   }
 }
 
-/** Appel Opus du lot : l'hypothèse écrite dans chaque énoncé signalé. Rend les réécritures par index. */
+/**
+ * Appel Opus du lot : l'hypothèse écrite dans chaque énoncé signalé. Rend les réécritures par index
+ * du lot. Les exercices reçus sont numérotés 0..k-1 : avec l'index du lot (« EXERCICE 2 » seul),
+ * Opus répondait « index 0 », et la réécriture était perdue (banc du 05/12, QCM ML).
+ */
 async function lightFixPass(qs: ExamQuestion[], findings: Map<number, Finding>): Promise<Map<number, { statement_tex: string; solution_tex: string; answer_changed: boolean }>> {
-  const body = [...findings.entries()].map(([i, f]) => [
-    `EXERCICE ${i} — ${qs[i].concept ?? ""}`,
+  const sent = [...findings.entries()];
+  const body = sent.map(([i, f], j) => [
+    `EXERCICE ${j} — ${qs[i].concept ?? ""}`,
     `ÉNONCÉ :`, qs[i].statement_tex ?? "",
     `CORRIGÉ :`, qs[i].solution_tex ?? "",
     ...(f.ambiguous ? [`HYPOTHÈSE MANQUANTE SIGNALÉE : ${f.hypothesis}`] : []),
@@ -144,8 +149,9 @@ async function lightFixPass(qs: ExamQuestion[], findings: Map<number, Finding>):
       prompt: body,
     }, { check: (v) => (Array.isArray(v?.fixes) ? null : "le champ « fixes » (tableau) manque") });
     for (const f of r.fixes) {
-      if (!Number.isInteger(f?.index) || !findings.has(f.index)) continue;
-      out.set(f.index, { statement_tex: typeof f.statement_tex === "string" ? f.statement_tex : "", solution_tex: typeof f.solution_tex === "string" ? f.solution_tex : "", answer_changed: f.answer_changed === true });
+      const i = Number.isInteger(f?.index) ? sent[f.index]?.[0] : undefined;
+      if (i === undefined || out.has(i)) continue;
+      out.set(i, { statement_tex: typeof f.statement_tex === "string" ? f.statement_tex : "", solution_tex: typeof f.solution_tex === "string" ? f.solution_tex : "", answer_changed: f.answer_changed === true });
     }
   } catch (e) {
     reportDegraded("light_fix", e);
