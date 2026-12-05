@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { trackServerEvent } from "@/lib/analytics/posthog";
 import { authGet, authRun, authTx } from "@/db/auth-store";
 import { dbDriverName, nowStr } from "@/db/q";
 import { log } from "@/lib/metrics";
@@ -404,6 +405,7 @@ async function onCheckout(s: Stripe.Checkout.Session, eventId: string, at: strin
     if (!userId) return { ok: false, action: "checkout-sub", error: "cortexUserId manquant" };
     // Pas de crédit ici : c'est invoice.paid qui attribue. On lie client → utilisateur.
     await linkSubscription({ userId, customerId: idOf(s.customer), subscriptionId: idOf(s.subscription), plan, at });
+    trackServerEvent("subscription_started", userId, { plan: plan ?? null });
     return { ok: true, action: "subscription-linked" };
   }
 
@@ -484,6 +486,7 @@ async function onCheckout(s: Stripe.Checkout.Session, eventId: string, at: strin
     }
   }
   if (credited) void trackLoopsEvent({ userId }, "purchase", { kind: "pack", plan: plan ?? null }).catch(() => {});
+  if (credited) trackServerEvent("pack_purchased", userId, { plan: plan ?? null, free });
   return { ok: true, action: "pack-credited", credited, ...(credited && amount ? { receipt: s.id } : {}) };
 }
 

@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { trackServerEvent } from "@/lib/analytics/posthog";
 import { getUsageLimits } from "@/lib/billing/limits";
 import { SOURCE_CATEGORIES, SourceError, addTextSource, addUrlSource } from "@/lib/course-source";
 import { trackLoopsEvent } from "@/lib/loops";
@@ -69,6 +70,7 @@ export default defineTool({
       // prepare_course. Compte gratuit : l'original ne reste pas sur le serveur, il partirait sans index.
       const indexing = indexingNote(await indexNewMaterial(c.id), saved.home);
       void trackLoopsEvent({ userId: ctx.principal.userId }, "sources_added", { course: c.id, count: 1 }).catch(() => {});
+      trackServerEvent("source_uploaded", ctx.principal.userId, { count: 1, via: "mcp" });
       const steps = saved.folder === "refs" ? await pastExamNextSteps(ctx.principal.userId) : "Add the other materials the same way, then call prepare_course to (re)build the course.";
       return {
         status: "added" as const,

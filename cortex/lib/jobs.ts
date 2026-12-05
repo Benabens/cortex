@@ -3,6 +3,7 @@ import { currentUser, runWithUser } from "@/db/context";
 import { dbDriverName, q, nowStr } from "@/db/q";
 import { inc, log, observe } from "@/lib/metrics";
 import { trackLoopsEvent } from "@/lib/loops";
+import { trackGenerationCompleted, trackGenerationStarted } from "@/lib/analytics/events";
 import { examsDir } from "@/lib/paths";
 import { spawn } from "node:child_process";
 import { killProcessGroup } from "@/lib/process-group";
@@ -88,10 +89,12 @@ export async function ensureJobsSchema(): Promise<void> {
 
 export async function createJob(type: JobType, target?: string): Promise<number> {
   await ensureJobsSchema();
-  return await q.insert(
+  const id = await q.insert(
     `INSERT INTO jobs (type, target, status, current_step, progress) VALUES (?,?,'queued','En file…',0)`,
     type, target ?? null,
   );
+  trackGenerationStarted(type, false);
+  return id;
 }
 
 /**
@@ -178,6 +181,7 @@ export async function createJobExclusive(type: JobType, target?: string): Promis
     const { releaseQuotaEvent } = await import("@/lib/billing/reserve");
     await releaseQuotaEvent(user, ingestRef);
   }
+  trackGenerationStarted(type, res.existing);
   return { ...res, costCenti: res.existing ? 0 : costCenti };
 }
 
@@ -191,7 +195,7 @@ export async function createJobExclusive(type: JobType, target?: string): Promis
  */
 export async function insertReservedJob(type: JobType, target: string, ref: string, exclusive: "all" | "assistant" | "none" = "all"): Promise<{ id: number; existing: boolean }> {
   await ensureJobsSchema();
-  return q.tx(async () => {
+  const res = await q.tx(async () => {
     await lockJobCreation(type);
     if (exclusive !== "none") {
       const rows = await q.all<{ id: number; target: string | null }>(`SELECT id, target FROM jobs WHERE status IN ${ACTIVE_STATES} AND type = ? ORDER BY id DESC`, type);
@@ -204,6 +208,8 @@ export async function insertReservedJob(type: JobType, target: string, ref: stri
     );
     return { id, existing: false };
   });
+  trackGenerationStarted(type, res.existing);
+  return res;
 }
 
 /** Rend une réservation qui n'a finalement servi à rien (course perdue à l'insertion) : crédit, place en cours et génération du jour. */
@@ -407,9 +413,10 @@ export async function setJob(id: number, fields: Partial<{ status: JobStatus; cu
   // Métriques : durée d'un job à son état terminal.
   if (fields.status && ["done", "error", "canceled"].includes(fields.status)) {
     try {
-      const j = await q.get<{ type: string; created_at: string }>(`SELECT type, created_at FROM jobs WHERE id = ?`, id);
+      const j = await q.get<{ type: string; created_at: string; credit_ref: string | null }>(`SELECT type, created_at, credit_ref FROM jobs WHERE id = ?`, id);
       if (j) {
         inc("cortex_jobs_total", { type: j.type, status: fields.status });
+        trackGenerationCompleted(j.type, fields.status, j.credit_ref);
         const ms = Date.now() - new Date(j.created_at + "Z").getTime();
         if (Number.isFinite(ms) && ms >= 0) observe("cortex_job_duration_ms", ms, { type: j.type });
       }

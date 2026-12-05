@@ -26,7 +26,7 @@ const AUTH_ON = process.env.AUTH_ENABLED === "1";
 
 // /verify-request et /signout : atteintes AVANT ou PENDANT la perte de session (lien
 // magique envoyé, déconnexion en cours) — jamais de session à ce moment-là.
-const PUBLIC_PREFIXES = ["/api/auth", "/api/e2e-llm", "/login", "/verify-request", "/signout", "/api/health", "/api/relais", "/api/metrics", "/api/billing/webhook", "/api/ops/railway-webhook", "/_next", "/favicon", "/brand/",
+const PUBLIC_PREFIXES = ["/api/auth", "/api/e2e-llm", "/login", "/verify-request", "/signout", "/api/health", "/api/relais", "/api/ph/", "/api/metrics", "/api/billing/webhook", "/api/ops/railway-webhook", "/_next", "/favicon", "/brand/",
   // Outil gratuit sans compte (lib/exam-topics) : page, résultats partageables et son API.
   "/whats-on-my-exam", "/api/exam-topics",
   // Dépôt par ticket à usage unique (lib/method/upload) : le secret du chemin est l'autorisation.
@@ -38,7 +38,7 @@ const PUBLIC_PREFIXES = ["/api/auth", "/api/e2e-llm", "/login", "/verify-request
  *  public/brand/ ; l'image de partage est sous /login (déjà public). */
 // /robots.txt doit être lisible SANS session : redirigé vers /login, il n'atteindrait
 // jamais les moteurs et l'app resterait crawlable (cf. app/robots.ts, lib/seo).
-const PUBLIC_FILES = new Set(["/icon.svg", "/apple-icon.png", "/manifest.webmanifest", "/robots.txt", ...MCP_ICON_PATHS]);
+const PUBLIC_FILES = new Set(["/api/ph", "/icon.svg", "/apple-icon.png", "/manifest.webmanifest", "/robots.txt", ...MCP_ICON_PATHS]);
 
 /**
  * CONNECTEUR MCP (docs/MCP.md) : un client MCP n'a pas de cookie de session. Le
