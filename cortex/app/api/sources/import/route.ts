@@ -1,5 +1,6 @@
 import { apiError } from "@/lib/i18n/api-error";
 import { currentUser } from "@/db/context";
+import { trackServerEvent } from "@/lib/analytics/posthog";
 import { coursePaths, getCourse } from "@/lib/courses";
 import { FOLDER_EXTENSIONS, IMAGE_FILE, LEGACY_FILE, SOURCE_FILE_MAX_BYTES } from "@/lib/folder-import";
 import { classifyFile } from "@/lib/import-folder";
@@ -89,5 +90,6 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
   // (lib/originals) — le nom et le chemin d'origine permettent de le retrouver sur l'ordinateur.
   const saved = await storeOriginal(course, destDir, path.basename(rel), buffer, { originalName: file.name, rel: rawRel.slice(0, 400) });
   if (!saved) return apiError(req, { code: "source_duplicate_names", params: { file: file.name } }, 409);
+  trackServerEvent("source_uploaded", currentUser(), { count: 1, via: "web" });
   return NextResponse.json({ ok: true, name: saved.name, bucket, originals: saved.home, ...(saved.duplicate ? { duplicate: true } : {}) });
 });

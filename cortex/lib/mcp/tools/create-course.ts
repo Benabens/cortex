@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { trackServerEvent } from "@/lib/analytics/posthog";
 import { CourseCreationLimitError, insertCourse } from "@/db/courses-store";
 import { InvalidCourseError, buildCourseRow } from "@/lib/course-create";
 import { ensureCoursesLoaded, listCoursesOf, reloadCourses } from "@/lib/courses";
@@ -60,6 +61,7 @@ export default defineTool({
     await reloadCourses();
     const created = listCoursesOf(userId).find((c) => c.id === row.id);
     if (!created) throw new ToolError("internal", "The course was saved but is not visible yet. Try list_courses again in a moment.");
+    trackServerEvent("course_created", userId, { via: "mcp" });
     return {
       status: "created" as const,
       course: courseRefOf(created),

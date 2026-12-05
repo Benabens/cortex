@@ -1,4 +1,5 @@
 import { apiError, fileErrorText } from "@/lib/i18n/api-error";
+import { trackServerEvent } from "@/lib/analytics/posthog";
 import { NextRequest, NextResponse } from "next/server";
 import { currentUser } from "@/db/context";
 import { SOURCE_CATEGORIES, SourceError, addFileSource, type SourceCategory } from "@/lib/course-source";
@@ -59,6 +60,7 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
   }
   const skipped = refused.map((r) => fileErrorText(req, r.file, r.userError));
   void trackLoopsEvent({ userId: currentUser() }, "sources_added", { course, count: saved.length }).catch(() => {});
+  trackServerEvent("source_uploaded", currentUser(), { count: saved.length, via: "web" });
 
   const existing = await activeJob("ingest");
   if (existing) return NextResponse.json({ ok: true, jobId: existing.id, existing: true, files: saved.length, skipped });

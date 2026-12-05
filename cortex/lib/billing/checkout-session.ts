@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { trackServerEvent } from "@/lib/analytics/posthog";
 import { authGet, authRun, authTx } from "@/db/auth-store";
 import { dbDriverName, nowStr } from "@/db/q";
 import { log } from "@/lib/metrics";
@@ -100,6 +101,7 @@ export async function openCheckout(o: { stripe: CheckoutStripe; userId: string; 
   if (!subscription) {
     const customer = await customerFor(o.stripe, o.userId, o.email);
     const s = await o.stripe.checkout.sessions.create(checkoutParams({ plan: o.plan, priceId: o.priceId, userId: o.userId, email: o.email, customer: customer ?? undefined }));
+    trackServerEvent("checkout_started", o.userId, { plan: o.plan });
     return { ok: true, url: s.url ?? "", sessionId: s.id };
   }
 
@@ -126,6 +128,7 @@ export async function openCheckout(o: { stripe: CheckoutStripe; userId: string; 
     const s = await o.stripe.checkout.sessions.create(checkoutParams({
       plan: o.plan, priceId: o.priceId, userId: o.userId, email: o.email, customer: customer ?? undefined, expiresAt: Math.floor(Date.now() / 1000) + SESSION_TTL_S,
     }));
+    trackServerEvent("checkout_started", o.userId, { plan: o.plan });
     created = s.id;
     await authRun(`UPDATE checkout_locks SET session_id = ?, created_at = ? WHERE user_id = ?`, s.id, nowStr(), o.userId);
     return { ok: true, url: s.url ?? "", sessionId: s.id };
