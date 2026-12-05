@@ -183,6 +183,17 @@ export function netCents(r: { amount: number; tax: number; fee: number; refunded
   return kept - (r.tax * kept) / r.amount - r.fee - r.disputeFee;
 }
 
+/** Net d'une ligne de paiement, frais de Stripe Billing compris (unités mineures de sa devise). */
+function rowNetCents(r: Row): number {
+  const amount = Number(r.amount_cents);
+  // Stripe Billing prélève à part un pourcentage du facturé (abonnements) : absent de la balance transaction.
+  const billingFee = r.kind === "subscription" ? Math.ceil((amount * envNumber("STRIPE_BILLING_FEE_PERCENT", 0.7)) / 100) : 0;
+  return netCents({
+    amount, tax: Number(r.tax_cents), fee: Number(r.fee_cents) + billingFee,
+    refunded: Number(r.refunded_cents ?? 0), disputed: Number(r.disputed_cents ?? 0), disputeFee: Number(r.dispute_fee_cents ?? 0),
+  });
+}
+
 function sumRevenue(rows: Row[]): Revenue {
   let gross = 0;
   let net = 0;
@@ -190,12 +201,7 @@ function sumRevenue(rows: Row[]): Revenue {
   const unconverted = new Set<string>();
   for (const r of rows) {
     const amount = Number(r.amount_cents);
-    // Stripe Billing prélève à part un pourcentage du facturé (abonnements) : absent de la balance transaction.
-    const billingFee = r.kind === "subscription" ? Math.ceil((amount * envNumber("STRIPE_BILLING_FEE_PERCENT", 0.7)) / 100) : 0;
-    const n = netCents({
-      amount, tax: Number(r.tax_cents), fee: Number(r.fee_cents) + billingFee,
-      refunded: Number(r.refunded_cents ?? 0), disputed: Number(r.disputed_cents ?? 0), disputeFee: Number(r.dispute_fee_cents ?? 0),
-    });
+    const n = rowNetCents(r);
     if (Number(r.fee_estimated)) estimated++;
     const rate = usdPerUnit(r.currency);
     if (rate == null) {
@@ -270,4 +276,25 @@ export async function totalRevenue(opts: { since?: string; excludeUserIds?: stri
   const mode = livemodeFilter();
   const rows = await authAll<Row>(`${SELECT_ROWS} WHERE p.paid_at >= ?${notIn}${mode.sql}`, opts.since ?? sinceDays(365), ...excluded, ...mode.params);
   return sumRevenue(rows);
+}
+
+export type UserPayment = { userId: string; kind: PaymentKind; paidAt: string; grossUsd: number; netUsd: number };
+
+/**
+ * Chaque paiement encaissé (mode de la clé Stripe posée), en dollars, brut et net — le net
+ * calculé comme pour le budget IA (TVA, frais, remboursements, litiges). Une devise sans
+ * taux (FX_USD_JSON) compte 0, prudemment. Sert à la console admin (marge par compte).
+ */
+export async function listUserPayments(): Promise<UserPayment[]> {
+  const mode = livemodeFilter();
+  const rows = await authAll<Row & { user_id: string; paid_at: string }>(
+    `${SELECT_ROWS.replace("SELECT p.kind,", "SELECT p.user_id, p.paid_at, p.kind,")} WHERE 1 = 1${mode.sql}`, ...mode.params,
+  );
+  return rows.map((r) => {
+    const rate = usdPerUnit(r.currency) ?? 0;
+    return {
+      userId: r.user_id, kind: r.kind === "pack" ? "pack" : "subscription", paidAt: String(r.paid_at),
+      grossUsd: round6((Number(r.amount_cents) * rate) / 100), netUsd: round6((rowNetCents(r) * rate) / 100),
+    };
+  });
 }

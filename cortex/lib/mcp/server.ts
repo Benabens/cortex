@@ -4,6 +4,7 @@ import {
   type AuthInfo, type CallToolResult, type InputRequiredResult, type ServerContext,
 } from "@modelcontextprotocol/server";
 import { runWithUser } from "@/db/context";
+import { runVia } from "@/lib/analytics/channel";
 import { log } from "@/lib/metrics";
 import { captureError, redactMessage } from "@/lib/observability";
 import { SCOPE_GENERATE, SCOPE_READ, SCOPE_WRITE } from "@/lib/oauth/config";
@@ -139,7 +140,7 @@ function register(server: McpServer, tool: ToolDef, era: Era, appOrigin: string)
         progress,
       };
       try {
-        const out = await runWithUser(principal.userId, () => tool.run(args as never, toolCtx));
+        const out = await runWithUser(principal.userId, () => runVia("mcp", () => tool.run(args as never, toolCtx)));
         if (isInputRequiredResult(out)) {
           outcome = "input_required";
           return out as InputRequiredResult;

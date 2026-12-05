@@ -75,7 +75,7 @@ export function authProviders(env: Partial<NodeJS.ProcessEnv> = process.env): Pr
         if (!user) {
           const id = crypto.randomUUID();
           const name = email.split("@")[0].replace(/[._-]+/g, " ");
-          await authRun("INSERT INTO users (id, email, name, image, email_verified) VALUES (?,?,?,?,?)", id, email, name, null, new Date().toISOString());
+          await authRun("INSERT INTO users (id, email, name, image, email_verified, created_at, signup_method) VALUES (?,?,?,?,?,?,?)", id, email, name, null, new Date().toISOString(), new Date().toISOString(), "e2e-test");
           // Les personas « intro-… » naissent comme une vraie inscription (intro en attente,
           // e2e/intro.spec.ts) ; les autres restent des comptes d'avant pour ne pas dérouter les parcours.
           if (email.startsWith("intro-")) await markIntroPending(id);

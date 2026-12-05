@@ -12,6 +12,8 @@ import { trackLoopsEvent, upsertLoopsContact } from "@/lib/loops";
 import { markIntroPending } from "@/lib/onboarding/intro";
 import { redactMessage } from "@/lib/observability-scrub";
 import { REVIEW_PROVIDER_ID, reviewLoginActive } from "@/lib/review-login";
+import { countryFromHeaders } from "@/lib/analytics/country";
+import { trackServerEvent } from "@/lib/analytics/posthog";
 
 /**
  * AUTH — Auth.js v5 (NextAuth), OPT-IN par AUTH_ENABLED=1.
@@ -53,6 +55,32 @@ async function signupLanguage(): Promise<string | undefined> {
   }
 }
 
+/** Pays de la requête en cours (lib/analytics/country : en-têtes de plateforme ou langue, jamais l'IP) ; null hors requête. */
+async function requestCountry(): Promise<string | null> {
+  try {
+    const { headers } = await import("next/headers");
+    return countryFromHeaders(await headers())?.country ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Connexion réussie (console admin) : dernière connexion, méthode de la toute première
+ * connexion et pays s'il manque. Best-effort : une erreur ici ne bloque jamais la connexion.
+ */
+async function recordSignIn(userId: string, provider: string | undefined): Promise<void> {
+  try {
+    const now = new Date().toISOString();
+    await authRun(
+      `UPDATE users SET last_login_at = ?, signup_method = COALESCE(signup_method, ?), country = COALESCE(country, ?) WHERE id = ?`,
+      now, provider ?? null, await requestCountry(), userId,
+    );
+  } catch (e) {
+    log("warn", "auth.sign_in_record_failed", { message: e instanceof Error ? e.message.slice(0, 160) : String(e) });
+  }
+}
+
 async function getUserById(id: string): Promise<AdapterUser | null> {
   const r = await authGet<UserRow>(`SELECT * FROM users WHERE id = ?`, id);
   return r ? toAdapterUser(r) : null;
@@ -65,9 +93,10 @@ export function cortexAdapter(): Adapter {
     async createUser(user) {
       const id = crypto.randomUUID();
       await authRun(
-        `INSERT INTO users (id, email, name, image, email_verified) VALUES (?,?,?,?,?)`,
+        `INSERT INTO users (id, email, name, image, email_verified, created_at, country) VALUES (?,?,?,?,?,?,?)`,
         id, user.email ?? null, user.name ?? null, user.image ?? null,
-        user.emailVerified ? user.emailVerified.toISOString() : null
+        user.emailVerified ? user.emailVerified.toISOString() : null,
+        new Date().toISOString(), await requestCountry(),
       );
       // Seule porte de l'intro : un compte né ici (Google, lien magique) la verra une fois.
       await markIntroPending(id);
@@ -77,6 +106,7 @@ export function cortexAdapter(): Adapter {
         void upsertLoopsContact({ email: created.email, firstName: created.name ?? undefined, language, userId: created.id }).catch(() => {});
         void trackLoopsEvent({ email: created.email, userId: created.id }, "signup").catch(() => {});
       }
+      trackServerEvent("signup", created.id);
       return created;
     },
     getUser: getUserById,
@@ -181,7 +211,11 @@ export const authCallbacks = {
     return true;
   },
   jwt({ token, user, account }) {
-    if (user?.id) token.uid = user.id;
+    // `user` n'est là qu'à la connexion : une écriture par connexion, pas par requête (sans l'attendre).
+    if (user?.id) {
+      token.uid = user.id;
+      void recordSignIn(user.id, account?.provider);
+    }
     if (account?.provider === REVIEW_PROVIDER_ID) token.review = true;
     // Connexion relecteur coupée (variables retirées, REVIEW_LOGIN_UNTIL passée) :
     // les sessions ouvertes par elle tombent aussi, sans attendre leurs 30 jours.
