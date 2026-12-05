@@ -2,7 +2,7 @@ import { authGet } from "@/db/auth-store";
 import { currentUser } from "@/db/context";
 import { GENERATION_JOBS } from "@/lib/admin/metrics";
 import { currentChannel } from "./channel";
-import { trackServerEvent } from "./posthog";
+import { posthogConfig, trackServerEvent } from "./posthog";
 
 /**
  * Événements de génération pour l'analytique produit (lib/analytics/posthog) : type de job
@@ -17,7 +17,7 @@ export function trackGenerationStarted(type: string, existing: boolean): void {
 
 /** À l'état terminal d'un job (souvent dans le worker, hors requête) : le canal est relu sur sa réservation. */
 export function trackGenerationCompleted(type: string, status: string, creditRef: string | null): void {
-  if (!GENERATION_JOBS.has(type) || !process.env.NEXT_PUBLIC_POSTHOG_KEY) return;
+  if (!GENERATION_JOBS.has(type) || !posthogConfig()) return;
   const user = currentUser();
   void (async () => {
     const row = creditRef ? await authGet<{ via: string | null }>(`SELECT via FROM gen_events WHERE ref = ? LIMIT 1`, creditRef).catch(() => null) : null;
