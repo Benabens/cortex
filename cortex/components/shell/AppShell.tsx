@@ -17,12 +17,13 @@ import { useTranslations } from "use-intl/react";
  * PREMIER LANCEMENT — un compte sans aucun cours n'a rien à voir sur les sept
  * écrans (tous scopés à un cours). Plutôt que sept états vides différents, la
  * coquille substitue ici l'invitation à créer sa matière. La gestion des cours
- * et du compte reste accessible : elle ne nécessite pas de matière existante.
+ * et du compte, et la console admin du propriétaire, restent accessibles : elles ne
+ * nécessitent pas de matière existante.
  */
 function Body({ children }: { children: React.ReactNode }) {
   const { empty } = useCourse();
   const pathname = usePathname();
-  const independentOfCourse = ["/cours", "/compte"].some(
+  const independentOfCourse = ["/cours", "/compte", "/admin"].some(
     (route) => pathname === route || pathname?.startsWith(route + "/")
   );
   if (empty && !independentOfCourse) {
