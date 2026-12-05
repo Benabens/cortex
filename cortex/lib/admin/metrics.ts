@@ -99,8 +99,10 @@ export type Churn = { canceled: number; base: number; rate: number | null };
 export function computeChurn(subs: SubscriptionFact[], now: number, days = 30): Churn {
   const since = now - days * DAY;
   const canceled = subs.filter((s) => s.status === "canceled" && s.statusAt !== null && s.statusAt >= since).length;
-  const paying = subs.filter((s) => PAYING.has(s.status) && !s.suspended).length;
-  const base = paying + canceled;
+  // Base = payants au DÉBUT de la fenêtre : ceux encore là, arrivés avant (statusAt = dernier
+  // changement d'état ; inconnu = présent), plus ceux partis pendant. Un nouvel abonné n'y entre pas.
+  const stayed = subs.filter((s) => PAYING.has(s.status) && !s.suspended && (s.statusAt === null || s.statusAt < since)).length;
+  const base = stayed + canceled;
   return { canceled, base, rate: base ? canceled / base : null };
 }
 
@@ -280,8 +282,9 @@ export function computeUsage(gens: GenerationFact[], jobs: JobFact[], now: numbe
     kinds.set(g.kind, k);
   }
   const known = recent.filter((g) => g.via !== null);
-  const recentJobs = jobs.filter((j) => j.at >= since && GENERATION_JOBS.has(j.type) && (j.status === "done" || j.status === "failed"));
-  const failed = recentJobs.filter((j) => j.status === "failed").length;
+  // États terminaux de lib/jobs (JobStatus) : « done » ou « error » ; une annulation n'est pas un échec.
+  const recentJobs = jobs.filter((j) => j.at >= since && GENERATION_JOBS.has(j.type) && (j.status === "done" || j.status === "error"));
+  const failed = recentJobs.filter((j) => j.status === "error").length;
   return {
     byKind: [...kinds.values()].sort((a, b) => b.total - a.total),
     mcpShare: known.length ? known.filter((g) => g.via === "mcp").length / known.length : null,

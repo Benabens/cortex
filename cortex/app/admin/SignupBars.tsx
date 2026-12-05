@@ -2,6 +2,9 @@
 "use client";
 
 import { useState } from "react";
+import { fmt } from "@/lib/i18n/format";
+
+const f = fmt("fr");
 
 /**
  * Inscriptions par jour (60 jours, UTC) : une seule série, donc pas de légende — le titre la
@@ -13,7 +16,7 @@ export function SignupBars({ daily }: { daily: Array<{ day: string; count: numbe
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(1, ...daily.map((d) => d.count));
   const peak = daily.reduce((best, d, i) => (d.count > daily[best].count ? i : best), 0);
-  const label = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("fr-CH", { day: "numeric", month: "short", timeZone: "UTC" });
+  const label = (day: string) => f.date(`${day}T12:00:00Z`, "short");
   const shown = hover ?? null;
   return (
     <figure className="min-w-0">

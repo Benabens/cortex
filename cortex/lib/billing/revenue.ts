@@ -217,9 +217,11 @@ function sumRevenue(rows: Row[]): Revenue {
 }
 const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
-const SELECT_ROWS = `SELECT p.kind, p.currency, p.amount_cents, p.tax_cents, p.fee_cents, p.fee_estimated,
-    l.refunded_cents, l.disputed_cents, l.dispute_fee_cents
-  FROM stripe_payments p LEFT JOIN stripe_payment_losses l ON l.payment_intent = p.payment_intent`;
+const ROW_COLUMNS = `p.kind, p.currency, p.amount_cents, p.tax_cents, p.fee_cents, p.fee_estimated,
+    l.refunded_cents, l.disputed_cents, l.dispute_fee_cents`;
+const ROWS_FROM = `FROM stripe_payments p LEFT JOIN stripe_payment_losses l ON l.payment_intent = p.payment_intent`;
+const SELECT_ROWS = `SELECT ${ROW_COLUMNS}
+  ${ROWS_FROM}`;
 
 /** Date "YYYY-MM-DD HH:MM:SS" il y a `days` jours. */
 export function sinceDays(days: number, now = Date.now()): string {
@@ -288,7 +290,7 @@ export type UserPayment = { userId: string; kind: PaymentKind; paidAt: string; g
 export async function listUserPayments(): Promise<UserPayment[]> {
   const mode = livemodeFilter();
   const rows = await authAll<Row & { user_id: string; paid_at: string }>(
-    `${SELECT_ROWS.replace("SELECT p.kind,", "SELECT p.user_id, p.paid_at, p.kind,")} WHERE 1 = 1${mode.sql}`, ...mode.params,
+    `SELECT p.user_id, p.paid_at, ${ROW_COLUMNS} ${ROWS_FROM} WHERE 1 = 1${mode.sql}`, ...mode.params,
   );
   return rows.map((r) => {
     const rate = usdPerUnit(r.currency) ?? 0;

@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Search, TriangleAlert } from "lucide-react";
 import type { AdminUserRow } from "@/lib/admin/snapshot";
+import { fmt } from "@/lib/i18n/format";
 import { cn } from "@/lib/ux/cn";
 
 type Key = "email" | "createdAt" | "plan" | "country" | "lastActiveAt" | "generations" | "aiCostUsd" | "netRevenueUsd" | "marginUsd";
@@ -21,8 +22,9 @@ const COLUMNS: Array<{ key: Key; label: string; numeric?: boolean }> = [
 const PLAN = { pro_monthly: "Pro mensuel", pro_yearly: "Pro annuel" } as const;
 const PAGE = 100;
 
-const num = new Intl.NumberFormat("fr-CH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const day = (t: number | null) => (t === null ? "—" : new Date(t).toLocaleDateString("fr-CH", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "UTC" }));
+const f = fmt("fr");
+const usd = (x: number) => f.money(Math.round(x * 100), "usd");
+const day = (t: number | null) => (t === null ? "—" : f.date(t));
 
 export function UsersTable({ users }: { users: AdminUserRow[] }) {
   const [query, setQuery] = useState("");
@@ -94,11 +96,11 @@ export function UsersTable({ users }: { users: AdminUserRow[] }) {
                 <td className="px-3 py-2 font-data text-ink-2">{u.country ?? <span className="text-ink-4">—</span>}</td>
                 <td className="whitespace-nowrap px-3 py-2 font-data text-ink-2">{day(u.lastActiveAt)}</td>
                 <td className="px-3 py-2 text-right font-data text-ink-1">{u.generations}</td>
-                <td className="px-3 py-2 text-right font-data text-ink-2">{num.format(u.aiCostUsd)}</td>
-                <td className="px-3 py-2 text-right font-data text-ink-2">{num.format(u.netRevenueUsd)}</td>
+                <td className="px-3 py-2 text-right font-data text-ink-2">{usd(u.aiCostUsd)}</td>
+                <td className="px-3 py-2 text-right font-data text-ink-2">{usd(u.netRevenueUsd)}</td>
                 <td className={cn("whitespace-nowrap px-3 py-2 text-right font-data", u.loss ? "font-semibold text-danger" : "text-ink-1")}>
                   {u.loss && <TriangleAlert className="mr-1 inline size-3.5 align-[-2px]" aria-label="En perte" />}
-                  {num.format(u.marginUsd)}
+                  {usd(u.marginUsd)}
                 </td>
               </tr>
             ))}
@@ -109,7 +111,7 @@ export function UsersTable({ users }: { users: AdminUserRow[] }) {
         </table>
       </div>
       <div className="flex items-center justify-between text-[0.75rem] text-ink-3">
-        <span>Montants en dollars. * date d’inscription estimée.</span>
+        <span>* date d’inscription estimée (première trace du compte).</span>
         {rows.length > limit && (
           <button type="button" onClick={() => setLimit((l) => l + PAGE)} className="rounded-md border border-line px-3 py-1 text-ink-2 hover:text-ink-1">
             Afficher {Math.min(PAGE, rows.length - limit)} de plus

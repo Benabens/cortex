@@ -44,13 +44,14 @@ test("MRR : un prix Stripe introuvable compte 0 et se signale au lieu d'inventer
   assert.equal(mrr.yearly, 1);
 });
 
-test("désabonnement sur 30 jours : partis dans la fenêtre ÷ (payants + partis)", () => {
+test("désabonnement sur 30 jours : partis dans la fenêtre ÷ payants au début de la fenêtre", () => {
   const subs = [
     sub("a", "pro_monthly", "active"),
     sub("b", "pro_monthly", "active"),
     sub("c", "pro_monthly", "active"),
     sub("d", "pro_monthly", "canceled", { statusAt: T("2026-11-20T00:00:00Z") }),
     sub("e", "pro_monthly", "canceled", { statusAt: T("2026-09-01T00:00:00Z") }), // hors fenêtre
+    sub("f", "pro_monthly", "active", { statusAt: T("2026-11-28T00:00:00Z") }), // arrivé pendant la fenêtre : pas dans la base
   ];
   assert.deepEqual(computeChurn(subs, NOW), { canceled: 1, base: 4, rate: 0.25 });
   assert.equal(computeChurn([], NOW).rate, null);
@@ -160,9 +161,9 @@ test("usage : générations par type, part lancée depuis un assistant, taux d'�
   ];
   const jobs = [
     { userId: "a", type: "exam", status: "done", at },
-    { userId: "a", type: "exam", status: "failed", at },
+    { userId: "a", type: "exam", status: "error", at },
     { userId: "b", type: "qcm", status: "done", at },
-    { userId: "b", type: "ingest", status: "failed", at }, // pas une génération
+    { userId: "b", type: "ingest", status: "error", at }, // pas une génération
     { userId: "b", type: "qcm", status: "running", at }, // pas terminé
   ];
   const u = computeUsage(gens, jobs, NOW);

@@ -254,8 +254,9 @@ export async function readAdminDashboard(now = Date.now()): Promise<AdminDashboa
     retention: computeRetention(facts, activity, now),
     revenue: {
       ...computeRevenue(paymentFacts, facts, now),
-      mrr: computeMrr(subFacts, planPrices),
-      churn: computeChurn(subFacts, now),
+      // Le propriétaire (abonnement de test éventuel) ne compte ni dans le MRR ni dans le désabonnement.
+      mrr: computeMrr(subFacts.filter((s) => !ownerSet.has(s.userId)), planPrices),
+      churn: computeChurn(subFacts.filter((s) => !ownerSet.has(s.userId)), now),
       stripe: Object.keys(prices).length > 0,
     },
     costs: computeCosts(facts, spent, spendCapUsd()),
