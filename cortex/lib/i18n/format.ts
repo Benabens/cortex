@@ -36,9 +36,12 @@ export function fmt(locale: Locale) {
     /** Montant d'un document de paiement (reçu, facture), en unités mineures, toujours au centime : « 9,00 € », « €9.00 ». */
     money: (cents: number, currency: string) =>
       new Intl.NumberFormat(tag, { style: "currency", currency: currency.toUpperCase(), minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100),
-    /** « 17 novembre 2026 » ; `short` : « 17 nov. ». */
-    date: (v: string | number | Date, style: "long" | "short" = "long") =>
-      dated(v, style === "long" ? { day: "numeric", month: "long", year: "numeric" } : { day: "numeric", month: "short" }),
+    /** « 17 novembre 2026 » ; `short` : « 17 nov. » ; `weekday` : « mardi 17 novembre ». */
+    date: (v: string | number | Date, style: "long" | "short" | "weekday" = "long") =>
+      dated(
+        v,
+        style === "long" ? { day: "numeric", month: "long", year: "numeric" } : style === "weekday" ? { weekday: "long", day: "numeric", month: "long" } : { day: "numeric", month: "short" },
+      ),
     time: (v: string | number | Date) => dated(v, { hour: "2-digit", minute: "2-digit", hour12: false }),
     dateTime: (v: string | number | Date) => dated(v, { dateStyle: "long", timeStyle: "short", hour12: false }),
   };

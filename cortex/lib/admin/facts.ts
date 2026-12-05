@@ -43,6 +43,9 @@ export type AdminFacts = CockpitInput & {
   reports: Array<{ userId: string; at: number; kind: string }>;
   spend: { monthUsd: number; capUsd: number | null };
   stripe: { configured: boolean; prices: CatalogPrice[] };
+  /** Lectures qui ont échoué (libellés lisibles) : le bandeau d'alertes les nomme. */
+  unreadable: string[];
+  fx: { configured: boolean; foreign: number };
 };
 
 /** Fraîcheur des faits : 20 s, le rythme du fil d'activité. */
@@ -56,13 +59,24 @@ export function readAdminFacts(): Promise<AdminFacts> {
 /** Instant du calcul en cache (null si rien en cache). */
 export const factsComputedAt = () => cachedAt(KEY);
 
-async function rows<T>(sql: string, ...params: SqlParam[]): Promise<T[]> {
-  try {
-    return await authAll<T>(sql, ...params);
-  } catch (e) {
-    log("warn", "admin.read_failed", { message: e instanceof Error ? e.message.slice(0, 160) : String(e) });
-    return [];
-  }
+/** Lecteur qui note ce qui a échoué : une source illisible est dite (alerte), jamais montrée comme un zéro. */
+function reader() {
+  const unreadable: string[] = [];
+  const fail = (label: string) => (e: unknown) => {
+    log("warn", "admin.read_failed", { source: label, message: e instanceof Error ? e.message.slice(0, 160) : String(e) });
+    if (!unreadable.includes(label)) unreadable.push(label);
+  };
+  const rows = <T>(label: string, sql: string, ...params: SqlParam[]): Promise<T[]> =>
+    authAll<T>(sql, ...params).catch((e: unknown) => {
+      fail(label)(e);
+      return [];
+    });
+  const guard = <T>(label: string, p: Promise<T>, fallback: T): Promise<T> =>
+    p.catch((e: unknown) => {
+      fail(label)(e);
+      return fallback;
+    });
+  return { rows, guard, unreadable };
 }
 
 function methodOf(stored: string | null, providers: string[]): SignupMethod {
@@ -90,34 +104,32 @@ const bump = (m: Map<string, number>, k: string, t: number | null, pick: (a: num
 };
 
 async function loadFacts(now = Date.now()): Promise<AdminFacts> {
+  const { rows, guard, unreadable } = reader();
   const [
     users, accounts, grants, terms, creations, costHours, costLast, gens, seen, subs, payments, jobsRead, reports, owners, prices, spent,
   ] = await Promise.all([
-    rows<{ id: string; email: string | null; created_at: unknown; country: string | null; signup_method: string | null; last_login_at: unknown; intro_seen_at: unknown }>(
+    rows<{ id: string; email: string | null; created_at: unknown; country: string | null; signup_method: string | null; last_login_at: unknown; intro_seen_at: unknown }>("comptes",
       `SELECT id, email, created_at, country, signup_method, last_login_at, intro_seen_at FROM users`),
-    rows<{ user_id: string; provider: string }>(`SELECT user_id, provider FROM accounts`),
-    rows<{ user_id: string; client_name: string | null; created_at: unknown; last_used_at: unknown }>(
+    rows<{ user_id: string; provider: string }>("fournisseurs de connexion", `SELECT user_id, provider FROM accounts`),
+    rows<{ user_id: string; client_name: string | null; created_at: unknown; last_used_at: unknown }>("assistants connectés",
       `SELECT user_id, client_name, created_at, last_used_at FROM oauth_grants`),
-    rows<{ user_id: string; first: unknown }>(`SELECT user_id, min(accepted_at) AS first FROM terms_acceptances GROUP BY user_id`),
-    rows<{ user_id: string; created_at: unknown }>(`SELECT user_id, created_at FROM course_creation_events`),
+    rows<{ user_id: string; first: unknown }>("acceptations des conditions", `SELECT user_id, min(accepted_at) AS first FROM terms_acceptances GROUP BY user_id`),
+    rows<{ user_id: string; created_at: unknown }>("cours créés", `SELECT user_id, created_at FROM course_creation_events`),
     // Coût du modèle par compte et par heure (« AAAA-MM-JJ HH ») : la tranche la plus fine de la console.
-    rows<{ user_id: string; h: string; usd: number | string; n: number | string }>(
+    rows<{ user_id: string; h: string; usd: number | string; n: number | string }>("coûts du modèle",
       `SELECT user_id, substr(created_at, 1, 13) AS h, coalesce(sum(cost_usd), 0) AS usd, count(*) AS n FROM llm_usage GROUP BY user_id, substr(created_at, 1, 13)`),
-    rows<{ user_id: string; last: unknown }>(`SELECT user_id, max(created_at) AS last FROM llm_usage GROUP BY user_id`),
-    rows<{ user_id: string; bucket: string; kind: string; via: string | null; ref: string | null; created_at: unknown }>(
+    rows<{ user_id: string; last: unknown }>("coûts du modèle", `SELECT user_id, max(created_at) AS last FROM llm_usage GROUP BY user_id`),
+    rows<{ user_id: string; bucket: string; kind: string; via: string | null; ref: string | null; created_at: unknown }>("générations",
       `SELECT user_id, bucket, kind, via, ref, created_at FROM gen_events WHERE bucket <> 'ingest'`),
-    rows<{ user_id: string; last: unknown }>(`SELECT user_id, max(last_seen) AS last FROM tenants GROUP BY user_id`),
-    rows<{ user_id: string; plan: string | null; status: string; suspended: number | string | null; status_at: unknown; updated_at: unknown; cancel_at_period_end: number | string | null; period_end: unknown }>(
+    rows<{ user_id: string; last: unknown }>("dernières visites", `SELECT user_id, max(last_seen) AS last FROM tenants GROUP BY user_id`),
+    rows<{ user_id: string; plan: string | null; status: string; suspended: number | string | null; status_at: unknown; updated_at: unknown; cancel_at_period_end: number | string | null; period_end: unknown }>("abonnements",
       `SELECT user_id, plan, status, suspended, status_at, updated_at, cancel_at_period_end, period_end FROM subscriptions`),
-    listUserPayments().catch((e) => {
-      log("warn", "admin.payments_failed", { message: e instanceof Error ? e.message.slice(0, 160) : String(e) });
-      return [];
-    }),
-    readAllJobs().catch(() => ({ jobs: [] as FactJob[], tenants: 0, skipped: 0, degraded: 0 })),
-    rows<{ user_id: string; kind: string; created_at: unknown }>(`SELECT user_id, kind, created_at FROM question_reports`),
-    ownerUserIds().catch(() => [] as string[]),
-    stripePrices().catch(() => ({} as Awaited<ReturnType<typeof stripePrices>>)),
-    monthSpendUsd().catch(() => 0),
+    guard("paiements", listUserPayments(), []),
+    guard("jobs", readAllJobs(), { jobs: [] as FactJob[], tenants: 0, skipped: 0, degraded: 0 }),
+    rows<{ user_id: string; kind: string; created_at: unknown }>("signalements", `SELECT user_id, kind, created_at FROM question_reports`),
+    guard("compte propriétaire", ownerUserIds(), [] as string[]),
+    guard("prix Stripe", stripePrices(), {} as Awaited<ReturnType<typeof stripePrices>>),
+    guard("dépense IA du mois", monthSpendUsd(), 0),
   ]);
 
   const ownerSet = new Set(owners);
@@ -215,7 +227,8 @@ async function loadFacts(now = Date.now()): Promise<AdminFacts> {
       firstGenerationAt: firstGen.get(u.id) ?? null,
     };
   });
-  const internalIds = new Set(factUsers.filter((u) => u.owner).map((u) => u.id));
+  // Propriétaire, relecteurs et personas de test : hors de tous les chiffres d'affaires, MRR compris.
+  const internalIds = new Set(factUsers.filter((u) => u.internal).map((u) => u.id));
 
   return {
     now,
@@ -235,5 +248,7 @@ async function loadFacts(now = Date.now()): Promise<AdminFacts> {
     reports: reports.map((r) => ({ userId: r.user_id, at: parseStamp(r.created_at) ?? 0, kind: r.kind })).filter((r) => r.at > 0),
     spend: { monthUsd: spent, capUsd: spendCapUsd() },
     stripe: { configured: !!process.env.STRIPE_SECRET_KEY?.trim(), prices: catalog },
+    unreadable,
+    fx: { configured: !!process.env.FX_USD_JSON?.trim(), foreign: paymentFacts.filter((p) => p.currency !== "usd" && !internalIds.has(p.userId)).length },
   };
 }

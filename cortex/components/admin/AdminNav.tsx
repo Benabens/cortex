@@ -3,27 +3,17 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { ArrowLeft, Banknote, ExternalLink, Gauge, Repeat, Shapes, Users } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import type { AdminLink } from "@/lib/admin/links";
+import { ADMIN_NAV } from "@/lib/admin/nav";
+import { keptQuery } from "@/lib/admin/url-state";
 import { cn } from "@/lib/ux/cn";
 
-export const ADMIN_NAV = [
-  { href: "/admin", label: "Cockpit", icon: Gauge },
-  { href: "/admin/revenus", label: "Revenus et coûts", icon: Banknote },
-  { href: "/admin/retention", label: "Croissance et rétention", icon: Repeat },
-  { href: "/admin/produit", label: "Produit", icon: Shapes },
-  { href: "/admin/comptes", label: "Comptes", icon: Users },
-] as const;
-
 /** Garde la période et la comparaison d'une page à l'autre (la métrique choisie reste propre au cockpit). */
+/** Période et comparaison suivent d'une page à l'autre ; la métrique choisie reste au cockpit. */
 function useKeep(): string {
   const params = useSearchParams();
-  const q = new URLSearchParams();
-  for (const k of ["p", "cmp"]) {
-    const v = params.get(k);
-    if (v) q.set(k, v);
-  }
-  const s = q.toString();
+  const s = keptQuery((k) => params.get(k), ["p", "cmp"]).toString();
   return s ? `?${s}` : "";
 }
 

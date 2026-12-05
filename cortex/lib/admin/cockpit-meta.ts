@@ -22,7 +22,7 @@ export const COCKPIT_META: Record<CockpitKey, MetricMeta> = {
     kind: "money",
     mode: "line",
     source:
-      "Postgres : factures d'abonnement payées (stripe_payments, hors taxes, part remboursée ou contestée déduite) et résiliations (subscriptions). Une facture couvre son mois, ou son année ramenée au mois, plus 3 jours de grâce. Converti en dollars (FX_USD_JSON). Hors comptes internes.",
+      "Postgres : factures d'abonnement payées (stripe_payments, hors taxes, part remboursée ou contestée déduite) et résiliations (subscriptions). Une facture couvre son mois, ou son année ramenée au mois, plus 3 jours de grâce ; l'intervalle vient du prix Stripe au même montant, à défaut de la formule du compte. Converti en dollars (FX_USD_JSON ; sans réglage, 1 € = 1 $). Hors comptes internes (vous, relecteurs, tests).",
     detail: (m) => `${n(m.detail?.subscribers)} ${plural(m.detail?.subscribers, "abonné", "abonnés")}`,
   },
   revenue: {
@@ -30,15 +30,16 @@ export const COCKPIT_META: Record<CockpitKey, MetricMeta> = {
     kind: "money",
     mode: "bar",
     source:
-      "Postgres stripe_payments : packs et abonnements payés sur la période, TVA, frais Stripe (Billing compris), remboursements et litiges déduits, en dollars. Hors comptes internes.",
+      "Postgres stripe_payments : packs et abonnements payés sur la période, TVA, frais Stripe (Billing et litiges compris), remboursements et litiges déduits. Converti en dollars (FX_USD_JSON ; sans réglage, 1 € = 1 $). Hors comptes internes.",
     detail: (m) => `brut ${formatValue("money", m.detail?.grossUsd ?? 0)}`,
   },
   payers: {
     label: "Payants",
     kind: "count",
-    mode: "bar",
-    source: "Postgres stripe_payments : comptes distincts avec au moins un paiement (pack ou abonnement) sur la période. Hors comptes internes.",
-    detail: () => "au moins un paiement",
+    mode: "line",
+    source:
+      "Postgres stripe_payments : comptes avec au moins un paiement (pack ou abonnement) non remboursé en entier dans les 30 jours qui précèdent, à la fin de la période puis de chaque tranche. Hors comptes internes.",
+    detail: () => "paiement sur 30 jours glissants",
   },
   signups: {
     label: "Inscrits",
@@ -53,7 +54,7 @@ export const COCKPIT_META: Record<CockpitKey, MetricMeta> = {
     kind: "rate",
     mode: "line",
     source:
-      "Postgres : part des inscrits de la période dont la première génération (gen_events, jobs) a eu lieu dans les 7 jours suivant l'inscription. Un inscrit de moins de 7 jours pas encore actif compte comme non activé et est signalé « en attente ».",
+      "Postgres : parmi les inscrits dont les 7 jours suivant l'inscription se sont écoulés dans la période (élargie à 7 jours au moins), part qui a lancé une première génération (gen_events, jobs) dans ces 7 jours. Les inscrits plus récents pas encore actifs sont « en attente », hors du taux.",
     detail: (m) => {
       const base = m.detail?.base ?? 0;
       if (!base) return "aucun inscrit sur la période";
@@ -66,7 +67,7 @@ export const COCKPIT_META: Record<CockpitKey, MetricMeta> = {
     kind: "rate",
     mode: "line",
     source:
-      "Postgres : comptes dont la 4e semaine (jours 28 à 35 après l'inscription) s'est terminée dans la période, élargie à 28 jours au moins, et qui ont agi pendant cette semaine (génération, cours créé, assistant connecté, appel au modèle).",
+      "Postgres : comptes dont la 4e semaine (jours 28 à 35 après l'inscription) s'est terminée dans la période, élargie à 28 jours au moins, et qui ont agi pendant cette semaine (génération, cours créé, assistant connecté, appel au modèle). Élargie, elle se compare aux 28 jours d'avant.",
     detail: (m) => {
       const base = m.detail?.base ?? 0;
       return base ? `sur ${n(base)} ${plural(base, "compte arrivé", "comptes arrivés")} à S+4` : "aucun compte arrivé à S+4";
@@ -77,8 +78,8 @@ export const COCKPIT_META: Record<CockpitKey, MetricMeta> = {
     kind: "money",
     mode: "bar",
     source:
-      "Encaissé net (stripe_payments) moins le coût réel du modèle (llm_usage) des comptes clients sur la période. Votre propre consommation n'entre pas dans le calcul ; elle est indiquée à part.",
-    detail: (m) => `coût IA ${formatValue("money", m.detail?.costUsd ?? 0)} · le vôtre ${formatValue("money", m.detail?.ownerCostUsd ?? 0)} à part`,
+      "Encaissé net (stripe_payments) moins le coût du modèle des comptes clients sur la période (llm_usage.cost_usd : estimé à l'appel, jetons × tarif du modèle). Hors marge mais indiqué à part : votre consommation, celle des relecteurs et comptes de test, et l'outil gratuit.",
+    detail: (m) => `coût IA ${formatValue("money", m.detail?.costUsd ?? 0)} · hors marge ${formatValue("money", m.detail?.asideUsd ?? 0)}`,
   },
   active: {
     label: "Actifs maintenant",

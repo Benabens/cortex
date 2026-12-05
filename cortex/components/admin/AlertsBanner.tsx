@@ -12,8 +12,10 @@ function line(a: Alert, emails: Map<string, string | null>, spend: { monthUsd: n
   const who = (a.users ?? []).slice(0, 3).map((id) => emails.get(id) ?? id).join(", ");
   const more = (a.users?.length ?? 0) > 3 ? ` et ${n((a.users?.length ?? 0) - 3)} autre(s)` : "";
   switch (a.key) {
+    case "sources_unreadable":
+      return { text: `Lecture impossible : ${(a.sources ?? []).join(", ")}. Les chiffres qui en dépendent sont incomplets (détail dans les journaux, admin.read_failed).` };
     case "paying_loss":
-      return { text: `${n(a.count)} compte(s) payant(s) ont coûté plus en IA qu’ils n’ont payé : ${who}${more}.`, href: "/admin/comptes" };
+      return { text: `${n(a.count)} compte(s) qui ont payé ont coûté plus en IA que leur encaissé net : ${who}${more}.`, href: "/admin/comptes" };
     case "cap":
       return { text: `Dépense IA du mois à ${formatValue("rate", a.value ?? 0)} du plafond (${formatValue("money", spend.monthUsd)} sur ${formatValue("money", spend.capUsd)}).`, href: "/admin/revenus" };
     case "fail_rate":
@@ -21,7 +23,9 @@ function line(a: Alert, emails: Map<string, string | null>, spend: { monthUsd: n
     case "stuck":
       return { text: `${n(a.count)} job(s) en cours sans signe de vie depuis plus d’une heure.`, href: "/admin/produit" };
     case "stripe_prices":
-      return { text: "Clé Stripe posée mais aucun prix lu : le MRR suppose des abonnements mensuels.", href: stripeHref, external: true };
+      return { text: "Clé Stripe posée mais aucun prix lu : l’intervalle des factures (mois ou année) vient de la formule actuelle du compte, à défaut du mois.", href: stripeHref, external: true };
+    case "fx_default":
+      return { text: `FX_USD_JSON absent : ${n(a.count)} paiement(s) hors dollars convertis au pair (1 € = 1 $) dans les revenus et la marge.` };
     case "jobs_unreadable":
       return { text: `Jobs illisibles dans ${n(a.count)} tenant(s) sur ${n(a.base)} : volumes et échecs sous-estimés.` };
   }

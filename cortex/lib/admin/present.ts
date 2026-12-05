@@ -42,10 +42,7 @@ const hm = (t: number) => f.time(t);
 export function bucketLabels(t: number, bucket: Bucket): { short: string; full: string } {
   if (bucket === "hour") return { short: `${hm(t)}`, full: `${day(t)} · ${hm(t)}–${hm(bucketEnd(t, bucket))}` };
   if (bucket === "week") return { short: day(t), full: `Semaine du ${day(t)}` };
-  return {
-    short: day(t),
-    full: new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Zurich", weekday: "long", day: "numeric", month: "long" }).format(new Date(t)),
-  };
+  return { short: day(t), full: f.date(t, "weekday") };
 }
 
 /** « du 6 nov. au 5 déc. » ; 24 h : « depuis hier 14:00 ». */

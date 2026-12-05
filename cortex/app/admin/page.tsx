@@ -136,7 +136,8 @@ function MainChart({ metric, period, now }: { metric: CockpitMetric; period: Per
   const points: ChartPoint[] = period.buckets.map((t, i) => {
     const v = metric.series[i] ?? null;
     const p = compare ? metric.prevSeries[i] ?? null : null;
-    const prevAt = period.prevBuckets[i];
+    // Fenêtre élargie : chaque point se compare à N jours plus tôt, pas à la période précédente.
+    const prevAt = metric.prevOffsetDays ? t - metric.prevOffsetDays * 86_400_000 : period.prevBuckets[i];
     return {
       ...(({ short, full }) => ({ short, full }))(bucketLabels(t, period.bucket)),
       v,
@@ -159,7 +160,12 @@ function MainChart({ metric, period, now }: { metric: CockpitMetric; period: Per
         </h2>
         <DeltaBadge delta={delta} previous={formatValue(meta.kind, metric.previous)} quiet={!metric.value && !metric.previous} />
       </div>
-      {metric.rollingDays && <p className="-mt-2 mb-3 text-[0.75rem] text-ink-4">Chaque point : le taux sur les {metric.rollingDays} jours qui précèdent.</p>}
+      {metric.rollingDays && (
+        <p className="-mt-2 mb-3 text-[0.75rem] text-ink-3">
+          Chaque point : {meta.kind === "rate" ? "le taux" : "les comptes"} sur les {metric.rollingDays} jours qui précèdent
+          {metric.prevOffsetDays ? `, comparé à ${metric.prevOffsetDays} jours plus tôt` : ""}.
+        </p>
+      )}
       <TimeChart
         title={`${meta.label}, ${period.bucket === "hour" ? "par heure" : period.bucket === "week" ? "par semaine" : "par jour"}`}
         mode={meta.mode}
@@ -168,7 +174,7 @@ function MainChart({ metric, period, now }: { metric: CockpitMetric; period: Per
         compare={compare}
         partialLast={last !== undefined && bucketEnd(last, period.bucket) > now}
         seriesLabel="Période"
-        prevLabel="Période précédente"
+        prevLabel={metric.prevOffsetDays ? `${metric.prevOffsetDays} jours plus tôt` : "Période précédente"}
       />
     </section>
   );

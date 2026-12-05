@@ -29,6 +29,8 @@ function base(): AlertInput {
     jobs: [],
     jobsRead: { tenants: 3, skipped: 0, degraded: 0 },
     stripe: { configured: false, prices: [] },
+    unreadable: [],
+    fx: { configured: true, foreign: 0 },
   };
 }
 const keys = (i: AlertInput) => evaluateAlerts(i, DEFAULT_THRESHOLDS).map((a) => a.key);
@@ -82,4 +84,27 @@ test("Stripe configuré mais aucun prix lu ; tenants illisibles", () => {
   i.stripe = { configured: true, prices: [] };
   i.jobsRead = { tenants: 3, skipped: 1, degraded: 0 };
   assert.deepEqual(keys(i).sort(), ["jobs_unreadable", "stripe_prices"]);
+});
+
+test("un compte remboursé en entier qui consomme reste un compte payant en perte", () => {
+  const f = base();
+  f.payments = [{ userId: "u2", kind: "pack", paidAt: NOW - 5 * 24 * H, grossUsd: 10, netUsd: 0 }];
+  const loss = evaluateAlerts(f, DEFAULT_THRESHOLDS).find((a) => a.key === "paying_loss");
+  assert.deepEqual(loss?.users, ["u2"], "net à 0 après remboursement, 3 $ de modèle : en perte");
+});
+
+test("une source illisible est dite, pas affichée comme un zéro", () => {
+  const f = base();
+  f.unreadable = ["paiements", "jobs"];
+  const a = evaluateAlerts(f, DEFAULT_THRESHOLDS).find((x) => x.key === "sources_unreadable");
+  assert.equal(a?.severity, "critical");
+  assert.deepEqual(a?.sources, ["paiements", "jobs"]);
+});
+
+test("sans taux de change réglé, les euros comptés au pair sont signalés", () => {
+  const f = base();
+  f.fx = { configured: false, foreign: 3 };
+  assert.equal(evaluateAlerts(f, DEFAULT_THRESHOLDS).find((a) => a.key === "fx_default")?.count, 3);
+  f.fx = { configured: true, foreign: 3 };
+  assert.equal(evaluateAlerts(f, DEFAULT_THRESHOLDS).find((a) => a.key === "fx_default"), undefined);
 });

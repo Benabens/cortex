@@ -155,7 +155,4 @@ test("le propriétaire lit le fil d'activité, du plus récent au plus ancien, e
   assert.ok(!body.events.some((e: { userId: string }) => e.userId === OWNER), "jamais le propriétaire");
   const times = body.events.map((e: { at: number }) => e.at);
   assert.deepEqual(times, [...times].sort((a: number, b: number) => b - a));
-  // Lecture par morceaux : rien de plus récent que le dernier événement.
-  const after = await (await call(`/api/admin/activity?after=${times[0]}`, OWNER)).json();
-  assert.deepEqual(after.events, []);
 });

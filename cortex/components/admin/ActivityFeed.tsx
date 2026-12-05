@@ -20,7 +20,7 @@ function describe(e: ActivityEvent): string {
   const via = e.via === "mcp" ? " · assistant" : e.via === "web" ? " · web" : "";
   switch (e.kind) {
     case "signup": return "inscription";
-    case "payment": return `paiement ${f.number(e.amountUsd ?? 0, 2)} $ · ${e.payment === "pack" ? "pack" : "abonnement"}`;
+    case "payment": return `paiement ${e.amount ? f.money(e.amount.cents, e.amount.currency) : ""} TTC · ${e.payment === "pack" ? "pack" : "abonnement"}`;
     case "generation": return `${kindLabel(e.jobType ?? "")} lancé${via}`;
     case "failure": return `échec ${kindLabel(e.jobType ?? "")}${via}`;
     case "mcp": return `assistant connecté${e.client ? ` · ${e.client}` : ""}`;
@@ -43,21 +43,19 @@ export function ActivityFeed({ initial, generatedAt }: { initial: ActivityEvent[
   const [events, setEvents] = useState(initial);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<{ ok: boolean; at: number }>({ ok: true, at: generatedAt });
-  const latest = useRef(initial[0]?.at ?? 0);
+  const known = useRef(new Set(initial.map((e) => e.id)));
 
   const poll = useCallback(async () => {
     try {
-      const res = await fetch(`/api/admin/activity?after=${latest.current}`, { cache: "no-store" });
+      const res = await fetch("/api/admin/activity", { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const body = (await res.json()) as { events: ActivityEvent[]; generatedAt: number };
-      if (body.events.length) {
-        latest.current = Math.max(latest.current, body.events[0].at);
-        setEvents((cur) => {
-          const known = new Set(cur.map((e) => e.id));
-          const added = body.events.filter((e) => !known.has(e.id));
-          setFresh(new Set(added.map((e) => e.id)));
-          return [...added, ...cur].slice(0, MAX);
-        });
+      // Fusion par identifiant, puis tri par date : un événement daté en retard prend sa place.
+      const added = body.events.filter((e) => !known.current.has(e.id));
+      if (added.length) {
+        for (const e of added) known.current.add(e.id);
+        setFresh(new Set(added.map((e) => e.id)));
+        setEvents((cur) => [...added, ...cur].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id)).slice(0, MAX));
       }
       setStatus({ ok: true, at: body.generatedAt });
     } catch {

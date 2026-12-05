@@ -1,0 +1,18 @@
+// i18n-allow-file: console interne du seul propriétaire (404 pour tout autre compte), en français
+/**
+ * CONSOLE ADMIN — les pages de la console : une seule table pour la barre latérale (client) et les
+ * titres des pages (serveur).
+ */
+import { Banknote, Gauge, Repeat, Shapes, Users } from "lucide-react";
+
+export const ADMIN_NAV = [
+  { href: "/admin", label: "Cockpit", icon: Gauge },
+  { href: "/admin/revenus", label: "Revenus et coûts", icon: Banknote },
+  { href: "/admin/retention", label: "Croissance et rétention", icon: Repeat },
+  { href: "/admin/produit", label: "Produit", icon: Shapes },
+  { href: "/admin/comptes", label: "Comptes", icon: Users },
+] as const;
+
+export type AdminPath = (typeof ADMIN_NAV)[number]["href"];
+
+export const adminTitle = (href: AdminPath): string => ADMIN_NAV.find((n) => n.href === href)!.label;
