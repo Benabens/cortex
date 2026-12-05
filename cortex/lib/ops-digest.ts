@@ -101,7 +101,7 @@ export function isoWeek(day: string): number {
 const stamp = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 const parseStamp = (s: string | Date) => (s instanceof Date ? s.getTime() : Date.parse(`${String(s).replace(" ", "T")}Z`));
 
-type JobRow = {
+export type JobRow = {
   owner: string; type: string; status: string; created: number; updated: number; alive: number; code: string | null; ref: string | null;
   /** Examen livré incomplet : la cause du manque (lib/jobs doneStep), null sinon. */
   shortfall: string | null;
@@ -146,9 +146,9 @@ function shortfallCause(json: string | null): string | null {
 /**
  * Jobs de tous les tenants terminés depuis `since`, et tous ceux encore actifs. Postgres : un
  * schéma par (compte, cours), nommé par public.tenants (lecture qualifiée, comme le rapport de
- * coût) ; SQLite : une base par cours.
+ * coût) ; SQLite : une base par cours. Relu aussi par la console admin (lib/admin/snapshot).
  */
-async function readJobs(since: Date): Promise<JobRow[]> {
+export async function readJobs(since: Date): Promise<JobRow[]> {
   const where = `WHERE updated_at >= ? OR status IN ('queued', 'running', 'verifying', 'compiling')`;
   const out: JobRow[] = [];
   const push = (owner: string, rows: RawJob[]) => {

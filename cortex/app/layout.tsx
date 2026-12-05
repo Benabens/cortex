@@ -7,6 +7,7 @@ import "@/components/ui/math.css";
 import "./legacy-compat.css";
 import { AppShell } from "@/components/shell/AppShell";
 import { ErrorTracking } from "@/components/ErrorTracking";
+import { ProductAnalytics } from "@/components/ProductAnalytics";
 import { IntlProvider } from "@/components/i18n/IntlProvider";
 import { MESSAGES } from "@/lib/i18n/messages";
 import { getRequestLocale, getT } from "@/lib/i18n/server";
@@ -60,6 +61,7 @@ export default async function RootLayout({
       <body className="min-h-full">
         {/* Suivi d'erreurs du navigateur : sans SENTRY_DSN, rien n'est téléchargé. */}
         <ErrorTracking />
+        <ProductAnalytics />
         <IntlProvider locale={locale} messages={MESSAGES[locale]} syncCookie={fromAccount}>
           <AppShell legal={legalLinks()} legalEnglish={legalEnglishUrl()} contact={contactEmail()}>{children}</AppShell>
         </IntlProvider>

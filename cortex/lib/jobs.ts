@@ -3,6 +3,8 @@ import { currentUser, runWithUser } from "@/db/context";
 import { dbDriverName, q, nowStr } from "@/db/q";
 import { inc, log, observe } from "@/lib/metrics";
 import { trackLoopsEvent } from "@/lib/loops";
+import { trackGenerationCompleted, trackGenerationStarted } from "@/lib/analytics/events";
+import { currentChannel } from "@/lib/analytics/channel";
 import { examsDir } from "@/lib/paths";
 import { spawn } from "node:child_process";
 import { killProcessGroup } from "@/lib/process-group";
@@ -82,16 +84,18 @@ export type Job = {
 export async function ensureJobsSchema(): Promise<void> {
   await q.ensureTable("jobs");
   // Colonnes de durabilité — rattrapage pour les DB existantes.
-  try { await q.ensureColumns("jobs", ["attempts", "max_attempts", "heartbeat_at", "checkpoint_json", "worker_id", "credit_ref", "report_json", "ordered", "error_json", "step_json"]); } catch {}
+  try { await q.ensureColumns("jobs", ["attempts", "max_attempts", "heartbeat_at", "checkpoint_json", "worker_id", "credit_ref", "report_json", "ordered", "error_json", "step_json", "via"]); } catch {}
 }
 // (pas d'appel top-level : la table jobs est créée à la demande dans la DB du cours courant)
 
 export async function createJob(type: JobType, target?: string): Promise<number> {
   await ensureJobsSchema();
-  return await q.insert(
-    `INSERT INTO jobs (type, target, status, current_step, progress) VALUES (?,?,'queued','En file…',0)`,
-    type, target ?? null,
+  const id = await q.insert(
+    `INSERT INTO jobs (type, target, status, current_step, progress, via) VALUES (?,?,'queued','En file…',0,?)`,
+    type, target ?? null, currentChannel(),
   );
+  trackGenerationStarted(type, false);
+  return id;
 }
 
 /**
@@ -168,8 +172,8 @@ export async function createJobExclusive(type: JobType, target?: string): Promis
     const active = await q.get<{ id: number }>(activeSql, type);
     if (active) return { id: active.id, existing: true };
     const id = await q.insert(
-      `INSERT INTO jobs (type, target, status, current_step, progress, credit_ref) VALUES (?,?,'queued','En file…',0,?)`,
-      type, target ?? null, ref,
+      `INSERT INTO jobs (type, target, status, current_step, progress, credit_ref, via) VALUES (?,?,'queued','En file…',0,?,?)`,
+      type, target ?? null, ref, currentChannel(),
     );
     return { id, existing: false };
   });
@@ -178,6 +182,7 @@ export async function createJobExclusive(type: JobType, target?: string): Promis
     const { releaseQuotaEvent } = await import("@/lib/billing/reserve");
     await releaseQuotaEvent(user, ingestRef);
   }
+  trackGenerationStarted(type, res.existing);
   return { ...res, costCenti: res.existing ? 0 : costCenti };
 }
 
@@ -191,7 +196,7 @@ export async function createJobExclusive(type: JobType, target?: string): Promis
  */
 export async function insertReservedJob(type: JobType, target: string, ref: string, exclusive: "all" | "assistant" | "none" = "all"): Promise<{ id: number; existing: boolean }> {
   await ensureJobsSchema();
-  return q.tx(async () => {
+  const res = await q.tx(async () => {
     await lockJobCreation(type);
     if (exclusive !== "none") {
       const rows = await q.all<{ id: number; target: string | null }>(`SELECT id, target FROM jobs WHERE status IN ${ACTIVE_STATES} AND type = ? ORDER BY id DESC`, type);
@@ -199,11 +204,13 @@ export async function insertReservedJob(type: JobType, target: string, ref: stri
       if (active) return { id: active.id, existing: true };
     }
     const id = await q.insert(
-      `INSERT INTO jobs (type, target, status, current_step, progress, credit_ref) VALUES (?,?,'queued','En file…',0,?)`,
-      type, target, ref,
+      `INSERT INTO jobs (type, target, status, current_step, progress, credit_ref, via) VALUES (?,?,'queued','En file…',0,?,?)`,
+      type, target, ref, currentChannel(),
     );
     return { id, existing: false };
   });
+  trackGenerationStarted(type, res.existing);
+  return res;
 }
 
 /** Rend une réservation qui n'a finalement servi à rien (course perdue à l'insertion) : crédit, place en cours et génération du jour. */
@@ -410,6 +417,9 @@ export async function setJob(id: number, fields: Partial<{ status: JobStatus; cu
       const j = await q.get<{ type: string; created_at: string }>(`SELECT type, created_at FROM jobs WHERE id = ?`, id);
       if (j) {
         inc("cortex_jobs_total", { type: j.type, status: fields.status });
+        // Lu à part : une base d'avant la colonne (job créé avant le déploiement) ne doit pas sauter les métriques.
+        const via = await q.get<{ via: string | null }>(`SELECT via FROM jobs WHERE id = ?`, id).catch(() => null);
+        trackGenerationCompleted(j.type, fields.status, via?.via ?? null);
         const ms = Date.now() - new Date(j.created_at + "Z").getTime();
         if (Number.isFinite(ms) && ms >= 0) observe("cortex_job_duration_ms", ms, { type: j.type });
       }

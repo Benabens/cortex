@@ -6,6 +6,7 @@ import { log } from "@/lib/metrics";
 import { guardsActive, intLimit } from "./env";
 import { isOwner } from "./owner";
 import type { Refusal } from "@/lib/i18n/user-error";
+import { currentChannel } from "@/lib/analytics/channel";
 
 /**
  * GARDE-FOUS PAR UTILISATEUR :
@@ -105,8 +106,8 @@ export async function recordGeneration(bucket: QuotaBucket, kind: string): Promi
   try {
     const t = nowStr();
     await authRun(
-      `INSERT INTO gen_events (user_id, bucket, kind, course, day, created_at) VALUES (?,?,?,?,?,?)`,
-      currentUser(), bucket, kind, currentCourse(), t.slice(0, 10), t,
+      `INSERT INTO gen_events (user_id, bucket, kind, course, day, created_at, via) VALUES (?,?,?,?,?,?,?)`,
+      currentUser(), bucket, kind, currentCourse(), t.slice(0, 10), t, currentChannel(),
     );
   } catch (e) {
     log("warn", "quota.record_failed", { message: e instanceof Error ? e.message.slice(0, 200) : String(e) });

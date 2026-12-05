@@ -316,6 +316,8 @@ export const TABLES: TableSpec[] = [
       // current_step, ces deux colonnes permettent de la refaire dans la langue du lecteur.
       { name: "error_json", type: "text" },
       { name: "step_json", type: "text" },
+      // Canal du lancement (lib/analytics/channel) : « web » ou « mcp », pour l'analytique produit.
+      { name: "via", type: "text" },
     ],
   },
   {

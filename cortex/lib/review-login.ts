@@ -177,8 +177,8 @@ export async function ensureReviewUser(email: string): Promise<ReviewUser> {
   if (found) return found;
   const id = crypto.randomUUID();
   await authRun(
-    "INSERT INTO users (id, email, name, image, email_verified) VALUES (?,?,?,?,?)",
-    id, email, REVIEW_ACCOUNT_NAME, null, new Date().toISOString(),
+    "INSERT INTO users (id, email, name, image, email_verified, created_at, signup_method) VALUES (?,?,?,?,?,?,?)",
+    id, email, REVIEW_ACCOUNT_NAME, null, new Date().toISOString(), new Date().toISOString(), "review",
   );
   return { id, email, name: REVIEW_ACCOUNT_NAME };
 }

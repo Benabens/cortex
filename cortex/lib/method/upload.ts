@@ -1,4 +1,5 @@
 import path from "node:path";
+import { trackServerEvent } from "@/lib/analytics/posthog";
 import { authAll, authGet, authRun, authTx } from "@/db/auth-store";
 import { runWithCourse } from "@/db/client";
 import { runWithUser } from "@/db/context";
@@ -175,6 +176,7 @@ export async function receiveUpload(
       if (!body || !body.data.length) throw new UploadError(400, "no_file", "The request carried no file: send the bytes as the body (PUT) or as the multipart field “file” (POST).");
       const saved = await addFileSource(t.course, { name: t.filename, data: body.data, category: t.category ?? undefined, contentType: body.contentType });
       await authRun(`UPDATE upload_tickets SET stored_as = ? WHERE token_hash = ?`, `${saved.folder}/${saved.name}`, digest(token));
+      trackServerEvent("source_uploaded", t.user_id, { count: 1, via: "mcp" });
       return { ...saved, course: t.course, indexing: await indexNewMaterial(t.course) };
     }));
   } catch (e) {
