@@ -1,8 +1,9 @@
 // i18n-allow-file: console interne du seul propriétaire (404 pour tout autre compte), en français
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { cn } from "@/lib/ux/cn";
+import { barPath, CHART_M, keyedIndex, labelledIndices, useWidth } from "./shared";
 
 export type ChartPoint = {
   short: string;
@@ -28,18 +29,7 @@ type Props = {
   height?: number;
 };
 
-const M = { top: 12, right: 16, bottom: 28, left: 64 };
-
-/** Barre ancrée à zéro, coins arrondis (4 px) du seul côté de la valeur. */
-function barPath(cx: number, y0: number, y1: number, bw: number): string {
-  const hgt = Math.abs(y1 - y0);
-  if (hgt < 0.5) return "";
-  const r = Math.min(4, bw / 2, hgt);
-  const l = cx - bw / 2;
-  const rr = cx + bw / 2;
-  if (y1 < y0) return `M${l},${y0}V${y1 + r}Q${l},${y1} ${l + r},${y1}H${rr - r}Q${rr},${y1} ${rr},${y1 + r}V${y0}Z`;
-  return `M${l},${y0}V${y1 - r}Q${l},${y1} ${l + r},${y1}H${rr - r}Q${rr},${y1} ${rr},${y1 - r}V${y0}Z`;
-}
+const M = CHART_M;
 
 /**
  * Graphique principal du cockpit : période en cours (accent) face à la précédente (gris : tirets en
@@ -47,19 +37,10 @@ function barPath(cx: number, y0: number, y1: number, bw: number): string {
  * Échap) ; tableau des valeurs dessous. Les chaînes arrivent formatées du serveur.
  */
 export function TimeChart({ title, points, ticks, mode, compare, partialLast, seriesLabel, prevLabel, height = 280 }: Props) {
-  const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
+  const { ref: box, width } = useWidth<HTMLDivElement>();
   const [idx, setIdx] = useState<number | null>(null);
   const uid = useId();
   const tableId = `${uid}-table`;
-
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   const n = points.length;
   const lo = ticks[0]?.v ?? 0;
@@ -97,10 +78,7 @@ export function TimeChart({ title, points, ticks, mode, compare, partialLast, se
     return `${d}L${x(lastI).toFixed(1)},${y0.toFixed(1)}L${x(firstI).toFixed(1)},${y0.toFixed(1)}Z`;
   })();
 
-  // Étiquettes de l'axe : au plus une tous les ~90 px, la dernière toujours.
-  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(w / 90))));
-  const labelled = points.map((_, i) => i).filter((i) => i % every === 0 && (n - 1 - i >= every / 2 || i === n - 1));
-  if (!labelled.includes(n - 1) && n > 1) labelled.push(n - 1);
+  const labelled = labelledIndices(n, w);
   const anchor = (i: number) => (bars ? "middle" : i === 0 && n > 1 ? "start" : i === n - 1 && n > 1 ? "end" : "middle");
 
   const pick = (clientX: number) => {
@@ -111,12 +89,10 @@ export function TimeChart({ title, points, ticks, mode, compare, partialLast, se
     setIdx(Math.min(n - 1, Math.max(0, i)));
   };
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") return setIdx(null);
-    const cur = idx ?? n;
-    const next = e.key === "ArrowLeft" ? cur - 1 : e.key === "ArrowRight" ? (idx === null ? 0 : cur + 1) : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+    const next = keyedIndex(e.key, idx, n);
     if (next === null) return;
     e.preventDefault();
-    setIdx(Math.min(n - 1, Math.max(0, next)));
+    setIdx(next === "clear" ? null : next);
   };
 
   const hovered = idx !== null ? points[idx] : null;

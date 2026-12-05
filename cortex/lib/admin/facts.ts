@@ -6,6 +6,7 @@ import { monthSpendUsd, spendCapUsd } from "@/lib/billing/usage";
 import { stripePrices } from "@/lib/billing/offers";
 import { log } from "@/lib/metrics";
 import { cached, cachedAt } from "./cache";
+import type { UsageRow } from "./economics";
 import { readAllJobs, type FactJob } from "./jobs";
 import { GENERATION_JOBS, type PlanKey, type SignupMethod } from "./metrics";
 import { indexMrr, invoiceInterval, type CatalogPrice, type MrrInvoice, type MrrSubscription } from "./revenue";
@@ -29,7 +30,7 @@ export type FactPaymentFull = FactPayment & {
 export type FactSubscription = MrrSubscription & { plan: string | null; suspended: boolean; cancelAtPeriodEnd: boolean; periodEnd: number | null };
 export type FactGeneration = { userId: string; kind: string; via: "web" | "mcp" | null; at: number };
 
-export type AdminFacts = CockpitInput & {
+export type AdminFacts = Omit<CockpitInput, "payments"> & {
   generatedAt: number;
   /** Plus ancienne donnée datée (inscription ou paiement), pour la période « tout ». */
   firstDataAt: number | null;
@@ -43,6 +44,8 @@ export type AdminFacts = CockpitInput & {
   reports: Array<{ userId: string; at: number; kind: string }>;
   spend: { monthUsd: number; capUsd: number | null };
   stripe: { configured: boolean; prices: CatalogPrice[] };
+  /** Coût du modèle par compte, modèle, site d'appel et jour UTC (économie unitaire). */
+  usage: UsageRow[];
   /** Lectures qui ont échoué (libellés lisibles) : le bandeau d'alertes les nomme. */
   unreadable: string[];
   fx: { configured: boolean; foreign: number };
@@ -106,7 +109,7 @@ const bump = (m: Map<string, number>, k: string, t: number | null, pick: (a: num
 async function loadFacts(now = Date.now()): Promise<AdminFacts> {
   const { rows, guard, unreadable } = reader();
   const [
-    users, accounts, grants, terms, creations, costHours, costLast, gens, seen, subs, payments, jobsRead, reports, owners, prices, spent,
+    users, accounts, grants, terms, creations, costHours, costDays, costLast, gens, seen, subs, payments, jobsRead, reports, owners, prices, spent,
   ] = await Promise.all([
     rows<{ id: string; email: string | null; created_at: unknown; country: string | null; signup_method: string | null; last_login_at: unknown; intro_seen_at: unknown }>("comptes",
       `SELECT id, email, created_at, country, signup_method, last_login_at, intro_seen_at FROM users`),
@@ -118,6 +121,9 @@ async function loadFacts(now = Date.now()): Promise<AdminFacts> {
     // Coût du modèle par compte et par heure (« AAAA-MM-JJ HH ») : la tranche la plus fine de la console.
     rows<{ user_id: string; h: string; usd: number | string; n: number | string }>("coûts du modèle",
       `SELECT user_id, substr(created_at, 1, 13) AS h, coalesce(sum(cost_usd), 0) AS usd, count(*) AS n FROM llm_usage GROUP BY user_id, substr(created_at, 1, 13)`),
+    // Coût par compte, modèle, site d'appel et jour UTC : l'économie unitaire (par modèle, par type de génération).
+    rows<{ user_id: string; model: string; call_site: string | null; d: string; usd: number | string; n: number | string }>("coûts du modèle",
+      `SELECT user_id, model, call_site, substr(created_at, 1, 10) AS d, coalesce(sum(cost_usd), 0) AS usd, count(*) AS n FROM llm_usage GROUP BY user_id, model, call_site, substr(created_at, 1, 10)`),
     rows<{ user_id: string; last: unknown }>("coûts du modèle", `SELECT user_id, max(created_at) AS last FROM llm_usage GROUP BY user_id`),
     rows<{ user_id: string; bucket: string; kind: string; via: string | null; ref: string | null; created_at: unknown }>("générations",
       `SELECT user_id, bucket, kind, via, ref, created_at FROM gen_events WHERE bucket <> 'ingest'`),
@@ -161,6 +167,11 @@ async function loadFacts(now = Date.now()): Promise<AdminFacts> {
     if (at === null) continue;
     costs.push({ userId: c.user_id, at, usd: Number(c.usd) || 0, calls: Number(c.n) || 0 });
     bump(firstTrace, c.user_id, at, Math.min);
+  }
+  const usage: UsageRow[] = [];
+  for (const c of costDays) {
+    const day = parseStamp(`${c.d} 00:00:00`);
+    if (day !== null) usage.push({ userId: c.user_id, day, model: c.model, site: c.call_site, usd: Number(c.usd) || 0, calls: Number(c.n) || 0 });
   }
   for (const c of costLast) bump(lastSeen, c.user_id, parseStamp(c.last), Math.max);
   for (const s of seen) bump(lastSeen, s.user_id, parseStamp(s.last), Math.max);
@@ -239,6 +250,7 @@ async function loadFacts(now = Date.now()): Promise<AdminFacts> {
     subscriptions,
     mrr: indexMrr(invoices, subscriptions, internalIds),
     costs,
+    usage,
     activity,
     jobs,
     jobsRead: { tenants: jobsRead.tenants, skipped: jobsRead.skipped, degraded: jobsRead.degraded },

@@ -6,13 +6,11 @@
 import { type AdminDashboard } from "@/lib/admin/snapshot";
 import { kindLabel, METHOD_LABELS } from "@/lib/admin/labels";
 import { fmt } from "@/lib/i18n/format";
-import { cn } from "@/lib/ux/cn";
 import { SignupBars } from "./SignupBars";
 import { UsersTable } from "./UsersTable";
 
 const f = fmt("fr");
 const pct = (x: number | null, digits = 0) => (x === null ? "—" : `${f.number(x * 100, digits)} %`);
-const usd = (x: number) => `${f.number(x, 2)} $`;
 
 export function GrowthSections({ data }: { data: AdminDashboard }) {
   return (
@@ -47,35 +45,6 @@ export function GrowthSections({ data }: { data: AdminDashboard }) {
     <Section title="Rétention" hint="Actif : une action enregistrée (connexion, cours, import, génération, appel au modèle).">
       <Figures items={[["Actifs 24 h", f.number(data.retention.dau)], ["Actifs 7 jours", f.number(data.retention.wau)], ["Actifs 30 jours", f.number(data.retention.mau)]]} />
       <Cohorts data={data} />
-    </Section>
-    </>
-  );
-}
-
-export function RevenueSections({ data }: { data: AdminDashboard }) {
-  return (
-    <>
-      <Section title="Revenus" hint={data.revenue.stripe ? "Montants nets (TVA, frais, remboursements déduits), convertis en dollars comme le budget IA." : "Stripe injoignable ou clé absente : MRR sans prix."}>
-      <Figures items={[
-        ["MRR", data.revenue.mrr.currency ? f.price(data.revenue.mrr.amount, data.revenue.mrr.currency) : "—"],
-        ["Pro mensuel / annuel", `${f.number(data.revenue.mrr.monthly)} / ${f.number(data.revenue.mrr.yearly)}`],
-        ["Encaissé ce mois", usd(data.revenue.monthNetUsd)],
-        ["Encaissé total", usd(data.revenue.totalNetUsd)],
-        ["Packs ce mois / total", `${f.number(data.revenue.packsMonth)} / ${f.number(data.revenue.packsTotal)}`],
-        ["Désabonnement 30 j", pct(data.revenue.churn.rate, 1)],
-        ["Inscrit → payant", `${pct(data.revenue.conversion, 1)} (${f.number(data.revenue.payers)})`],
-      ]} />
-      {data.revenue.mrr.missingPrice && <p className="mt-3 text-[0.8rem] text-warning">Prix d’une formule introuvable dans Stripe : compté 0 dans le MRR.</p>}
-    </Section>
-
-    <Section title="Coûts IA" hint="Coût réel du modèle (llm_usage), propriétaire compris pour le plafond.">
-      <Figures items={[
-        ["Dépense du mois", usd(data.costs.monthUsd)],
-        ["Plafond (SPEND_CAP_USD)", data.costs.capUsd === null ? "aucun" : usd(data.costs.capUsd)],
-        ["Coût moyen par compte actif ce mois", data.costs.perActiveUserUsd === null ? "—" : usd(data.costs.perActiveUserUsd)],
-        ["Comptes en perte", `${f.number(data.costs.lossAccounts)} dont ${f.number(data.costs.payingLossAccounts)} payant(s)`],
-      ]} />
-      {data.costs.capShare !== null && <CapMeter share={data.costs.capShare} />}
     </Section>
     </>
   );
@@ -163,22 +132,6 @@ function Row({ label, value }: { label: string; value: string }) {
     <div className="flex items-baseline justify-between gap-4 py-2">
       <dt className="text-ink-2">{label}</dt>
       <dd className="font-data text-ink-1">{value}</dd>
-    </div>
-  );
-}
-
-function CapMeter({ share }: { share: number }) {
-  const shown = Math.min(1, Math.max(0, share));
-  const tone = share >= 1 ? "bg-danger" : share >= 0.8 ? "bg-warning" : "bg-accent";
-  return (
-    <div className="mt-5 max-w-xl">
-      <div className="flex justify-between text-[0.75rem] text-ink-3">
-        <span>Plafond du mois consommé</span>
-        <span className="font-data text-ink-2">{pct(share, 1)}</span>
-      </div>
-      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-3" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} aria-label="Plafond du mois consommé">
-        <div className={cn("h-full rounded-full", tone)} style={{ width: `${shown * 100}%` }} />
-      </div>
     </div>
   );
 }
