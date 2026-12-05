@@ -223,6 +223,41 @@ test("compte gratuit dont le premier appel est un outil Pro : la présentation u
   }
 });
 
+test("compte gratuit : la présentation ne revient pas à chaque conversation (il ne peut pas finir l'onboarding), le refus Pro reste utile", async () => {
+  process.env.BILLING_ENABLED = "1";
+  process.env.MCP_CONVERSATION_IDLE_MIN = "0";
+  try {
+    const c = await connect(await newUser("fr"));
+    assert.ok(hasFirstContact(await call(c, "list_courses")));
+    for (let i = 0; i < 3; i++) assert.equal(hasFirstContact(await call(c, "list_courses")), false, `conversation ${i + 2}`);
+    const pro = await call(c, "get_semester_overview");
+    assert.equal(errorCode(pro), "plan_required");
+    assert.ok(text(pro).includes("En gratuit"));
+  } finally {
+    delete process.env.BILLING_ENABLED;
+    delete process.env.MCP_CONVERSATION_IDLE_MIN;
+  }
+});
+
+test("le bloc laisse le modèle juger : déjà présenté plus haut dans la conversation → l'ignorer", async () => {
+  const c = await connect(await newUser("fr"));
+  assert.match(text(await call(c, "list_courses")), /^\[first_contact\][^\n]*already introduced Cortex earlier in this conversation, ignore this block/);
+});
+
+test("une date d'examen importée seule n'est pas une installation commencée : présentation complète", async () => {
+  const c = await connect(await newUser("fr"));
+  await call(c, "list_courses");
+  await call(c, "update_student_profile", { changes: [{ key: "courses.c1.exam.date", value: "2027-01-20", provenance: "deduced" }] });
+  process.env.MCP_CONVERSATION_IDLE_MIN = "0";
+  try {
+    const t = text(await call(c, "list_courses"));
+    assert.ok(t.includes("On s’installe ?"));
+    assert.equal(t.includes("On reprend"), false);
+  } finally {
+    delete process.env.MCP_CONVERSATION_IDLE_MIN;
+  }
+});
+
 for (const client of [CLAUDE, CHATGPT]) {
   test(`parcours complet côté ${client.name} : présentation → oui → onboarding → fiche → fini → plus jamais`, async () => {
     const c = await connect(await newUser("fr"), client);

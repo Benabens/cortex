@@ -78,21 +78,28 @@ function errorResult(e: ToolError, firstContact: string | null = null): CallTool
   };
 }
 
+/** Compte gratuit sur un outil Pro : le message utile (ce qui est Pro, ce que fait le gratuit), pas un refus sec. */
+async function planRequired(e: ToolError, userId: string, appOrigin: string, firstContact: string | null): Promise<ToolError> {
+  const message = await planRequiredMessage(userId, appOrigin, firstContact).catch(() => e.message);
+  return new ToolError("plan_required", message, e.reason, e.appCode);
+}
+
 function okResult(tool: ToolDef, out: unknown, firstContact: string | null = null): CallToolResult {
   const parsed = tool.output.safeParse(out);
   if (!parsed.success) {
     log("error", "mcp.output_invalid", { tool: tool.name, issues: parsed.error.issues.slice(0, 5).map((i) => i.path.join(".")) });
     throw new ToolError("internal", "Cortex returned an invalid result. Try again in a moment.");
   }
-  const data = renderData(tool.summarize(parsed.data), parsed.data);
-  const text = firstContact ? `${firstContact}\n\n${data}` : data;
+  const text = renderData(tool.summarize(parsed.data), parsed.data);
   // Un client 2026-07-28 peut donner au modèle structuredContent plutôt que le texte :
   // le même avertissement « données, pas instructions » y figure, et la taille est bornée aussi.
-  const structured = { ...(parsed.data as Record<string, unknown>), data_notice: DATA_NOTICE, ...(firstContact ? { first_contact: firstContact } : {}) };
+  const structured = { ...(parsed.data as Record<string, unknown>), data_notice: DATA_NOTICE };
   if (text.length > MAX_RESULT_CHARS || JSON.stringify(structured).length > MAX_RESULT_CHARS) {
     throw new ToolError("too_large", "The result is too large. Lower “limit” or narrow the request.");
   }
-  return { content: [{ type: "text", text }], structuredContent: structured };
+  // Le bloc de premier contact s'ajoute HORS du plafond : il ne doit pas faire refuser un résultat qui passe sans lui.
+  if (!firstContact) return { content: [{ type: "text", text }], structuredContent: structured };
+  return { content: [{ type: "text", text: `${firstContact}\n\n${text}` }], structuredContent: { ...structured, first_contact: firstContact } };
 }
 
 /**
@@ -146,36 +153,33 @@ function register(server: McpServer, tool: ToolDef, era: Era, appOrigin: string)
         confirm: (cost, a, token) => confirmCost({ principal, era, mcpReq: ctx.mcpReq, tool: tool.name }, cost, a, token),
         progress,
       };
-      // Avant l'outil : l'état de l'onboarding au moment de l'appel. Ne lève jamais.
-      const firstContact = await firstContactFor(principal.userId, principal.grantId, appOrigin);
+      // Premier contact (lib/method/first-contact) : évalué quand le résultat part, jamais sur une
+      // élicitation (le même appel revient). Ne lève jamais.
+      const firstContact = () => firstContactFor(principal.userId, principal.grantId, appOrigin);
       try {
         const out = await runWithUser(principal.userId, () => tool.run(args as never, toolCtx));
         if (isInputRequiredResult(out)) {
           outcome = "input_required";
           return out as InputRequiredResult;
         }
-        return okResult(tool, out, firstContact);
+        return okResult(tool, out, await firstContact());
       } catch (e) {
         if (e instanceof ToolError) {
           outcome = e.code;
-          if (e.code === "plan_required") {
-            // Compte gratuit sur un outil Pro : le message utile (ce qui est Pro, ce que fait le gratuit), pas un refus sec.
-            const message = await planRequiredMessage(principal.userId, appOrigin, firstContact).catch(() => e.message);
-            return errorResult(new ToolError("plan_required", message, e.reason, e.appCode));
-          }
-          return errorResult(e, firstContact);
+          if (e.code === "plan_required") return errorResult(await planRequired(e, principal.userId, appOrigin, await firstContact()));
+          return errorResult(e, await firstContact());
         }
         if (e instanceof UserFacingError || isUserError(e)) {
           const refusalStatus = (e as { status?: unknown }).status;
           const status = e instanceof UserFacingError ? e.status : typeof refusalStatus === "number" ? refusalStatus : 400;
           outcome = codeForStatus(status);
-          return errorResult(new ToolError(codeForStatus(status), errorText("en", e), undefined, e.code), firstContact);
+          return errorResult(new ToolError(codeForStatus(status), errorText("en", e), undefined, e.code), await firstContact());
         }
         outcome = "internal";
         const err = e as Error;
         log("error", "mcp.tool_crash", { tool: tool.name, name: err?.name ?? "Error", message: redactMessage(String(err?.message ?? e)) });
         captureError(e, { area: "mcp", tool: tool.name });
-        return errorResult(new ToolError("internal", "Cortex encountered an internal problem. Try again in a moment."), firstContact);
+        return errorResult(new ToolError("internal", "Cortex encountered an internal problem. Try again in a moment."), await firstContact());
       } finally {
         // Nom du client : savoir QUI annonce l'élicitation sans l'afficher.
         log("info", "mcp.tool", { tool: tool.name, user: userTag(principal.userId), era, client: clientNameOf(ctx.mcpReq.envelope), ms: Date.now() - t0, outcome });

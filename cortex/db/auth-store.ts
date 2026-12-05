@@ -429,13 +429,14 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       data TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,
-    // Conversations MCP par connecteur (lib/method/first-contact) : dernier appel et jeton de l'appel
-    // qui a ouvert la conversation en cours, pour ne présenter Cortex qu'une fois.
+    // Conversations MCP par connecteur (lib/method/first-contact) : dernier appel, jeton de l'appel qui a
+    // ouvert la conversation en cours (présenter Cortex une fois), dernière présentation au plan gratuit.
     `CREATE TABLE IF NOT EXISTS mcp_conversations (
       grant_id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
       last_call_at TEXT NOT NULL,
-      started_by TEXT NOT NULL
+      started_by TEXT NOT NULL,
+      shown_at TEXT
     )`,
     `CREATE INDEX IF NOT EXISTS mcp_conversations_user_idx ON mcp_conversations (user_id)`,
     // Signalements de questions (lib/question-reports) : par compte ET par cours, dans le
@@ -854,7 +855,8 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       grant_id text PRIMARY KEY,
       user_id text NOT NULL,
       last_call_at text NOT NULL,
-      started_by text NOT NULL
+      started_by text NOT NULL,
+      shown_at text
     )`,
     `CREATE INDEX IF NOT EXISTS mcp_conversations_user_idx ON public.mcp_conversations (user_id)`,
     `CREATE TABLE IF NOT EXISTS public.question_reports (

@@ -200,7 +200,9 @@ est réservé à Pro, ce que fait le gratuit, et donne la page du compte (`<app>
 un bloc `[first_contact]` (et `structuredContent.first_contact`) : présenter Cortex en 3-4 lignes puis proposer
 l'installation (`start_session` role `onboarding`) ; fiche commencée → proposer de reprendre ; compte gratuit → même
 présentation + ce qui est Pro. Le serveur étant sans état, une conversation = suite d'appels d'un même grant sans
-trou de plus de `MCP_CONVERSATION_IDLE_MIN` (120 min) ; réclamation atomique dans `mcp_conversations`. Textes :
+trou de plus de `MCP_CONVERSATION_IDLE_MIN` (30 min) ; réclamation atomique dans `mcp_conversations`, faite quand
+le résultat part (pas sur une élicitation). Le bloc dit au modèle de l'ignorer s'il a déjà présenté Cortex dans la
+conversation (pause longue). Gratuit (ne peut pas finir l'onboarding) : au plus une présentation par semaine et par connecteur. Textes :
 `messages/*.json` → `mcpFirstContact` (copie à retoucher : vault `projet/Cortex/Premier contact MCP - textes.md`).
 
 | Outil | Arguments | Comportement |
