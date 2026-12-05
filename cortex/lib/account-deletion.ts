@@ -217,7 +217,7 @@ export async function deleteAccount(userId: string, deps: DeletionDeps = {}): Pr
     await authRun(`DELETE FROM student_profiles WHERE user_id = ?`, userId);
     // Morceaux d'un envoi en cours (lib/method/upload) : du contenu de cours, rattaché par le ticket.
     await authRun(`DELETE FROM upload_chunks WHERE token_hash IN (SELECT token_hash FROM upload_tickets WHERE user_id = ?)`, userId);
-    for (const table of ["oauth_tokens", "oauth_codes", "oauth_requests", "oauth_grants", "mcp_quotes", "upload_tickets"]) {
+    for (const table of ["oauth_tokens", "oauth_codes", "oauth_requests", "oauth_grants", "mcp_quotes", "upload_tickets", "mcp_conversations"]) {
       await authRun(`DELETE FROM ${table} WHERE user_id = ?`, userId);
     }
     await authRun(`DELETE FROM courses WHERE owner_user_id = ?`, userId);

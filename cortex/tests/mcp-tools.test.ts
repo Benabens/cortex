@@ -619,7 +619,8 @@ test("solde insuffisant : refusé dès le devis avec le solde, aucun appel au mo
     assert.equal(errorCode(r), "insufficient_credits");
     assert.equal(appCode(r), "billing_balance_insufficient");
     // Le constat sans lien d'achat : ChatGPT refuse qu'une app renvoie vers un paiement.
-    const msg = (r.content ?? []).map((c) => c.text ?? "").join("\n");
+    // Le bloc de premier contact (écrit par Cortex, lien vers la page du compte) n'est pas le refus.
+    const msg = (r.content ?? []).map((c) => c.text ?? "").join("\n").replace(/^\[first_contact\][\s\S]*?\n\n/, "");
     assert.match(msg, /Insufficient balance/);
     assert.doesNotMatch(msg, /Buy|https?:\/\//);
     assert.equal(llmCalls, calls);
