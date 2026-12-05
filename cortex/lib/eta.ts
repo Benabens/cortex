@@ -21,6 +21,8 @@ export type EtaInput = {
   historyUnits?: (number | null)[];
   /** Questions commandées par CE job (QCM + ouvertes, exercices), si connues. */
   units?: number | null;
+  /** Génération seule (CORTEX_GEN_MODE=light) : sans vérification, le job dure bien moins. */
+  lightGen?: boolean;
 };
 
 /**
@@ -48,6 +50,11 @@ const DEFAULT_MS: Record<string, number> = { qcm: 12 * MIN, exam: 15 * MIN, exer
  * Banc moteur du 04/11/2026 : une seule durée par type annonçait 12 min pour 10 comme pour 40 QCM.
  */
 const DEFAULT_UNIT_MS: Record<string, number> = { qcm: 80_000, exam: 3 * MIN };
+/**
+ * Génération seule, sans historique (banc du 05/12/2026, Opus 5.5 sur CS-202 : 8 exercices en
+ * ≈ 8 min). Les 3 min par exercice de la vérification complète annonçaient 24 min, soit 4 fois trop.
+ */
+const LIGHT_UNIT_MS: Record<string, number> = { exam: 70_000 };
 /** Au-delà de la durée attendue × ce facteur, le job est « en retard » : plus d'estimation chiffrée. */
 const LATE_FACTOR = 1.25;
 /**
@@ -76,6 +83,10 @@ function minutes(ms: number): string {
   return m < 1 ? "moins d'une minute" : `≈ ${m} min restantes`;
 }
 
+function unitDefault(i: EtaInput): number | undefined {
+  return (i.lightGen ? LIGHT_UNIT_MS[i.type] : undefined) ?? DEFAULT_UNIT_MS[i.type];
+}
+
 export function estimateRemaining(i: EtaInput): Eta {
   const units = i.units && i.units > 0 ? i.units : null;
   const runs = i.historyMs.map((ms, k) => ({ ms, n: i.historyUnits?.[k] ?? null })).filter((h) => Number.isFinite(h.ms) && h.ms > 0).slice(0, 5);
@@ -88,7 +99,7 @@ export function estimateRemaining(i: EtaInput): Eta {
     ? median(perUnit) * units
     : history.length
       ? median(history)
-      : units && DEFAULT_UNIT_MS[i.type] ? DEFAULT_UNIT_MS[i.type] * units : DEFAULT_MS[i.type] ?? 10 * MIN;
+      : units && unitDefault(i) ? unitDefault(i)! * units : DEFAULT_MS[i.type] ?? 10 * MIN;
   const suffix = basis === "default" ? " (estimation sans historique)" : "";
   const progress = Math.min(100, Math.max(0, i.progress));
   const [lowF, highF] = spreadOf(history);

@@ -1066,10 +1066,11 @@ export async function jobEta(job: Job): Promise<import("@/lib/eta").Eta | null> 
   ).catch(() => []);
   const own = await q.get<{ target: string | null }>(`SELECT target FROM jobs WHERE id = ?`, job.id).catch(() => undefined);
   const row = await q.get<{ attempts: number | null }>(`SELECT attempts FROM jobs WHERE id = ?`, job.id).catch(() => undefined);
+  const { genLightEnabled } = await import("@/lib/verif-switches");
   return estimateRemaining({
     type: job.type, status: job.status, progress: job.progress, elapsedMs: Math.max(0, Date.now() - ms(job.createdAt)),
     attempts: Number(row?.attempts ?? 0), historyMs: hist.map((h) => ms(h.updated_at) - ms(h.created_at)),
-    historyUnits: hist.map((h) => orderedUnits(h.target)), units: orderedUnits(own?.target ?? null),
+    historyUnits: hist.map((h) => orderedUnits(h.target)), units: orderedUnits(own?.target ?? null), lightGen: genLightEnabled(),
   });
 }
 
