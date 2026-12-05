@@ -1,0 +1,68 @@
+// i18n-allow-file: console interne du seul propriétaire (404 pour tout autre compte), en français
+import Link from "next/link";
+import { Info, OctagonAlert, TriangleAlert } from "lucide-react";
+import type { Alert } from "@/lib/admin/alerts";
+import { f, formatValue } from "@/lib/admin/present";
+import { cn } from "@/lib/ux/cn";
+
+type Line = { text: string; href?: string; external?: boolean };
+
+function line(a: Alert, emails: Map<string, string | null>, spend: { monthUsd: number; capUsd: number | null }, stripeHref: string): Line {
+  const n = (x?: number) => f.number(x ?? 0, 0);
+  const who = (a.users ?? []).slice(0, 3).map((id) => emails.get(id) ?? id).join(", ");
+  const more = (a.users?.length ?? 0) > 3 ? ` et ${n((a.users?.length ?? 0) - 3)} autre(s)` : "";
+  switch (a.key) {
+    case "paying_loss":
+      return { text: `${n(a.count)} compte(s) payant(s) ont coûté plus en IA qu’ils n’ont payé : ${who}${more}.`, href: "/admin/comptes" };
+    case "cap":
+      return { text: `Dépense IA du mois à ${formatValue("rate", a.value ?? 0)} du plafond (${formatValue("money", spend.monthUsd)} sur ${formatValue("money", spend.capUsd)}).`, href: "/admin/revenus" };
+    case "fail_rate":
+      return { text: `${n(a.count)} génération(s) en échec sur ${n(a.base)} en 24 h (${formatValue("rate", a.value ?? 0)}).`, href: "/admin/produit" };
+    case "stuck":
+      return { text: `${n(a.count)} job(s) en cours sans signe de vie depuis plus d’une heure.`, href: "/admin/produit" };
+    case "stripe_prices":
+      return { text: "Clé Stripe posée mais aucun prix lu : le MRR suppose des abonnements mensuels.", href: stripeHref, external: true };
+    case "jobs_unreadable":
+      return { text: `Jobs illisibles dans ${n(a.count)} tenant(s) sur ${n(a.base)} : volumes et échecs sous-estimés.` };
+  }
+}
+
+const ICON = { critical: OctagonAlert, warning: TriangleAlert, info: Info } as const;
+const TONE = { critical: "text-danger-hi", warning: "text-warning", info: "text-info" } as const;
+
+/** Ce qui demande d'agir maintenant (lib/admin/alerts), le plus grave d'abord. Rien à signaler : rien d'affiché. */
+export function AlertsBanner({ alerts, emails, spend, stripeHref }: {
+  alerts: Alert[]; emails: Map<string, string | null>; spend: { monthUsd: number; capUsd: number | null }; stripeHref: string;
+}) {
+  if (!alerts.length) return null;
+  const worst = alerts[0].severity;
+  return (
+    <section
+      aria-label="Alertes"
+      className={cn(
+        "rounded-md border px-4 py-3",
+        worst === "critical" ? "border-[color-mix(in_oklch,var(--color-danger)_45%,transparent)] bg-[color-mix(in_oklch,var(--color-danger)_8%,transparent)]"
+          : worst === "warning" ? "border-[color-mix(in_oklch,var(--color-warning)_40%,transparent)] bg-[color-mix(in_oklch,var(--color-warning)_7%,transparent)]"
+          : "border-line bg-surface-1",
+      )}
+    >
+      <ul className="flex flex-col gap-1.5">
+        {alerts.map((a) => {
+          const Icon = ICON[a.severity];
+          const l = line(a, emails, spend, stripeHref);
+          return (
+            <li key={a.key} className="flex items-start gap-2.5 text-[0.85rem] text-ink-1">
+              <Icon className={cn("mt-0.5 size-4 shrink-0", TONE[a.severity])} strokeWidth={2.25} aria-label={a.severity === "critical" ? "Critique" : a.severity === "warning" ? "Attention" : "Information"} />
+              <span className="min-w-0 flex-1">{l.text}</span>
+              {l.href && (l.external ? (
+                <a href={l.href} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[0.8rem] text-ink-2 underline decoration-underline underline-offset-4 hover:text-ink-1 hover:decoration-underline-hover">Ouvrir</a>
+              ) : (
+                <Link href={l.href} className="shrink-0 text-[0.8rem] text-ink-2 underline decoration-underline underline-offset-4 hover:text-ink-1 hover:decoration-underline-hover">Voir</Link>
+              ))}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

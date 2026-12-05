@@ -119,7 +119,7 @@ const EXAMS = new Set(["exam", "qcm"]);
 /** Un code lu en base part dans le mail tel quel seulement s'il a la forme d'un code. */
 const safeCode = (c: unknown) => (typeof c === "string" && /^[a-z0-9_]{1,48}$/.test(c) ? c : "invalid");
 
-function errorCode(json: string | null): string | null {
+export function errorCode(json: string | null): string | null {
   if (!json) return null;
   try {
     return safeCode((JSON.parse(json) as { code?: unknown }).code);
@@ -132,7 +132,7 @@ function errorCode(json: string | null): string | null {
  * Cause du manque d'un examen livré incomplet ; « unknown » pour une étape d'avant la cause. Un
  * examen annulé par l'étudiant après livraison n'est pas incomplet par panne : il ne compte pas.
  */
-function shortfallCause(json: string | null): string | null {
+export function shortfallCause(json: string | null): string | null {
   if (!json) return null;
   try {
     const info = JSON.parse(json) as { key?: unknown; cause?: unknown };

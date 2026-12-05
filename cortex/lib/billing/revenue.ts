@@ -280,7 +280,12 @@ export async function totalRevenue(opts: { since?: string; excludeUserIds?: stri
   return sumRevenue(rows);
 }
 
-export type UserPayment = { userId: string; kind: PaymentKind; paidAt: string; grossUsd: number; netUsd: number };
+export type UserPayment = {
+  userId: string; kind: PaymentKind; paidAt: string; grossUsd: number; netUsd: number;
+  /** Détail pour la console admin : montant facturé (devise d'origine), taxes, frais Stripe (Billing compris),
+   *  remboursé ou contesté, et base du MRR (hors taxes, part remboursée ou contestée déduite), en dollars. */
+  sourceId: string; amountCents: number; currency: string; taxUsd: number; feeUsd: number; refundedUsd: number; basisUsd: number;
+};
 
 /**
  * Chaque paiement encaissé (mode de la clé Stripe posée), en dollars, brut et net — le net
@@ -289,14 +294,22 @@ export type UserPayment = { userId: string; kind: PaymentKind; paidAt: string; g
  */
 export async function listUserPayments(): Promise<UserPayment[]> {
   const mode = livemodeFilter();
-  const rows = await authAll<Row & { user_id: string; paid_at: string }>(
-    `SELECT p.user_id, p.paid_at, ${ROW_COLUMNS} ${ROWS_FROM} WHERE 1 = 1${mode.sql}`, ...mode.params,
+  const rows = await authAll<Row & { source_id: string; user_id: string; paid_at: string }>(
+    `SELECT p.source_id, p.user_id, p.paid_at, ${ROW_COLUMNS} ${ROWS_FROM} WHERE 1 = 1${mode.sql}`, ...mode.params,
   );
   return rows.map((r) => {
     const rate = usdPerUnit(r.currency) ?? 0;
+    const amount = Number(r.amount_cents);
+    const lost = Math.min(Math.max(0, amount), Math.max(0, Number(r.refunded_cents ?? 0)) + Math.max(0, Number(r.disputed_cents ?? 0)));
+    const kept = amount - lost;
+    const keptExTax = amount > 0 ? kept - (Number(r.tax_cents) * kept) / amount : 0;
+    const usd = (cents: number) => round6((cents * rate) / 100);
     return {
       userId: r.user_id, kind: r.kind === "pack" ? "pack" : "subscription", paidAt: String(r.paid_at),
-      grossUsd: round6((Number(r.amount_cents) * rate) / 100), netUsd: round6((rowNetCents(r) * rate) / 100),
+      grossUsd: usd(amount), netUsd: usd(rowNetCents(r)),
+      sourceId: r.source_id, amountCents: amount, currency: String(r.currency).toLowerCase(),
+      taxUsd: usd(Number(r.tax_cents)), feeUsd: usd(keptExTax - rowNetCents(r)),
+      refundedUsd: usd(lost), basisUsd: usd(keptExTax),
     };
   });
 }

@@ -44,7 +44,8 @@ function Body({ children }: { children: React.ReactNode }) {
 // /verify-request, /signout : visiteur sans session (lien envoyé, déconnexion en cours).
 // /whats-on-my-exam : outil gratuit sans compte (lib/exam-topics), page et résultats partageables.
 // /bienvenue : intro du premier login, plein écran (connectée, mais hors coquille).
-const BARE_ROUTES = ["/login", "/oauth", "/verify-request", "/signout", "/whats-on-my-exam", "/bienvenue"];
+// /admin : console du propriétaire, sa propre coquille (app/admin/layout.tsx).
+const BARE_ROUTES = ["/login", "/oauth", "/verify-request", "/signout", "/whats-on-my-exam", "/bienvenue", "/admin"];
 
 export function AppShell({ children, legal, legalEnglish, contact }: {
   children: React.ReactNode; legal?: LegalLinks; legalEnglish?: string | null; contact?: string;
