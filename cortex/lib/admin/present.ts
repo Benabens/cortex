@@ -89,6 +89,7 @@ export function niceTicks(values: number[], { count = 4, integer = false }: { co
   const step = Math.max(integer ? 1 : 0, steps.find((s) => s >= raw) ?? 10 * mag);
   const start = Math.floor(lo / step) * step;
   const out: number[] = [];
-  for (let v = start; v < hi + step * 0.999; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  // `|| 0` : le cumul des pas peut finir à -0, que Intl affiche « -0 ».
+  for (let v = start; v < hi + step * 0.999; v += step) out.push(Math.round(v * 1e6) / 1e6 || 0);
   return out;
 }

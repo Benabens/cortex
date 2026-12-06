@@ -35,6 +35,8 @@ test("graduations rondes, zéro compris", () => {
   assert.deepEqual(niceTicks([0, 0, 0]), [0, 1]);
   assert.deepEqual(niceTicks([-12, 40]), [-20, 0, 20, 40]);
   assert.deepEqual(niceTicks([0, 0.5, 1]), [0, 0.25, 0.5, 0.75, 1]);
+  // Un axe qui passe sous zéro ne doit pas afficher « −0 » (le cumul des pas flottants frôle 0 par en dessous).
+  assert.ok(niceTicks([-0.3, 0.1]).every((v) => !Object.is(v, -0)));
 });
 
 test("un axe de comptes n'a que des graduations entières (jamais « 3 » pour 2,5)", () => {

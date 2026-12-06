@@ -5,6 +5,7 @@ import { dbDriverName, q } from "@/db/q";
 import { createHash } from "node:crypto";
 import { RULE_LABELS, RULES, watchedRules, type AlertSettings, type RuleKey, type Thresholds } from "@/lib/admin/alert-settings";
 import { failureCheck, FINISHED, isStuck } from "@/lib/admin/job-rules";
+import { counted } from "@/lib/admin/present";
 import { DELTA_CENTI } from "@/lib/billing/credits";
 import { GENERATION_DEBIT_SQL } from "@/lib/billing/usage";
 import { claimOnce, forgetClaims, releaseClaim, settleClaim } from "@/lib/claim-once";
@@ -257,7 +258,6 @@ const credits = (centi: number) => {
   const c = centi / 100;
   return `${Number.isInteger(c) ? c : c.toFixed(1).replace(".", ",")} crédit${Math.abs(c) >= 2 ? "s" : ""}`;
 };
-const plural = (n: number, one: string, many: string) => `${n} ${n >= 2 ? many : one}`;
 const mins = (x: number) => `${Math.round(x)} min`;
 
 /** « llm_timeout × 2, spend_cap × 1 » : causes des examens incomplets, la plus fréquente d'abord. */
@@ -297,7 +297,7 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alert
     const codes = new Map<string, number>();
     for (const j of failed) codes.set(j.code ?? "inconnu", (codes.get(j.code ?? "inconnu") ?? 0) + 1);
     const top = [...codes].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${c} × ${n}`).join(", ");
-    alerts.push({ key: "fail_rate", text: `Taux d'échec : ${plural(failed.length, "échec", "échecs")} sur ${gens.length} jobs (${pct(failed.length / gens.length)}). Codes : ${top}.` });
+    alerts.push({ key: "fail_rate", text: `Taux d'échec : ${counted(failed.length, "échec", "échecs")} sur ${gens.length} jobs (${pct(failed.length / gens.length)}). Codes : ${top}.` });
   }
 
   const exams = recent.filter((j) => EXAMS.has(j.type) && j.status === "done");
@@ -309,7 +309,7 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alert
   const refunds = f.ledger.refunds.filter((r) => r.at >= since);
   if (t.refundsMin > 0 && refunds.length >= t.refundsMin) {
     const total = refunds.reduce((s, r) => s + r.centi, 0);
-    alerts.push({ key: "refunds", text: `Remboursements : ${plural(refunds.length, "remboursement automatique", "remboursements automatiques")} (${credits(total)}).` });
+    alerts.push({ key: "refunds", text: `Remboursements : ${counted(refunds.length, "remboursement automatique", "remboursements automatiques")} (${credits(total)}).` });
   }
 
   // Médiane de chaque type sur les 7 jours lus : un seul job lent ne la déplace pas.
@@ -321,7 +321,7 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alert
     const slow = recent.filter((j) => j.type === type && m > 0 && minutes(j) > t.slowFactor * m);
     if (slow.length) {
       const worst = Math.max(...slow.map(minutes));
-      alerts.push({ key: "slow", text: `Durée : ${type} : ${plural(slow.length, "job", "jobs")} de ${mins(worst)}${slow.length > 1 ? " au plus" : ""}, médiane ${mins(m)}.` });
+      alerts.push({ key: "slow", text: `Durée : ${type} : ${counted(slow.length, "job", "jobs")} de ${mins(worst)}${slow.length > 1 ? " au plus" : ""}, médiane ${mins(m)}.` });
     }
   }
 
@@ -344,7 +344,7 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alert
   const stuck = f.jobs.filter((j) => isStuck(j, now.getTime(), t.stuckMinutes));
   if (stuck.length) {
     const types = [...new Set(stuck.map((j) => j.type))].join(", ");
-    alerts.push({ key: "stuck", text: `Bloqués : ${plural(stuck.length, "job", "jobs")} sans avancer depuis plus de ${t.stuckMinutes} min (${types}).` });
+    alerts.push({ key: "stuck", text: `Bloqués : ${counted(stuck.length, "job", "jobs")} sans avancer depuis plus de ${t.stuckMinutes} min (${types}).` });
   }
 
   const free = await volumeFree();
@@ -362,7 +362,7 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alert
   if (f.skippedTenants) {
     for (const rule of JOB_RULES) {
       if (!alerts.some((a) => a.key === rule) && !unmeasured.some((u) => u.rule === rule)) {
-        unmeasured.push({ rule, why: `${plural(f.skippedTenants, "cours illisible", "cours illisibles")}, lecture partielle`, unreadable: true });
+        unmeasured.push({ rule, why: `${counted(f.skippedTenants, "cours illisible", "cours illisibles")}, lecture partielle`, unreadable: true });
       }
     }
   }
@@ -382,7 +382,7 @@ async function cockpitAlerts(now: Date, t: Thresholds): Promise<RuleReading> {
     const facts = await readAdminFacts();
     const alerts: RuleAlert[] = [];
     for (const a of evaluateAlerts({ ...facts, now: now.getTime() }, t)) {
-      if (a.key === "paying_loss") alerts.push({ key: "paying_loss", text: `Compte à perte : ${plural(a.count ?? 0, "compte payant a", "comptes payants ont")} coûté plus en modèle que l'encaissé net.` });
+      if (a.key === "paying_loss") alerts.push({ key: "paying_loss", text: `Compte à perte : ${counted(a.count ?? 0, "compte payant a", "comptes payants ont")} coûté plus en modèle que l'encaissé net.` });
       if (a.key === "cap") alerts.push({ key: "cap", text: `Plafond IA : ${pct(a.value ?? 0)} de SPEND_CAP_USD dépensés ce mois${a.severity === "critical" ? ", plafond atteint" : ""}.` });
     }
     const unmeasured = facts.unreadable.length ? silent(`lecture impossible : ${facts.unreadable.join(", ")}`, true, alerts) : [];
@@ -398,7 +398,7 @@ async function cockpitAlerts(now: Date, t: Thresholds): Promise<RuleReading> {
 async function allRuleAlerts(f: Facts, now: Date, t: Thresholds): Promise<RuleReading> {
   const cockpit = await cockpitAlerts(now, t);
   const digest = await digestAlerts(f, now, t);
-  const unreadable = [...cockpit.unreadable, ...(f.skippedTenants ? [plural(f.skippedTenants, "cours (jobs)", "cours (jobs)")] : [])];
+  const unreadable = [...cockpit.unreadable, ...(f.skippedTenants ? [counted(f.skippedTenants, "cours (jobs)", "cours (jobs)")] : [])];
   return { alerts: [...cockpit.alerts, ...digest.alerts], unreadable, unmeasured: [...cockpit.unmeasured, ...digest.unmeasured] };
 }
 
@@ -516,7 +516,7 @@ const incompleteLine = (w: Weekly) =>
 function weeklyText(w: Weekly, f: Facts, empty = "Aucun job cette semaine."): { text: string; rows: string[][][] } {
   if (!w.types.length) return { text: empty, rows: [] };
   const width = Math.max(6, ...w.types.map((s) => s.type.length + 2));
-  const volume = w.types.map((s) => [s.type, plural(s.jobs, "job", "jobs"), plural(s.delivered, "livré", "livrés"), plural(s.failed, "échec", "échecs")]);
+  const volume = w.types.map((s) => [s.type, counted(s.jobs, "job", "jobs"), counted(s.delivered, "livré", "livrés"), counted(s.failed, "échec", "échecs")]);
   const cost = w.types.map((s) => {
     const margin = s.billed ? billedUsd(s, f) - avg(s.costs) : null;
     return [s.type, `${usd(avg(s.costs))} moy.`, `${usd(quantile(s.costs, 0.95))} p95`, `${usd(Math.max(...s.costs))} max`,
@@ -618,7 +618,7 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
       return { status: "quiet", alerts };
     }
 
-    const n = plural(alerts.length, "alerte", "alertes");
+    const n = counted(alerts.length, "alerte", "alertes");
     const weekly = monday || manual;
     // La semaine couverte est celle qui vient de finir (les 7 jours avant ce lundi).
     const week = isoWeek(zurich(new Date(now.getTime() - 86_400_000)).day);
