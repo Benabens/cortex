@@ -7,7 +7,7 @@ import { Download, Play } from "lucide-react";
 import { useModKey } from "@/components/admin/mod-key";
 import { Button } from "@/components/ui/Button";
 import { resultCsv } from "@/lib/admin/csv";
-import { f } from "@/lib/admin/present";
+import { counted } from "@/lib/admin/present";
 import type { SqlPreset } from "@/lib/admin/sql-presets";
 import type { ExposedTable, SqlOutcome, SqlResult } from "@/lib/admin/sql-run";
 import { cn } from "@/lib/ux/cn";
@@ -20,8 +20,6 @@ const STAGE: Record<Extract<SqlOutcome, { ok: false }>["stage"], string> = {
 };
 
 type View = { kind: "idle" } | { kind: "done"; outcome: SqlOutcome } | { kind: "failed"; text: string };
-
-const plural = (n: number, one: string, many: string) => `${f.number(n, 0)} ${n > 1 ? many : one}`;
 
 /** Une colonne est numérique si toutes ses valeurs non nulles sont des nombres : alignée à droite. */
 const numericColumns = (r: SqlResult) =>
@@ -137,7 +135,7 @@ export function SqlConsole({ initial, presets, schema, urlMax }: {
             </Button>
             <kbd className="rounded border border-line px-1.5 py-0.5 font-data text-[0.7rem] text-ink-3">{mod} ↵</kbd>
             <p aria-live="polite" className="min-w-0 flex-1 text-[0.8rem] text-ink-3">
-              {pending ? "Lecture…" : result ? `${plural(result.rows.length, "ligne", "lignes")} · ${result.ms} ms` : ""}
+              {pending ? "Lecture…" : result ? `${counted(result.rows.length, "ligne", "lignes")} · ${result.ms} ms` : ""}
             </p>
             {result && result.rows.length > 0 && (
               <Button type="button" variant="ghost" size="sm" onClick={download}>

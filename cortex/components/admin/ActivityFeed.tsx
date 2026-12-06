@@ -103,10 +103,9 @@ export function ActivityFeed({ initial, generatedAt }: { initial: ActivityEvent[
                 <Icon className={cn("mt-0.5 size-4 shrink-0", e.kind === "failure" ? "text-danger-hi" : e.kind === "payment" ? "text-emerald-hi" : "text-ink-3")} strokeWidth={2} aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[0.8rem] text-ink-1">{e.email ?? e.userId}</p>
-                  <p className="text-[0.8rem] text-ink-3">
-                    {describe(e)}
-                    {e.kind === "failure" && e.code && <code className="ml-1.5 font-mono text-[0.7rem] text-ink-4">{e.code}</code>}
-                  </p>
+                  <p className="text-[0.8rem] text-ink-3">{describe(e)}</p>
+                  {/* Le code sur sa ligne : collé au texte, il coupait « Examen écrit » en deux. */}
+                  {e.kind === "failure" && e.code && <code className="block truncate font-mono text-[0.7rem] text-ink-4">{e.code}</code>}
                 </div>
                 <time dateTime={new Date(e.at).toISOString()} className="shrink-0 font-data text-[0.75rem] text-ink-4" suppressHydrationWarning>
                   {when(e.at, status.at)}

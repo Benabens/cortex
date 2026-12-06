@@ -297,13 +297,13 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alert
     const codes = new Map<string, number>();
     for (const j of failed) codes.set(j.code ?? "inconnu", (codes.get(j.code ?? "inconnu") ?? 0) + 1);
     const top = [...codes].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${c} × ${n}`).join(", ");
-    alerts.push({ key: "fail_rate", text: `Taux d'échec : ${plural(failed.length, "échec", "échecs")} sur ${gens.length} jobs (${pct(failed.length / gens.length)}) — codes : ${top}.` });
+    alerts.push({ key: "fail_rate", text: `Taux d'échec : ${plural(failed.length, "échec", "échecs")} sur ${gens.length} jobs (${pct(failed.length / gens.length)}). Codes : ${top}.` });
   }
 
   const exams = recent.filter((j) => EXAMS.has(j.type) && j.status === "done");
   const short = exams.filter((j) => j.shortfall);
   if (exams.length >= t.incompleteMinJobs && exams.length > 0 && short.length / exams.length > t.incompleteRate) {
-    alerts.push({ key: "incomplete", text: `Examens incomplets : ${short.length} sur ${exams.length} examens livrés (${pct(short.length / exams.length)}) — causes : ${causes(short)}.` });
+    alerts.push({ key: "incomplete", text: `Examens incomplets : ${short.length} sur ${exams.length} examens livrés (${pct(short.length / exams.length)}). Causes : ${causes(short)}.` });
   }
 
   const refunds = f.ledger.refunds.filter((r) => r.at >= since);

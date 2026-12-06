@@ -57,7 +57,7 @@ function StatusStrip({ checks }: { checks: InfraCheck[] }) {
               <span className="sr-only">{LEVEL_LABEL[c.level]} : </span>
               {c.value}
             </span>
-            <span className="truncate text-[0.72rem] text-ink-4" title={c.detail}>{c.detail}</span>
+            <span className="line-clamp-2 text-[0.72rem] text-ink-4" title={c.detail}>{c.detail}</span>
           </li>
         );
       })}
@@ -111,7 +111,7 @@ export default async function SantePage({ searchParams }: { searchParams: Promis
     const values = [h.outcomes.done[i], h.outcomes.failed[i]];
     return { ...bucketLabels(b, period.bucket), values, texts: values.map((v) => f.number(v, 0)), net: values[0] + values[1], netText: f.number(values[0] + values[1], 0) };
   });
-  const outcomeTicks = niceTicks([0, ...outcomeBuckets.map((b) => b.net)]).map((v) => ({ v, text: f.number(v, 0) }));
+  const outcomeTicks = niceTicks([0, ...outcomeBuckets.map((b) => b.net)], { integer: true }).map((v) => ({ v, text: f.number(v, 0) }));
   const finished = h.outcomes.done.reduce((a, b) => a + b, 0) + h.outcomes.failed.reduce((a, b) => a + b, 0);
   const latPoints: ChartPoint[] = period.buckets.map((b, i) => {
     const v = lat?.p95Series[i] ?? null;
@@ -122,7 +122,7 @@ export default async function SantePage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <header className="flex flex-col gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-ink-1">
             Santé technique

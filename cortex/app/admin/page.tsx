@@ -38,7 +38,7 @@ export default async function CockpitPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <header className="flex flex-col gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink-1">Cockpit</h1>
           <p className="mt-1 flex items-center gap-2 text-[0.8rem] text-ink-3">
@@ -104,7 +104,7 @@ function KpiStrip({ metrics, selected, params }: { metrics: CockpitMetric[]; sel
               <DeltaBadge delta={formatDelta(meta.kind, m.value, m.previous)} previous={formatValue(meta.kind, m.previous, true)} quiet={!m.value && !m.previous} />
             </div>
             <Sparkline values={m.series} mode={meta.mode} active={active} className="mt-1 h-7 w-full" />
-            <p className="truncate text-[0.72rem] text-ink-4">{meta.detail(m)}</p>
+            <p className="line-clamp-2 text-[0.72rem] text-ink-4">{meta.detail(m)}</p>
           </div>
         );
       })}
@@ -130,7 +130,7 @@ function MainChart({ metric, period, now }: { metric: CockpitMetric; period: Per
     };
   });
   const values = [...points.map((x) => x.v), ...points.map((x) => x.p)].filter((v): v is number => v !== null);
-  const ticks = niceTicks(meta.kind === "rate" ? [...values, 1] : values).map((v) => ({ v, text: formatValue(meta.kind, v, true) }));
+  const ticks = niceTicks(meta.kind === "rate" ? [...values, 1] : values, { integer: meta.kind === "count" }).map((v) => ({ v, text: formatValue(meta.kind, v, true) }));
   const delta = formatDelta(meta.kind, metric.value, metric.previous);
   return (
     <section aria-labelledby="courbe" className="min-w-0 rounded-md border border-line bg-surface-1 px-5 pt-4 pb-4">

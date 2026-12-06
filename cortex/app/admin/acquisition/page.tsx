@@ -71,7 +71,7 @@ export default async function AcquisitionPage({ searchParams }: { searchParams: 
       const p = period.compare ? prev[i] ?? null : null;
       return { ...lab, v: cur[i], vText: f.number(cur[i], 0), p, pText: p === null ? null : f.number(p, 0), pFull: period.compare ? bucketLabels(period.prevBuckets[i], period.bucket).full : null };
     });
-  const ticksOf = (xs: number[]) => niceTicks([0, ...xs]).map((v) => ({ v, text: f.number(v, 0) }));
+  const ticksOf = (xs: number[]) => niceTicks([0, ...xs], { integer: true }).map((v) => ({ v, text: f.number(v, 0) }));
 
   const steps = a.funnel.steps;
   const gen = steps.find((s) => s.key === "generation")!;
@@ -89,7 +89,7 @@ export default async function AcquisitionPage({ searchParams }: { searchParams: 
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <header className="flex flex-col gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink-1">Acquisition</h1>
           <p className="mt-1 flex items-center gap-2 text-[0.8rem] text-ink-3">
