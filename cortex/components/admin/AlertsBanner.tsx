@@ -19,9 +19,9 @@ function line(a: Alert, emails: Map<string, string | null>, spend: { monthUsd: n
     case "cap":
       return { text: `Dépense IA du mois à ${formatValue("rate", a.value ?? 0)} du plafond (${formatValue("money", spend.monthUsd)} sur ${formatValue("money", spend.capUsd)}).`, href: "/admin/revenus" };
     case "fail_rate":
-      return { text: `${n(a.count)} génération(s) en échec sur ${n(a.base)} en 24 h (${formatValue("rate", a.value ?? 0)}).`, href: "/admin/produit" };
+      return { text: `${n(a.count)} génération(s) en échec sur ${n(a.base)} en 24 h (${formatValue("rate", a.value ?? 0)}).`, href: "/admin/sante" };
     case "stuck":
-      return { text: `${n(a.count)} job(s) en cours sans signe de vie depuis plus d’une heure.`, href: "/admin/produit" };
+      return { text: `${n(a.count)} job(s) en cours sans signe de vie depuis plus d’une heure.`, href: "/admin/sante" };
     case "stripe_prices":
       return { text: "Clé Stripe posée mais aucun prix lu : l’intervalle des factures (mois ou année) vient de la formule actuelle du compte, à défaut du mois.", href: stripeHref, external: true };
     case "fx_default":

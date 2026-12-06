@@ -20,7 +20,12 @@ export function Panel({ id, title, source, aside, className, children }: {
   );
 }
 
-export type Figure = { key: string; label: string; value: string; detail?: string; source: string; muted?: boolean };
+export type Figure = {
+  key: string; label: string; value: string; detail?: string; source: string; muted?: boolean;
+  /** Seuil d'alerte franchi (page santé) : valeur colorée, et dite aux lecteurs d'écran. */
+  tone?: "warning" | "critical";
+};
+const TONE = { warning: { cls: "text-warning", say: "Attention" }, critical: { cls: "text-danger-hi", say: "Critique" } } as const;
 
 /** Colonnes en grand écran : une par chiffre (au plus 6), pas de case vide en bout de rangée. */
 const XL_COLS: Record<number, string> = { 1: "xl:grid-cols-1", 2: "xl:grid-cols-2", 3: "xl:grid-cols-3", 4: "xl:grid-cols-4", 5: "xl:grid-cols-5", 6: "xl:grid-cols-6" };
@@ -39,7 +44,10 @@ export function FigureStrip({ label, figures }: { label: string; figures: Figure
             {x.label}
             <SourceTip text={x.source} label={`Source : ${x.label}`} />
           </dt>
-          <dd className={cn("font-data text-[1.45rem] leading-tight font-semibold tracking-tight", x.muted ? "text-ink-3" : "text-ink-1")}>{x.value}</dd>
+          <dd className={cn("font-data text-[1.45rem] leading-tight font-semibold tracking-tight", x.tone ? TONE[x.tone].cls : x.muted ? "text-ink-3" : "text-ink-1")}>
+            {x.tone && <span className="sr-only">{TONE[x.tone].say} : </span>}
+            {x.value}
+          </dd>
           {x.detail && <dd className="truncate text-[0.72rem] text-ink-4" title={x.detail}>{x.detail}</dd>}
         </div>
       ))}

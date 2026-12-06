@@ -1,7 +1,7 @@
 /** CONSOLE ADMIN — mise en forme : écarts (points pour un taux, % sinon) et graduations rondes. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatDelta, formatValue, niceTicks } from "../lib/admin/present";
+import { formatDelta, formatValue, niceTicks, formatDuration } from "../lib/admin/present";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
 
@@ -33,4 +33,12 @@ test("graduations rondes, zéro compris", () => {
   assert.deepEqual(niceTicks([0, 0, 0]), [0, 1]);
   assert.deepEqual(niceTicks([-12, 40]), [-20, 0, 20, 40]);
   assert.deepEqual(niceTicks([0, 0.5, 1]), [0, 0.25, 0.5, 0.75, 1]);
+});
+
+test("durée lisible : secondes, minutes, heures, jours ; jamais de fausse précision", () => {
+  assert.deepEqual(
+    [12_000, 59_000, 90_000, 45 * 60_000, 2.5 * 3_600_000, 26 * 3_600_000, 9 * 86_400_000].map(formatDuration),
+    ["12 s", "59 s", "2 min", "45 min", "2,5 h", "1 j", "9 j"],
+  );
+  assert.equal(formatDuration(-5), "0 s");
 });

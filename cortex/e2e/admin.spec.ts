@@ -5,7 +5,7 @@ import { expectNoHorizontalScroll, loginPersona } from "./helpers";
  * Console admin (/admin) : le compte propriétaire (CORTEX_OWNER_EMAIL = owner@e2e.cortex.test
  * dans playwright.config) la lit ; tout autre compte reçoit un 404, pages comme API.
  */
-const PAGES = ["/admin", "/admin/revenus", "/admin/acquisition", "/admin/retention", "/admin/produit", "/admin/comptes"];
+const PAGES = ["/admin", "/admin/revenus", "/admin/acquisition", "/admin/retention", "/admin/produit", "/admin/comptes", "/admin/sante"];
 const APIS = ["/api/admin", "/api/admin/activity", "/api/admin/accounts/export"];
 
 test("le propriétaire lit le cockpit et ses pages, sans défilement de côté sur mobile", async ({ page }) => {
@@ -154,6 +154,25 @@ test("acquisition, rétention, produit : chaque chiffre a sa source, PostHog abs
     await page.goto(path);
     await expectNoHorizontalScroll(page);
   }
+});
+
+test("santé technique : composants, jobs en ce moment, latences, Sentry absent dit, déploiement", async ({ page }) => {
+  await loginPersona(page, "owner");
+  expect((await page.goto("/admin/sante?p=7d"))?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: /Santé technique/ })).toBeVisible();
+  const infra = page.getByRole("list", { name: "État de l'infrastructure" });
+  await expect(infra.getByRole("listitem")).toHaveCount(6);
+  await expect(infra.getByRole("button", { name: /^Source/ })).toHaveCount(6);
+  await expect(page.getByLabel("Jobs en ce moment").getByRole("button", { name: /^Source/ })).toHaveCount(6);
+  for (const name of ["Jobs terminés", "Latence du modèle (p95)", "Par type de job", "Latence par site d'appel", "Erreurs (Sentry)", "Déploiement"]) {
+    await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+  }
+  // Pas de jeton Sentry en e2e : la page nomme ce qui manque et le script qui le pose.
+  await expect(page.getByText(/SENTRY_API_TOKEN/)).toBeVisible();
+  await expect(page.getByText(/setup-sentry-console\.sh/)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/sante");
+  await expectNoHorizontalScroll(page);
 });
 
 test("un autre compte reçoit un 404 sur chaque page et chaque API", async ({ page }) => {

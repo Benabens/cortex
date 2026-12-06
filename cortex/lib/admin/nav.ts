@@ -3,7 +3,7 @@
  * CONSOLE ADMIN — les pages de la console : une seule table pour la barre latérale (client) et les
  * titres des pages (serveur).
  */
-import { Banknote, Funnel, Gauge, Repeat, Shapes, Users } from "lucide-react";
+import { Activity, Banknote, Funnel, Gauge, Repeat, Shapes, Users } from "lucide-react";
 
 export const ADMIN_NAV = [
   { href: "/admin", label: "Cockpit", icon: Gauge },
@@ -12,6 +12,7 @@ export const ADMIN_NAV = [
   { href: "/admin/retention", label: "Rétention", icon: Repeat },
   { href: "/admin/produit", label: "Produit", icon: Shapes },
   { href: "/admin/comptes", label: "Comptes", icon: Users },
+  { href: "/admin/sante", label: "Santé", icon: Activity },
 ] as const;
 
 export type AdminPath = (typeof ADMIN_NAV)[number]["href"];
