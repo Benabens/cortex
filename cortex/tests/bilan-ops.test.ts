@@ -225,7 +225,7 @@ test("examens livrés incomplets > 10 % sur au moins 5 examens → alerte, avec 
   const r = await run(TUESDAY);
   assert.equal(r.status, "sent", JSON.stringify(r));
   assert.equal(sent[0].subject, "Cortex — 1 alerte");
-  assert.match(sent[0].text, /Examens incomplets : 1 sur 9 examens livrés \(11 %\) — causes : llm_timeout × 1\./);
+  assert.match(sent[0].text, /Examens incomplets : 1 sur 9 examens livrés \(11 %\)\. Causes : llm_timeout × 1\./);
 });
 
 test("examens incomplets : sous 5 examens livrés, pas d'alerte ; un échec n'est pas un examen livré", async () => {

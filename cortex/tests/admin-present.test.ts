@@ -1,7 +1,7 @@
 /** CONSOLE ADMIN — mise en forme : écarts (points pour un taux, % sinon) et graduations rondes. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatDelta, formatValue, niceTicks, formatDuration } from "../lib/admin/present";
+import { counted, formatDelta, formatValue, niceTicks, formatDuration } from "../lib/admin/present";
 
 const sp = (s: string) => s.replace(/\s/g, " ");
 
@@ -25,6 +25,8 @@ test("valeurs : tiret quand rien n'est mesurable", () => {
   assert.equal(sp(formatValue("money", 0)), "0,00 $");
   assert.equal(sp(formatValue("money", 1234, true)), "1 234 $", "graduation d'axe : compacte, sans centimes");
   assert.equal(sp(formatValue("money", 2.5, true)), "2,50 $");
+  assert.equal(sp(formatValue("money", 300, true)), "300 $", "graduation ronde : pas de « ,00 »");
+  assert.match(sp(formatValue("money", -20, true)), /^[−-]20 \$$/);
   assert.equal(formatValue("rate", 0.5), "50 %".replace(" ", " "));
 });
 
@@ -33,6 +35,22 @@ test("graduations rondes, zéro compris", () => {
   assert.deepEqual(niceTicks([0, 0, 0]), [0, 1]);
   assert.deepEqual(niceTicks([-12, 40]), [-20, 0, 20, 40]);
   assert.deepEqual(niceTicks([0, 0.5, 1]), [0, 0.25, 0.5, 0.75, 1]);
+  // Un axe qui passe sous zéro ne doit pas afficher « −0 » (le cumul des pas flottants frôle 0 par en dessous).
+  assert.ok(niceTicks([-0.3, 0.1]).every((v) => !Object.is(v, -0)));
+});
+
+test("un axe de comptes n'a que des graduations entières (jamais « 3 » pour 2,5)", () => {
+  assert.deepEqual(niceTicks([0, 10], { integer: true }), [0, 5, 10]);
+  assert.deepEqual(niceTicks([0, 3], { integer: true }), [0, 1, 2, 3]);
+  assert.deepEqual(niceTicks([0, 0], { integer: true }), [0, 1]);
+  assert.ok(niceTicks([0, 13], { integer: true }).every(Number.isInteger));
+});
+
+test("un compte suivi de son nom accordé : singulier jusqu'à 1, pluriel dès 2", () => {
+  assert.equal(counted(0, "génération", "générations"), "0 génération");
+  assert.equal(counted(1, "génération", "générations"), "1 génération");
+  assert.equal(counted(10, "génération", "générations"), "10 générations");
+  assert.equal(sp(counted(1234, "compte", "comptes")), "1 234 comptes");
 });
 
 test("durée lisible : secondes, minutes, heures, jours ; jamais de fausse précision", () => {

@@ -1,7 +1,9 @@
 // i18n-allow-file: console interne du seul propriétaire (404 pour tout autre compte), en français
 import Link from "next/link";
+import { cn } from "@/lib/ux/cn";
 
-export type BarRow = { key: string; label: string; n: number; text: string; detail?: string; href?: string };
+/** `code` : libellé technique (code d'erreur), en chasse fixe comme dans le fil d'activité. */
+export type BarRow = { key: string; label: string; n: number; text: string; detail?: string; href?: string; code?: boolean };
 
 /** Liste classée à barres fines (sources, pays, méthodes) : libellé, valeur, barre relative au plus grand. */
 export function BarList({ rows, label, empty, limit = 8 }: { rows: BarRow[]; label: string; empty: string; limit?: number }) {
@@ -17,7 +19,7 @@ export function BarList({ rows, label, empty, limit = 8 }: { rows: BarRow[]; lab
             {r.href ? (
               <Link href={r.href} className="admin-link max-w-[65%] shrink-0 truncate text-ink-2">{r.label}</Link>
             ) : (
-              <span className="max-w-[65%] shrink-0 truncate text-ink-2" title={r.label}>{r.label}</span>
+              <span className={cn("max-w-[65%] shrink-0 truncate text-ink-2", r.code && "font-mono text-[0.75rem]")} title={r.label}>{r.label}</span>
             )}
             {/* Le libellé passe d'abord : sur un écran étroit, c'est le détail qui se coupe. */}
             <span className="flex min-w-0 items-baseline justify-end font-data text-ink-1">

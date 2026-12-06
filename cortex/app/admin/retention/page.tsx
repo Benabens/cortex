@@ -53,7 +53,7 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
     const p = period.compare ? r.prevSeries[i] ?? null : null;
     return { ...bucketLabels(t, period.bucket), v: r.series[i], vText: f.number(r.series[i], 0), p, pText: p === null ? null : f.number(p, 0), pFull: period.compare ? bucketLabels(period.prevBuckets[i], period.bucket).full : null };
   });
-  const ticks = niceTicks([0, ...r.series, ...r.prevSeries]).map((v) => ({ v, text: f.number(v, 0) }));
+  const ticks = niceTicks([0, ...r.series, ...r.prevSeries], { integer: true }).map((v) => ({ v, text: f.number(v, 0) }));
 
   const heat = (rows: CohortRow[], label: (row: CohortRow) => string): HeatRow[] =>
     [...rows].reverse().map((row) => ({ key: String(row.start), label: label(row), href: cohortHref(row.start, row.end), size: row.size, cells: row.cells }));
@@ -63,7 +63,7 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <header className="flex flex-col gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink-1">Rétention</h1>
           <p className="mt-1 flex items-center gap-2 text-[0.8rem] text-ink-3">

@@ -165,6 +165,10 @@ export function StackedBars({ title, series, buckets, ticks, partialLast, netLab
             </span>
           ))}
           {netMarker && <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-0.5 w-3 rounded-full bg-ink-1" />{netLabel}</span>}
+          {/* Même légende que TimeChart : la barre atténuée de droite n'est pas une baisse. */}
+          {partialLast && buckets.length > 0 && (
+            <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-[2px] bg-ink-2 opacity-50" />tranche en cours</span>
+          )}
           <span className="ml-auto rounded-sm text-ink-3 group-open:text-ink-1 hover:text-ink-1">
             <span className="group-open:hidden">Voir les valeurs</span>
             <span className="hidden group-open:inline">Masquer les valeurs</span>

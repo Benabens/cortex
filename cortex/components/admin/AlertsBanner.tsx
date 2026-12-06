@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Info, OctagonAlert, TriangleAlert } from "lucide-react";
 import type { Alert } from "@/lib/admin/alerts";
-import { f, formatValue } from "@/lib/admin/present";
+import { counted, f, formatValue, isPlural } from "@/lib/admin/present";
 import { cn } from "@/lib/ux/cn";
 
 type Line = { text: string; href?: string; external?: boolean };
@@ -10,24 +10,26 @@ type Line = { text: string; href?: string; external?: boolean };
 function line(a: Alert, emails: Map<string, string | null>, spend: { monthUsd: number; capUsd: number | null }, stripeHref: string): Line {
   const n = (x?: number) => f.number(x ?? 0, 0);
   const who = (a.users ?? []).slice(0, 3).map((id) => emails.get(id) ?? id).join(", ");
-  const more = (a.users?.length ?? 0) > 3 ? ` et ${n((a.users?.length ?? 0) - 3)} autre(s)` : "";
+  const others = (a.users?.length ?? 0) - 3;
+  const more = others > 0 ? ` et ${counted(others, "autre", "autres")}` : "";
+  const many = isPlural(a.count ?? 0); // accord des verbes, même seuil que counted()
   switch (a.key) {
     case "sources_unreadable":
       return { text: `Lecture impossible : ${(a.sources ?? []).join(", ")}. Les chiffres qui en dépendent sont incomplets (détail dans les journaux, admin.read_failed).` };
     case "paying_loss":
-      return { text: `${n(a.count)} compte(s) qui ont payé ont coûté plus en IA que leur encaissé net : ${who}${more}.`, href: "/admin/comptes" };
+      return { text: `${counted(a.count ?? 0, "compte", "comptes")} qui ${many ? "ont payé ont" : "a payé a"} coûté plus en IA que ${many ? "leur" : "son"} encaissé net : ${who}${more}.`, href: "/admin/comptes" };
     case "cap":
       return { text: `Dépense IA du mois à ${formatValue("rate", a.value ?? 0)} du plafond (${formatValue("money", spend.monthUsd)} sur ${formatValue("money", spend.capUsd)}).`, href: "/admin/revenus" };
     case "fail_rate":
-      return { text: `${n(a.count)} génération(s) en échec sur ${n(a.base)} en 24 h (${formatValue("rate", a.value ?? 0)}).`, href: "/admin/sante" };
+      return { text: `${counted(a.count ?? 0, "génération", "générations")} en échec sur ${n(a.base)} en 24 h (${formatValue("rate", a.value ?? 0)}).`, href: "/admin/sante" };
     case "stuck":
-      return { text: `${n(a.count)} job(s) en cours sans signe de vie depuis plus d’une heure.`, href: "/admin/sante" };
+      return { text: `${counted(a.count ?? 0, "job", "jobs")} en cours sans signe de vie depuis plus d’une heure.`, href: "/admin/sante" };
     case "stripe_prices":
       return { text: "Clé Stripe posée mais aucun prix lu : l’intervalle des factures (mois ou année) vient de la formule actuelle du compte, à défaut du mois.", href: stripeHref, external: true };
     case "fx_default":
-      return { text: `FX_USD_JSON absent : ${n(a.count)} paiement(s) hors dollars convertis au pair (1 € = 1 $) dans les revenus et la marge.` };
+      return { text: `FX_USD_JSON absent : ${counted(a.count ?? 0, "paiement", "paiements")} hors dollars ${many ? "convertis" : "converti"} au pair (1 € = 1 $) dans les revenus et la marge.` };
     case "jobs_unreadable":
-      return { text: `Jobs illisibles dans ${n(a.count)} tenant(s) sur ${n(a.base)} : volumes et échecs sous-estimés.` };
+      return { text: `Jobs illisibles dans ${counted(a.count ?? 0, "cours", "cours")} sur ${n(a.base)} : volumes et échecs sous-estimés.` };
   }
 }
 

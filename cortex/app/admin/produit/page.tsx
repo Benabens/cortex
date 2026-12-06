@@ -19,7 +19,7 @@ export const metadata = { title: adminTitle("/admin/produit") };
 
 type Params = Record<string, string | string[] | undefined>;
 
-const GEN_SRC = "Postgres : gen_events (une ligne par génération lancée, avec son canal web ou assistant ; ni les aides — indice, correction, entraînement, figure — ni la préparation d'un cours), comptes clients";
+const GEN_SRC = "Postgres : gen_events (une ligne par génération lancée, avec son canal web ou assistant ; ni les aides, c'est-à-dire indice, correction, entraînement et figure, ni la préparation d'un cours), comptes clients";
 const JOB_SRC = "Postgres : table jobs de chaque cours (tous les tenants), jobs terminés dans la période, comptes clients";
 const FAMILY_STYLE: Record<ProductKind, { label: string; color: string }> = {
   exam: { label: "Examens écrits", color: "var(--color-fam-exam)" },
@@ -55,12 +55,12 @@ export default async function ProduitPage({ searchParams }: { searchParams: Prom
     const total = values.reduce((a, b) => a + b, 0);
     return { ...bucketLabels(t, period.bucket), values, texts: values.map((v) => f.number(v, 0)), net: total, netText: f.number(total, 0) };
   });
-  const ticks = niceTicks([0, ...buckets.map((b) => b.net)]).map((v) => ({ v, text: f.number(v, 0) }));
+  const ticks = niceTicks([0, ...buckets.map((b) => b.net)], { integer: true }).map((v) => ({ v, text: f.number(v, 0) }));
   const channelBuckets: StackBucket[] = period.buckets.map((t, i) => {
     const values = [r.channel.web[i], r.channel.mcp[i]];
     return { ...bucketLabels(t, period.bucket), values, texts: values.map((v) => f.number(v, 0)), net: values[0] + values[1], netText: f.number(values[0] + values[1], 0) };
   });
-  const channelTicks = niceTicks([0, ...channelBuckets.map((b) => b.net)]).map((v) => ({ v, text: f.number(v, 0) }));
+  const channelTicks = niceTicks([0, ...channelBuckets.map((b) => b.net)], { integer: true }).map((v) => ({ v, text: f.number(v, 0) }));
 
   const finished = r.jobs.reduce((s, j) => s + j.finished, 0);
   const failed = r.jobs.reduce((s, j) => s + j.failed, 0);
@@ -69,7 +69,7 @@ export default async function ProduitPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <header className="flex flex-col gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink-1">Produit</h1>
           <p className="mt-1 flex items-center gap-2 text-[0.8rem] text-ink-3">
@@ -153,7 +153,7 @@ export default async function ProduitPage({ searchParams }: { searchParams: Prom
             <BarList
               label="Échecs par cause"
               empty="Aucun échec sur la période."
-              rows={r.failures.map((c) => ({ key: c.code ?? "", label: c.code ?? "sans code", n: c.n, text: f.number(c.n, 0), detail: c.types.map(kindLabel).join(", ") }))}
+              rows={r.failures.map((c) => ({ key: c.code ?? "", label: c.code ?? "sans code", code: c.code !== null, n: c.n, text: f.number(c.n, 0), detail: c.types.map(kindLabel).join(", ") }))}
             />
           )}
         </Panel>

@@ -48,7 +48,7 @@ export function FigureStrip({ label, figures }: { label: string; figures: Figure
             {x.tone && <span className="sr-only">{TONE[x.tone].say} : </span>}
             {x.value}
           </dd>
-          {x.detail && <dd className="truncate text-[0.72rem] text-ink-4" title={x.detail}>{x.detail}</dd>}
+          {x.detail && <dd className="line-clamp-2 text-[0.72rem] text-ink-4" title={x.detail}>{x.detail}</dd>}
         </div>
       ))}
     </dl>

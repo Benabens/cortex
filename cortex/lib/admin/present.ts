@@ -12,10 +12,15 @@ export type ValueKind = "money" | "count" | "rate";
 export function formatValue(kind: ValueKind, v: number | null, compact = false): string {
   if (v === null || !Number.isFinite(v)) return "—";
   if (kind === "rate") return `${f.number(v * 100, compact || v === 0 || v === 1 ? 0 : 1)} %`;
-  // Au centime près, deux décimales fixes (colonnes alignées) ; compact (graduations) : arrondi.
-  if (kind === "money") return compact && Math.abs(v) >= 1000 ? `${f.number(v, 0)} $` : `${f.number(v, 2, 2)} $`;
+  // Au centime près, deux décimales fixes (colonnes alignées) ; compact (graduations) : sans centimes
+  // dès que la graduation est ronde ou grande.
+  if (kind === "money") return compact && (Number.isInteger(v) || Math.abs(v) >= 1000) ? `${f.number(v, 0)} $` : `${f.number(v, 2, 2)} $`;
   return f.number(v, 0);
 }
+
+/** « 1 génération », « 10 générations » : singulier jusqu'à 1 (règle française), jamais « génération(s) ». */
+export const isPlural = (n: number) => n >= 2;
+export const counted = (n: number, one: string, many: string) => `${f.number(n, 0)} ${isPlural(n) ? many : one}`;
 
 export type Delta = { text: string; tone: "up" | "down" | "flat" | "new"; aria: string };
 
@@ -70,17 +75,22 @@ export function rangeLabel(p: Period, now: number): string {
   return `du ${day(p.start)} au ${day(now)}`;
 }
 
-/** Graduations « rondes » de 0 (ou du minimum négatif) au maximum : 1, 2 ou 5 × 10^n. */
-export function niceTicks(values: number[], count = 4): number[] {
+/**
+ * Graduations « rondes » de 0 (ou du minimum négatif) au maximum : 1, 2, 2,5 ou 5 × 10^n.
+ * `integer` (un axe de comptes) : ni 2,5 ni pas sous 1, sinon « 2,5 » s'afficherait « 3 ».
+ */
+export function niceTicks(values: number[], { count = 4, integer = false }: { count?: number; integer?: boolean } = {}): number[] {
   const finite = values.filter((v) => Number.isFinite(v));
   const lo = Math.min(0, ...finite);
   const hi = Math.max(0, ...finite);
   if (hi === lo) return hi === 0 ? [0, 1] : [Math.min(0, lo), Math.max(0, hi)];
   const raw = (hi - lo) / count;
   const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
+  const steps = (integer ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10]).map((m) => m * mag);
+  const step = Math.max(integer ? 1 : 0, steps.find((s) => s >= raw) ?? 10 * mag);
   const start = Math.floor(lo / step) * step;
   const out: number[] = [];
-  for (let v = start; v < hi + step * 0.999; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  // `|| 0` : le cumul des pas peut finir à -0, que Intl affiche « -0 ».
+  for (let v = start; v < hi + step * 0.999; v += step) out.push(Math.round(v * 1e6) / 1e6 || 0);
   return out;
 }
