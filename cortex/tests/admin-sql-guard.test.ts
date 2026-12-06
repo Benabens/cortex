@@ -34,9 +34,9 @@ test("un mot interdit dans une chaîne, un commentaire ou un nom entre guillemet
   const ok = (sql: string) => assert.equal(checkReadOnlySql(sql, HIDDEN).ok, true, sql);
   ok("SELECT 'delete; drop table users' AS texte FROM users");
   ok("SELECT count(*) AS n -- puis delete\nFROM users");
-  ok("SELECT /* update /* imbriqué */ */ id FROM users");
+  ok("SELECT /* update ; delete */ id FROM users");
   ok("SELECT \"update\" FROM (SELECT 1 AS \"update\") t");
-  ok("SELECT $$ ; insert $$ AS t, E'it\\'s ; ok' AS u");
+  ok("SELECT 'it''s ; insert' AS t FROM users");
   ok("SELECT substr(created_at, 1, 10) AS jour, count(*) FROM users GROUP BY 1 ORDER BY 1");
   ok("SELECT pg_size_pretty(1024::bigint), pg_typeof(1)");
   ok("SELECT comment, owner, lock, set FROM (SELECT 1 AS comment, 2 AS owner, 3 AS lock, 4 AS set) t");
@@ -71,3 +71,26 @@ test("les tables système et les tables non exposées sont refusées, même entr
   // Juste après AS, c'est un nom donné par la requête, pas une table.
   assert.equal(checkReadOnlySql("SELECT count(*) AS accounts FROM users", HIDDEN).ok, true);
 });
+
+test("ce que Postgres et SQLite lisent autrement est refusé : rien ne se cache derrière un faux commentaire ou une fausse chaîne", () => {
+  const hidden = new Set(["oauth_tokens", "accounts"]);
+  const no = (sql: string) => assert.equal(checkReadOnlySql(sql, hidden).ok, false, sql);
+  // « -- » se ferme aussi sur \r en Postgres.
+  no("SELECT 1 --\r; COMMIT; UPDATE users SET email = 'x'; --");
+  no("SELECT --\rquery_to_xml('select 1', true, false, '') AS x");
+  // SQLite n'imbrique pas les commentaires.
+  no("SELECT 1 /* /* */ , (SELECT token_hash FROM oauth_tokens) AS t -- */");
+  // Identifiants SQLite [x] et `x`, chaînes dollar et E'…'.
+  no("SELECT 1 AS [a'], (SELECT token_hash FROM oauth_tokens) AS [b']");
+  no("SELECT 1 AS `a'`, (SELECT token_hash FROM oauth_tokens) AS `b'`");
+  no("SELECT $a$, (SELECT token_hash FROM oauth_tokens), $a$");
+  no("SELECT E'\\', (SELECT token_hash FROM oauth_tokens) AS t, ''");
+  // Nom de table entre apostrophes (SQLite), qualifié par son schéma.
+  no("SELECT * FROM 'oauth_tokens'");
+  no("SELECT * FROM main.accounts");
+  no("SELECT * FROM public.oauth_tokens");
+  no('SELECT * FROM "public"."accounts"');
+  // Les nombres restent lisibles.
+  assert.equal(checkReadOnlySql("SELECT 1.5, .5, 1e3, 0x1F, u.created_at FROM users u", hidden).ok, true);
+});
+

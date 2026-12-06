@@ -4,7 +4,7 @@ import { runWithUser } from "@/db/context";
 import { dbDriverName, q } from "@/db/q";
 import { createHash } from "node:crypto";
 import { RULE_LABELS, RULES, watchedRules, type AlertSettings, type RuleKey, type Thresholds } from "@/lib/admin/alert-settings";
-import { failRate, FINISHED as TERMINAL, isStuck } from "@/lib/admin/job-rules";
+import { failureCheck, FINISHED, isStuck } from "@/lib/admin/job-rules";
 import { DELTA_CENTI } from "@/lib/billing/credits";
 import { GENERATION_DEBIT_SQL } from "@/lib/billing/usage";
 import { claimOnce, forgetClaims, releaseClaim, settleClaim } from "@/lib/claim-once";
@@ -91,7 +91,6 @@ export type JobRow = {
 type RawJob = { type: string; status: string; created_at: string; updated_at: string; heartbeat_at: string | null; error_json: string | null; step_json: string | null; credit_ref: string | null };
 
 const JOB_COLUMNS = `type, status, created_at, updated_at, heartbeat_at, error_json, step_json, credit_ref`;
-/** États où un worker travaille (lib/jobs ACTIVE_STATES, la file en moins). */
 /** Examens blancs : les seuls jobs qui peuvent être livrés incomplets. */
 const EXAMS = new Set(["exam", "qcm"]);
 
@@ -290,10 +289,10 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alert
   const since = now.getTime() - 86_400_000;
   const alerts: RuleAlert[] = [];
   const unmeasured: Unmeasured[] = [];
-  const recent = f.jobs.filter((j) => TERMINAL.has(j.status) && j.updated >= since);
+  const recent = f.jobs.filter((j) => FINISHED.has(j.status) && j.updated >= since);
 
   // Même règle que le bandeau de la console (lib/admin/job-rules) : les deux ne divergent pas.
-  const { base: gens, failed, breach } = failRate(f.jobs, now.getTime(), t);
+  const { base: gens, failed, breach } = failureCheck(f.jobs, now.getTime(), t);
   if (breach) {
     const codes = new Map<string, number>();
     for (const j of failed) codes.set(j.code ?? "inconnu", (codes.get(j.code ?? "inconnu") ?? 0) + 1);
@@ -315,7 +314,7 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alert
 
   // Médiane de chaque type sur les 7 jours lus : un seul job lent ne la déplace pas.
   const byType = new Map<string, number[]>();
-  for (const j of f.jobs) if (TERMINAL.has(j.status)) byType.set(j.type, [...(byType.get(j.type) ?? []), minutes(j)]);
+  for (const j of f.jobs) if (FINISHED.has(j.status)) byType.set(j.type, [...(byType.get(j.type) ?? []), minutes(j)]);
   for (const [type, ds] of byType) {
     if (ds.length < t.slowMinJobs) continue;
     const m = median(ds);
@@ -451,7 +450,7 @@ function weeklyStats(f: Facts, since: number): Weekly {
   const byType = new Map<string, TypeStats>();
   const touched = new Set<string>();
   for (const j of f.jobs) {
-    if (!TERMINAL.has(j.status) || j.updated < since) continue;
+    if (!FINISHED.has(j.status) || j.updated < since) continue;
     const s = byType.get(j.type) ?? { type: j.type, jobs: 0, delivered: 0, failed: 0, costs: [], netCenti: [], debitCenti: [], durations: [], billed: false };
     s.jobs++;
     if (j.status === "done") s.delivered++;

@@ -7,6 +7,10 @@
  *
  * Les chaînes, les identifiants entre guillemets et les commentaires sont lus comme tels : un mot
  * interdit dans une chaîne ne gêne pas, un nom de fonction entre guillemets ne passe pas.
+ *
+ * Le garde ne lit que ce que Postgres et SQLite lisent de la même façon ; le reste est refusé plutôt
+ * que deviné (sinon un bout de requête que le garde croit commenté serait du code pour la base) :
+ * commentaires imbriqués, chaînes « dollar » et E'…', identifiants [x] et `x`, échappements U&.
  */
 
 export type SqlCheck = { ok: true; sql: string } | { ok: false; reason: string };
@@ -48,19 +52,16 @@ function lex(sql: string): Token[] | string {
     const c = sql[i];
     if (/\s/.test(c)) { i++; continue; }
     if (c === "-" && sql[i + 1] === "-") {
-      while (i < n && sql[i] !== "\n") i++;
+      // Postgres ferme « -- » sur \n comme sur \r : s'arrêter au premier des deux.
+      while (i < n && sql[i] !== "\n" && sql[i] !== "\r") i++;
       continue;
     }
     if (c === "/" && sql[i + 1] === "*") {
-      // Postgres imbrique les commentaires de bloc : on compte la profondeur.
-      let depth = 1;
-      i += 2;
-      while (i < n && depth > 0) {
-        if (sql[i] === "/" && sql[i + 1] === "*") { depth++; i += 2; }
-        else if (sql[i] === "*" && sql[i + 1] === "/") { depth--; i += 2; }
-        else i++;
-      }
-      if (depth > 0) return "commentaire non fermé";
+      // Postgres imbrique les commentaires de bloc, SQLite non : un « /* » dedans est refusé.
+      const end = sql.indexOf("*/", i + 2);
+      if (end < 0) return "commentaire non fermé";
+      if (sql.slice(i + 2, end).includes("/*")) return "commentaires imbriqués refusés";
+      i = end + 2;
       continue;
     }
     if (c === "'") {
@@ -87,44 +88,26 @@ function lex(sql: string): Token[] | string {
       i = j + 1;
       continue;
     }
-    if (c === "$") {
-      // Chaîne « dollar » de Postgres : $$…$$ ou $balise$…$balise$ (un paramètre $1 n'a rien à faire ici).
-      const tag = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i));
-      if (!tag) return "« $ » inattendu";
-      const end = sql.indexOf(tag[0], i + tag[0].length);
-      if (end < 0) return "chaîne non fermée";
-      out.push({ kind: "string", text: sql.slice(i + tag[0].length, end) });
-      i = end + tag[0].length;
-      continue;
-    }
+    // $$…$$ (Postgres) est une variable pour SQLite ; [x] et `x` (SQLite) ne se lisent pas en Postgres.
+    if (c === "$") return "« $ » refusé (chaînes « dollar » et paramètres) : écris la chaîne entre apostrophes";
+    if (c === "[" || c === "]" || c === "`") return `« ${c} » refusé : mets les identifiants entre guillemets doubles`;
     if (/[A-Za-z_À-￿]/.test(c)) {
       let j = i + 1;
       while (j < n && /[A-Za-z0-9_$À-￿]/.test(sql[j])) j++;
       const word = sql.slice(i, j);
-      // E'…' : antislash d'échappement ; U&'…' ou U&"…" : échappements Unicode, refusés plutôt que décodés.
-      if ((word === "E" || word === "e") && sql[j] === "'") {
-        let k = j + 1;
-        for (;;) {
-          if (k >= n) return "chaîne non fermée";
-          if (sql[k] === "\\") { k += 2; continue; }
-          if (sql[k] === "'" && sql[k + 1] === "'") { k += 2; continue; }
-          if (sql[k] === "'") break;
-          k++;
-        }
-        out.push({ kind: "string", text: sql.slice(j + 1, k) });
-        i = k + 1;
-        continue;
-      }
+      // E'…' : l'antislash y échappe en Postgres, pas en SQLite ; U&'…' : échappements Unicode.
+      if ((word === "E" || word === "e") && sql[j] === "'") return "chaînes E'…' refusées : écris la chaîne sans échappement";
       if ((word === "U" || word === "u") && sql[j] === "&") return "échappements Unicode (U&) refusés";
       out.push({ kind: "word", text: word.toLowerCase() });
       i = j;
       continue;
     }
-    if (/[0-9.]/.test(c)) {
-      let j = i + 1;
-      while (j < n && /[0-9.eE_xXa-fA-F]/.test(sql[j])) j++;
-      out.push({ kind: "number", text: sql.slice(i, j) });
-      i = j;
+    // Un nombre commence par un chiffre (ou « . » suivi d'un chiffre) : `main.accounts` reste deux mots.
+    if (/[0-9]/.test(c) || (c === "." && /[0-9]/.test(sql[i + 1] ?? ""))) {
+      const m = /^(0[xX][0-9a-fA-F_]+|[0-9_]*\.?[0-9_]+(?:[eE][+-]?[0-9_]+)?|[0-9_]+\.)/.exec(sql.slice(i));
+      const len = m ? m[0].length : 1;
+      out.push({ kind: "number", text: sql.slice(i, i + len) });
+      i += len;
       continue;
     }
     out.push({ kind: "punct", text: c });
@@ -152,6 +135,10 @@ export function checkReadOnlySql(input: string, hidden: ReadonlySet<string>): Sq
 
   for (let k = 0; k < tokens.length; k++) {
     const t = tokens[k];
+    // SQLite lit `FROM 'jetons'` comme un nom de table : une chaîne qui nomme une table cachée est refusée.
+    if (t.kind === "string" && hidden.has(t.text.toLowerCase())) {
+      return { ok: false, reason: `« ${t.text} » nomme une table qui n'est pas exposée à la console, même entre apostrophes.` };
+    }
     if (t.kind !== "word" && t.kind !== "quoted") continue;
     const next = tokens[k + 1];
     const prev = tokens[k - 1];
@@ -162,11 +149,11 @@ export function checkReadOnlySql(input: string, hidden: ReadonlySet<string>): Sq
         return { ok: false, reason: "Lecture seulement : pas de verrou sur les lignes (FOR SHARE)." };
       }
     }
-    if (called && (SERVER_FUNCTIONS.has(t.text) || SERVER_PREFIXES.some((p) => t.text.startsWith(p)))) {
-      return { ok: false, reason: `« ${t.text} » : fonction du serveur refusée (fichiers, SQL dans une chaîne, verrous ou réglages).` };
-    }
     if (isSystemName(t.text) && !(called && SAFE_PG_FUNCTIONS.has(t.text))) {
       return { ok: false, reason: `« ${t.text} » : catalogues et fonctions du serveur hors d'atteinte ; seules les tables du produit se lisent.` };
+    }
+    if (called && isServerFunction(t.text)) {
+      return { ok: false, reason: `« ${t.text} » : fonction du serveur refusée (fichiers, SQL dans une chaîne, verrous ou réglages).` };
     }
     // Juste après AS vient un nom que la requête donne (colonne, sous-requête), jamais une table lue.
     const named = prev?.kind === "word" && prev.text === "as";

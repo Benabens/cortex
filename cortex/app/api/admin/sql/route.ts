@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PER_MINUTE = 30;
-let window: number[] = [];
+let recent: number[] = [];
 
 /**
  * Page « Données » : une requête en lecture seule (propriétaire seulement, même origine, JSON borné).
@@ -23,9 +23,9 @@ export const POST = withBodyLimit(async function POST(req: Request) {
   const sql = typeof body?.sql === "string" ? body.sql : null;
   if (sql === null || sql.length > MAX_SQL_CHARS * 2) return apiError(req, "admin_sql_missing", 400);
   const now = Date.now();
-  window = window.filter((t) => now - t < 60_000);
-  if (window.length >= PER_MINUTE) return apiError(req, "rate_limited", 429);
-  window.push(now);
+  recent = recent.filter((t) => now - t < 60_000);
+  if (recent.length >= PER_MINUTE) return apiError(req, "rate_limited", 429);
+  recent.push(now);
   const outcome = await runReadOnlySql(sql);
   await auditSqlQuery(gate.owner, sql, outcome);
   return NextResponse.json(outcome, { status: outcome.ok ? 200 : 422, headers: { "cache-control": "no-store" } });

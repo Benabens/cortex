@@ -240,14 +240,16 @@ test("données : une lecture rend un tableau, une écriture et une table de jeto
   await page.getByRole("button", { name: "CSV" }).click();
   expect((await download).suggestedFilename()).toMatch(/^cortex-requete-.*\.csv$/);
 
+  // L'annonceur de route de Next a aussi le rôle « alert » : on vise celle de la console.
+  const refusal = page.getByRole("alert").filter({ hasText: /\S/ });
   await editor.fill("WITH x AS (DELETE FROM users RETURNING id) SELECT * FROM x");
   await page.getByRole("button", { name: "Exécuter" }).click();
-  await expect(page.getByRole("alert")).toContainText("Refusée avant d'atteindre la base");
-  await expect(page.getByRole("alert")).toContainText("« delete »");
+  await expect(refusal).toContainText("Refusée avant d'atteindre la base");
+  await expect(refusal).toContainText("« delete »");
 
   await editor.fill("SELECT * FROM oauth_tokens");
   await page.getByRole("button", { name: "Exécuter" }).click();
-  await expect(page.getByRole("alert")).toContainText("n'est pas exposée");
+  await expect(refusal).toContainText("n'est pas exposée");
 
   // Un exemple lance sa requête ; la table « users » est listée avec ses colonnes, « accounts » non.
   await page.getByRole("button", { name: "Abonnements par plan et statut" }).click();
@@ -289,10 +291,37 @@ test("palette ⌘K : ouvrir, chercher, aller à une page en gardant la période 
   await page.keyboard.press("d");
   await expect(page.getByRole("heading", { level: 1, name: "Données" })).toBeVisible();
 
+  // Un exemple choisi depuis Données remplit l'éditeur et part ; le redemander relance.
+  const editor = page.getByLabel("Requête SQL");
+  for (let i = 0; i < 2; i++) {
+    await editor.fill("SELECT 1 AS rien");
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("inscriptions par jour");
+    await page.keyboard.press("Enter");
+    await expect(editor).toHaveValue(/FROM users/);
+    await expect(page.getByRole("region", { name: "Résultat de la requête" }).or(page.getByText(/Aucune ligne/))).toBeVisible();
+  }
+
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("?");
-  await expect(page.getByRole("dialog", { name: "Raccourcis clavier" })).toBeVisible();
+  const help = page.getByRole("dialog", { name: "Raccourcis clavier" });
+  await expect(help).toBeVisible();
+  // Retour aux commandes : le champ reprend le focus, on peut taper tout de suite.
+  await help.getByRole("button", { name: "Commandes" }).click();
+  await expect(palette.getByRole("combobox")).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Raccourcis clavier" })).toBeHidden();
+  await expect(palette).toBeHidden();
+
+  // Raccourcis à une touche coupés : « g » puis « c » ne fait plus rien, ⌘K reste.
+  await page.keyboard.press("?");
+  await help.getByRole("checkbox", { name: /Raccourcis à une touche/ }).uncheck();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("g");
+  await page.keyboard.press("c");
+  await expect(page.getByRole("heading", { level: 1, name: "Données" })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(palette).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // Au téléphone, pas de clavier : le bouton du haut ouvre la palette.
   await page.setViewportSize({ width: 390, height: 844 });

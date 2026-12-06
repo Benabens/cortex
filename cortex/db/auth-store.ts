@@ -2,7 +2,7 @@ import type Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { dbDriverName, type SqlParam } from "./q";
-import { toDollarParams } from "./driver-postgres";
+import { toDollarParams, type ReadOnlyQuery } from "./driver-postgres";
 import type { AuthPgQuery } from "./driver-postgres-auth";
 import { dataRoot } from "../lib/courses";
 
@@ -1268,8 +1268,7 @@ export async function authRun(sql: string, ...params: SqlParam[]): Promise<void>
 
 // ---------------- lecture seule (console « Données ») ----------------
 
-/** Une lecture en tableau : noms de colonnes (doublons compris) et lignes dans l'ordre de la base. */
-export type ReadOnlyQuery = (text: string) => Promise<{ columns: string[]; rows: unknown[][] }>;
+export type { ReadOnlyQuery };
 
 /**
  * Lectures de la console sur le store global, SANS pouvoir écrire :

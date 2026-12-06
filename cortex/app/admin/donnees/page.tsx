@@ -38,7 +38,7 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
           <span className="relative inline-flex">
             <SourceTip
               label="Comment la console lit la base"
-              text={`Lecture directe de la base du produit (Postgres en production), dans une transaction en lecture seule de ${TIMEOUT_MS / 1000} s au plus, ${MAX_ROWS} lignes au plus. Seules les tables listées à droite se lisent : jetons, secrets et état interne restent hors d'atteinte. Chaque requête est notée au journal d'audit.`}
+              text={`Lecture directe de la base du produit, dans une transaction en lecture seule : ${MAX_ROWS} lignes au plus, et en production (Postgres) ${TIMEOUT_MS / 1000} s au plus par requête. Seules les tables listées à droite se lisent : jetons, secrets et état interne restent hors d'atteinte. Chaque requête est notée au journal d'audit.`}
             />
           </span>
         </h1>
@@ -46,7 +46,7 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
           SELECT ou WITH, une instruction. Dates en texte UTC « AAAA-MM-JJ HH:MM:SS ».
         </p>
       </header>
-      <SqlConsole initial={initial} presets={presets} schema={schema} urlMax={URL_SQL_MAX} autorun={!!preset} />
+      <SqlConsole initial={initial} presets={presets} schema={schema} urlMax={URL_SQL_MAX} />
     </div>
   );
 }

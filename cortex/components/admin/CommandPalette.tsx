@@ -8,6 +8,7 @@ import { buildCommands, filterCommands, goTarget, pageHref, type Command } from 
 import type { AdminLink } from "@/lib/admin/links";
 import { ADMIN_NAV } from "@/lib/admin/nav";
 import { cn } from "@/lib/ux/cn";
+import { setSingleKeys, singleKeysOn, useModKey } from "./mod-key";
 
 /** Les boutons « Rechercher » de la barre latérale et du haut ouvrent la palette par cet événement. */
 export const OPEN_PALETTE = "admin:palette";
@@ -15,11 +16,11 @@ export const OPEN_PALETTE = "admin:palette";
 const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
-const SHORTCUTS: Array<[string, string]> = [
-  ["⌘ K", "Ouvrir ou fermer la palette"],
+const shortcuts = (mod: string): Array<[string, string]> => [
+  [`${mod} K`, "Ouvrir ou fermer la palette"],
   ...ADMIN_NAV.map((n): [string, string] => [`G puis ${n.key.toUpperCase()}`, n.label]),
   ["/", "Chercher un compte (page Comptes)"],
-  ["⌘ ↵", "Exécuter la requête (page Données)"],
+  [`${mod} ↵`, "Exécuter la requête (page Données)"],
   ["?", "Cette aide"],
   ["Échap", "Fermer"],
 ];
@@ -35,7 +36,12 @@ export function CommandPalette({ tools, presets }: { tools: AdminLink[]; presets
   const search = params.toString();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const helpBack = useRef<HTMLButtonElement>(null);
   const last = useRef<{ key: string; at: number } | null>(null);
+  // Choix de la session si le navigateur refuse le stockage (navigation privée).
+  const singleOff = useRef(false);
+  const [single, setSingle] = useState(true);
+  const mod = useModKey();
   const [mode, setMode] = useState<"commands" | "help">("commands");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -50,8 +56,11 @@ export function CommandPalette({ tools, presets }: { tools: AdminLink[]; presets
     const found = filterCommands(commands, query);
     const q = query.trim();
     // Toujours possible : chercher ce qu'on a tapé parmi les comptes (e-mail, id, pays).
-    if (q) found.push({ id: "account", group: "Actions", label: `Chercher un compte : « ${q} »`, run: { kind: "href", href: `/admin/comptes?q=${encodeURIComponent(q)}` } });
-    return found;
+    if (q) found.push({ id: "account", group: "Comptes", label: `Chercher un compte : « ${q} »`, run: { kind: "href", href: `/admin/comptes?q=${encodeURIComponent(q)}` } });
+    // Groupes d'un seul tenant, dans l'ordre où arrive le meilleur de chacun : ↑ ↓ suivent l'affichage.
+    const order: string[] = [];
+    for (const c of found) if (!order.includes(c.group)) order.push(c.group);
+    return order.flatMap((g) => found.filter((c) => c.group === g));
   }, [commands, query]);
 
   const open = useCallback((next: "commands" | "help") => {
@@ -61,9 +70,14 @@ export function CommandPalette({ tools, presets }: { tools: AdminLink[]; presets
     setQuery("");
     setActive(0);
     setNote(null);
+    setSingle(!singleOff.current && singleKeysOn());
     if (!d.open) d.showModal();
     input.current?.focus();
   }, []);
+  // Changer de vue démonte le champ (ou le bouton) qui avait le focus : on le pose sur la nouvelle.
+  useEffect(() => {
+    if (dialog.current?.open) (mode === "help" ? helpBack.current : input.current)?.focus();
+  }, [mode]);
   const close = () => dialog.current?.close();
 
   const execute = async (c: Command) => {
@@ -94,6 +108,7 @@ export function CommandPalette({ tools, presets }: { tools: AdminLink[]; presets
         return;
       }
       if (dialog.current?.open || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return;
+      if (singleOff.current || !singleKeysOn()) return;
       if (e.key === "?") {
         e.preventDefault();
         open("help");
@@ -156,17 +171,30 @@ export function CommandPalette({ tools, presets }: { tools: AdminLink[]; presets
         <div className="px-5 py-4">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-[0.95rem] font-semibold">Raccourcis clavier</h2>
-            <button type="button" onClick={() => open("commands")} className="text-[0.8rem] text-ink-3 hover:text-ink-1">Commandes</button>
+            <button ref={helpBack} type="button" onClick={() => open("commands")} className="text-[0.8rem] text-ink-3 hover:text-ink-1">Commandes</button>
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-[0.82rem]">
-            {SHORTCUTS.map(([k, v]) => (
+            {shortcuts(mod).map(([k, v]) => (
               <div key={k} className="contents">
                 <dt><kbd className="rounded border border-line px-1.5 py-0.5 font-data text-[0.72rem] whitespace-nowrap text-ink-2">{k}</kbd></dt>
                 <dd className="text-ink-2">{v}</dd>
               </div>
             ))}
           </dl>
-          <p className="mt-4 text-[0.75rem] text-ink-3">Les raccourcis à une touche ne jouent pas pendant la saisie dans un champ.</p>
+          <label className="mt-4 flex cursor-pointer items-center gap-2 text-[0.8rem] text-ink-2">
+            <input
+              type="checkbox"
+              checked={single}
+              onChange={(e) => {
+                setSingle(e.target.checked);
+                singleOff.current = !e.target.checked;
+                setSingleKeys(e.target.checked);
+              }}
+              className="size-3.5 accent-accent"
+            />
+            Raccourcis à une touche (G puis lettre, ?)
+          </label>
+          <p className="mt-1 text-[0.75rem] text-ink-3">Ils ne jouent jamais pendant la saisie dans un champ. Coupés, la palette reste à {mod} K.</p>
         </div>
       ) : (
         <>
@@ -188,6 +216,7 @@ export function CommandPalette({ tools, presets }: { tools: AdminLink[]; presets
               aria-label="Commande, page ou compte"
               placeholder="Page, période, requête ou compte…"
               spellCheck={false}
+              data-focus-parent
               className="h-12 min-w-0 flex-1 bg-transparent text-[0.9rem] text-ink-1 placeholder:text-ink-3 focus:outline-none"
             />
             <kbd className="rounded border border-line px-1.5 py-0.5 font-data text-[0.7rem] text-ink-3">Échap</kbd>
@@ -231,6 +260,7 @@ export function CommandPalette({ tools, presets }: { tools: AdminLink[]; presets
 
 /** Ouvre la palette (boutons visibles : la souris et le téléphone n'ont pas de ⌘K). */
 export function PaletteButton({ className, compact = false }: { className?: string; compact?: boolean }) {
+  const mod = useModKey();
   return (
     <button
       type="button"
@@ -247,7 +277,7 @@ export function PaletteButton({ className, compact = false }: { className?: stri
         <Search className="size-3.5" strokeWidth={2} aria-hidden="true" />
         {!compact && "Rechercher"}
       </span>
-      {!compact && <kbd className="font-data text-[0.7rem]">⌘K</kbd>}
+      {!compact && <kbd className="font-data text-[0.7rem]">{mod}K</kbd>}
     </button>
   );
 }

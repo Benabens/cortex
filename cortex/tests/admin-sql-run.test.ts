@@ -92,3 +92,14 @@ test("le schéma ne liste que les tables exposées, avec leurs colonnes", async 
   assert.ok(users?.columns.includes("email"));
   assert.equal(schema.some((t) => t.name === "accounts" || t.name === "oauth_tokens" || t.name === "nouvelle_table"), false);
 });
+
+test("un résultat trop lourd est coupé à ses premières lignes et le dit", async () => {
+  const { runReadOnlySql } = await import("../lib/admin/sql-run");
+  // 400 lignes de 10 cellules de 1 000 caractères : 4 M caractères, au-delà des 2 M permis.
+  const cols = Array.from({ length: 10 }, (_, i) => `printf('%.1000c', 'x') AS c${i}`).join(", ");
+  const r = await runReadOnlySql(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) SELECT ${cols} FROM n`);
+  assert.equal(r.ok, true, r.ok ? "" : r.reason);
+  if (!r.ok) return;
+  assert.equal(r.result.truncated, true);
+  assert.equal(r.result.rows.length, 200);
+});

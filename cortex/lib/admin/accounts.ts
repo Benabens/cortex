@@ -208,10 +208,9 @@ export const ACCOUNTS_EXPORT_MAX = 10_000;
 export function accountsCsv(rows: AccountRow[], down: Pick<AccountsDown, "money" | "generations"> = { money: false, generations: false }): string {
   const head = ["id", "email", "inscrit_le", "date_estimee", "methode", "pays", "formule", "interne", "assistant", "derniere_activite", "generations", "encaisse_usd", "cout_ia_usd", "marge_usd", "en_perte"];
   const money = (r: AccountRow) => down.money ? ["", "", "", ""] : [num(r.collectedUsd), num(r.costUsd), num(r.marginUsd), r.losing ? "1" : "0"];
-  const text = csvText;
   const lines = rows.map((r) => [
-    text(r.id), text(r.email), text(iso(r.createdAt)), r.createdEstimated ? "1" : "0", text(r.method), text(r.country), text(r.plan),
-    r.internal ? "1" : "0", r.mcp ? "1" : "0", text(iso(r.lastActiveAt)), down.generations ? "" : String(r.generations), ...money(r),
+    csvText(r.id), csvText(r.email), csvText(iso(r.createdAt)), r.createdEstimated ? "1" : "0", csvText(r.method), csvText(r.country), csvText(r.plan),
+    r.internal ? "1" : "0", r.mcp ? "1" : "0", csvText(iso(r.lastActiveAt)), down.generations ? "" : String(r.generations), ...money(r),
   ]);
   return csvFile(head, lines);
 }

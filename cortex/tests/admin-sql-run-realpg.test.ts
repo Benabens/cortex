@@ -32,6 +32,7 @@ before(async () => {
   await authRun(`INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@x.test', '2026-12-01 10:00:00')`);
   await authRun(`CREATE SCHEMA IF NOT EXISTS t_cours`);
   await authRun(`CREATE TABLE IF NOT EXISTS t_cours.jobs (id integer)`);
+  await authRun(`INSERT INTO accounts (user_id, type, provider, provider_account_id, access_token) VALUES ('u1', 'oauth', 'google', 'g1', 'jeton-secret')`);
 });
 
 after(async () => {
@@ -69,4 +70,24 @@ test("la transaction refuse d'écrire et le plan refuse les tables des cours", {
   const r = await runReadOnlySql("SELECT * FROM t_cours.jobs");
   assert.equal(r.ok, false);
   if (!r.ok) assert.equal(r.stage, "plan");
+});
+
+test("un commentaire fermé par un retour chariot ne cache ni une deuxième instruction ni une table cachée", { skip }, async () => {
+  const { runReadOnlySql } = await import("../lib/admin/sql-run");
+  const { authGet } = await import("../db/auth-store");
+  // Postgres ferme « -- » aussi sur \r : ce qui suit est du code, pas un commentaire.
+  const write = await runReadOnlySql("SELECT 1 --\r; COMMIT; UPDATE users SET email = 'pris@x.test'; --");
+  assert.equal(write.ok, false);
+  assert.equal((await authGet<{ email: string }>(`SELECT email FROM users WHERE id = 'u1'`))?.email, "a@x.test");
+  const leak = await runReadOnlySql("SELECT --\rquery_to_xml('select access_token from accounts', true, false, '') AS x");
+  assert.equal(leak.ok, false);
+  assert.doesNotMatch(JSON.stringify(leak), /jeton-secret/);
+});
+
+test("même sans le garde, la connexion n'accepte qu'une instruction et le plan voit les fonctions des expressions", { skip }, async () => {
+  const { authReadOnly } = await import("../db/auth-store");
+  await assert.rejects(authReadOnly(5000, (read) => read("SELECT 1; SELECT 2")));
+  const { planRefusal } = await import("../lib/admin/sql-run");
+  const plan = await authReadOnly(5000, async (read) => (await read("EXPLAIN (VERBOSE, FORMAT JSON) SELECT query_to_xml('select 1', true, false, '') AS x")).rows[0]?.[0]);
+  assert.match(planRefusal(plan) ?? "", /query_to_xml/);
 });

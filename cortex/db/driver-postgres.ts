@@ -505,11 +505,12 @@ export async function pglitePublicTransaction<T>(
   });
 }
 
+/** Lecture de la console « Données » : noms des colonnes (doublons gardés) et lignes en tableaux. */
+export type ReadRows = { columns: string[]; rows: unknown[][] };
+export type ReadOnlyQuery = (text: string) => Promise<ReadRows>;
+
 /** Transaction PGlite en lecture seule sur `public` (console « Données ») : réglages d'abord, lignes en tableaux. */
-export async function pglitePublicReadOnly<T>(
-  setup: string[],
-  fn: (read: (text: string) => Promise<{ columns: string[]; rows: unknown[][] }>) => Promise<T>,
-): Promise<T> {
+export async function pglitePublicReadOnly<T>(setup: string[], fn: (read: ReadOnlyQuery) => Promise<T>): Promise<T> {
   return pgliteSerial(async () => {
     const db = await pgliteInstance();
     await db.exec(`SET search_path TO public`);

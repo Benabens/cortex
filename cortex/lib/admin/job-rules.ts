@@ -21,7 +21,7 @@ export function lastDayGenerations<J extends RuleJob>(jobs: readonly J[], now: n
 }
 
 /** Taux d'échec franchi : assez de jobs pour juger (`failMinJobs`) et une part d'échecs au-delà de `failRate`. */
-export function failRate<J extends RuleJob>(jobs: readonly J[], now: number, t: { failRate: number; failMinJobs: number }): { base: J[]; failed: J[]; breach: boolean } {
+export function failureCheck<J extends RuleJob>(jobs: readonly J[], now: number, t: { failRate: number; failMinJobs: number }): { base: J[]; failed: J[]; breach: boolean } {
   const { base, failed } = lastDayGenerations(jobs, now);
   return { base, failed, breach: base.length > 0 && base.length >= t.failMinJobs && failed.length / base.length > t.failRate };
 }

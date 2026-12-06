@@ -12,7 +12,7 @@ export type CommandRun =
   | { kind: "external"; href: string }
   | { kind: "refresh" }
   | { kind: "help" };
-export type CommandGroup = "Pages" | "Période" | "Actions" | "Requêtes" | "Outils externes";
+export type CommandGroup = "Pages" | "Période" | "Actions" | "Requêtes" | "Comptes" | "Outils externes";
 export type Command = { id: string; group: CommandGroup; label: string; keywords?: string; hint?: string; run: CommandRun };
 
 type Input = {

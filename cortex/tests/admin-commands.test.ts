@@ -40,3 +40,10 @@ test("« g » puis une lettre mène à la page, dans la seconde et demie seuleme
   assert.equal(goTarget(null, "d", 1100), null);
   assert.equal(goTarget({ key: "g", at: 1000 }, "z", 1100), null);
 });
+
+test("chaque page a sa propre lettre après G", async () => {
+  const { ADMIN_NAV } = await import("../lib/admin/nav");
+  const keys = ADMIN_NAV.map((n) => n.key);
+  assert.equal(new Set(keys).size, keys.length, keys.join(", "));
+});
+

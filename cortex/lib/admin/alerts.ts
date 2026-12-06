@@ -23,7 +23,7 @@
 import type { RuleKey, Thresholds as AllThresholds } from "./alert-settings";
 import { collectedByUser } from "./economics";
 import type { FactJob } from "./jobs";
-import { failRate, isStuck } from "./job-rules";
+import { failureCheck, isStuck } from "./job-rules";
 import type { CatalogPrice } from "./revenue";
 import type { FactCost, FactPayment } from "./types";
 
@@ -82,7 +82,7 @@ export function evaluateAlerts(f: AlertInput, t: Thresholds, muted: readonly Rul
     else if (share >= t.capWarn) out.push({ key: "cap", severity: "warning", value: share });
   }
 
-  const fails = failRate(f.jobs, f.now, t);
+  const fails = failureCheck(f.jobs, f.now, t);
   if (fails.breach) {
     out.push({ key: "fail_rate", severity: "warning", count: fails.failed.length, base: fails.base.length, value: fails.failed.length / fails.base.length });
   }

@@ -10,6 +10,7 @@
  * Puis 500 lignes au plus, cellules rendues lisibles, chaque requête notée au journal d'audit.
  */
 import { authReadOnly, authTx, type ReadOnlyQuery } from "@/db/auth-store";
+import type { ReadRows } from "@/db/driver-postgres";
 import { dbDriverName, nowStr } from "@/db/q";
 import { checkReadOnlySql, isServerFunction } from "./sql-guard";
 
@@ -17,6 +18,21 @@ export const MAX_ROWS = 500;
 export const TIMEOUT_MS = 5_000;
 const MAX_CELL_CHARS = 1_000;
 const MAX_COLUMNS = 100;
+/** Poids total d'un résultat (caractères des cellules) : au-delà, les lignes suivantes sont coupées, comme au-delà de 500. */
+const MAX_RESULT_CHARS = 2_000_000;
+
+/** Les premières lignes qui tiennent dans le poids maximal ; `truncated` si on en a laissé. */
+function fitRows(raw: unknown[][]): { rows: SqlCell[][]; truncated: boolean } {
+  const rows: SqlCell[][] = [];
+  let size = 0;
+  for (const r of raw.slice(0, MAX_ROWS)) {
+    const row = r.map(cell);
+    size += row.reduce<number>((n, v) => n + (v === null ? 4 : String(v).length), 0);
+    if (size > MAX_RESULT_CHARS && rows.length) return { rows, truncated: true };
+    rows.push(row);
+  }
+  return { rows, truncated: raw.length > MAX_ROWS };
+}
 
 /** Les tables que la console lit, et ce qu'on y trouve. Tout le reste (jetons, secrets, état interne) est caché. */
 export const EXPOSED_TABLES: Record<string, string> = {
@@ -60,7 +76,7 @@ export type SqlResult = {
 };
 export type SqlOutcome =
   | { ok: true; result: SqlResult }
-  | { ok: false; stage: "guard" | "plan" | "database"; reason: string };
+  | { ok: false; stage: "guard" | "plan" | "database" | "limit"; reason: string };
 
 /** Une cellule telle qu'on peut l'afficher et l'exporter : texte borné, nombre, ou vide. */
 export function cell(v: unknown): SqlCell {
@@ -88,6 +104,12 @@ export function planReads(plan: unknown): { relations: Array<{ schema: string | 
   const relations: Array<{ schema: string | null; name: string }> = [];
   const functions: string[] = [];
   const walk = (node: unknown) => {
+    // Les fonctions des expressions (Output, Filter, conditions) n'ont pas de nœud à elles : on les lit
+    // dans chaque texte du plan. Un nom suivi de « ( » dans une chaîne constante compte aussi : refus prudent.
+    if (typeof node === "string") {
+      for (const m of node.matchAll(/([A-Za-z_][A-Za-z0-9_$]*)\s*\(/g)) functions.push(m[1]);
+      return;
+    }
     if (Array.isArray(node)) return node.forEach(walk);
     if (!node || typeof node !== "object") return;
     const o = node as Record<string, unknown>;
@@ -95,13 +117,13 @@ export function planReads(plan: unknown): { relations: Array<{ schema: string | 
       relations.push({ schema: typeof o["Schema"] === "string" ? o["Schema"] : null, name: o["Relation Name"] });
     }
     if (typeof o["Function Name"] === "string") functions.push(o["Function Name"]);
-    for (const v of Object.values(o)) if (v && typeof v === "object") walk(v);
+    Object.values(o).forEach(walk);
   };
   walk(typeof plan === "string" ? JSON.parse(plan) : plan);
   return { relations, functions };
 }
 
-function planRefusal(plan: unknown): string | null {
+export function planRefusal(plan: unknown): string | null {
   const { relations, functions } = planReads(plan);
   for (const r of relations) {
     if (r.schema !== "public" || !(r.name in EXPOSED_TABLES)) {
@@ -141,23 +163,15 @@ export async function runReadOnlySql(input: string): Promise<SqlOutcome> {
       }
 
       // Retour à la ligne avant la parenthèse : un commentaire « -- » final ne la mange pas.
-      let data: { columns: string[]; rows: unknown[][] };
+      let data: ReadRows;
       try {
         data = await read(`SELECT * FROM (\n${check.sql}\n) AS cortex_q LIMIT ${MAX_ROWS + 1}`);
       } catch (e) {
         return { ok: false, stage: "database", reason: message(e) };
       }
-      if (data.columns.length > MAX_COLUMNS) return { ok: false, stage: "guard", reason: `Trop de colonnes (${MAX_COLUMNS} au plus).` };
-      return {
-        ok: true,
-        result: {
-          columns: data.columns,
-          rows: data.rows.slice(0, MAX_ROWS).map((r) => r.map(cell)),
-          truncated: data.rows.length > MAX_ROWS,
-          ms: Date.now() - started,
-          dialect,
-        },
-      };
+      if (data.columns.length > MAX_COLUMNS) return { ok: false, stage: "limit", reason: `Trop de colonnes (${MAX_COLUMNS} au plus) : choisis-les au lieu de *.` };
+      const { rows, truncated } = fitRows(data.rows);
+      return { ok: true, result: { columns: data.columns, rows, truncated, ms: Date.now() - started, dialect } };
     });
   } catch (e) {
     return { ok: false, stage: "database", reason: message(e) };

@@ -2,40 +2,44 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Download, Play } from "lucide-react";
+import { useModKey } from "@/components/admin/mod-key";
 import { Button } from "@/components/ui/Button";
 import { resultCsv } from "@/lib/admin/csv";
+import { f } from "@/lib/admin/present";
 import type { SqlPreset } from "@/lib/admin/sql-presets";
 import type { ExposedTable, SqlOutcome, SqlResult } from "@/lib/admin/sql-run";
 import { cn } from "@/lib/ux/cn";
 
-const STAGE: Record<"guard" | "plan" | "database", string> = {
+const STAGE: Record<Extract<SqlOutcome, { ok: false }>["stage"], string> = {
   guard: "Refusée avant d'atteindre la base",
   plan: "Refusée sur le plan de Postgres",
   database: "La base a refusé la requête",
+  limit: "Résultat trop large pour la console",
 };
 
 type View = { kind: "idle" } | { kind: "done"; outcome: SqlOutcome } | { kind: "failed"; text: string };
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString("fr-CH")} ${n > 1 ? many : one}`;
+const plural = (n: number, one: string, many: string) => `${f.number(n, 0)} ${n > 1 ? many : one}`;
 
 /** Une colonne est numérique si toutes ses valeurs non nulles sont des nombres : alignée à droite. */
 const numericColumns = (r: SqlResult) =>
   r.columns.map((_, i) => r.rows.some((row) => row[i] !== null) && r.rows.every((row) => row[i] === null || typeof row[i] === "number"));
 
-export function SqlConsole({ initial, presets, schema, urlMax, autorun }: {
+export function SqlConsole({ initial, presets, schema, urlMax }: {
   initial: string;
   presets: SqlPreset[];
   schema: ExposedTable[] | null;
   urlMax: number;
-  autorun: boolean;
 }) {
   const [sql, setSql] = useState(initial);
   const [view, setView] = useState<View>({ kind: "idle" });
   const [pending, setPending] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
   const inflight = useRef<AbortController | null>(null);
-  const started = useRef(false);
+  const exemple = useSearchParams()?.get("exemple") ?? null;
+  const mod = useModKey();
 
   const run = useCallback(async (text: string) => {
     if (!text.trim()) return;
@@ -64,12 +68,20 @@ export function SqlConsole({ initial, presets, schema, urlMax, autorun }: {
     }
   }, [urlMax]);
 
-  // Venu d'un exemple (palette ⌘K) : la requête part tout de suite.
+  // Un exemple demandé par l'adresse (palette ⌘K, même depuis cette page) remplit l'éditeur et part
+  // tout de suite ; l'adresse passe ensuite à `?sql=`, si bien que redemander le même exemple relance.
+  const asked = exemple ? presets.find((x) => x.id === exemple) : undefined;
+  const [shown, setShown] = useState<string | null>(null);
+  if ((asked?.id ?? null) !== shown) {
+    setShown(asked?.id ?? null);
+    if (asked) setSql(asked.sql);
+  }
   useEffect(() => {
-    if (!autorun || started.current) return;
-    started.current = true;
-    void run(initial);
-  }, [autorun, initial, run]);
+    if (!asked) return;
+    // Hors du rendu de l'effet ; le double montage du mode strict annule le premier envoi.
+    const id = setTimeout(() => void run(asked.sql), 0);
+    return () => clearTimeout(id);
+  }, [asked, run]);
 
   const pick = (text: string) => {
     setSql(text);
@@ -115,14 +127,15 @@ export function SqlConsole({ initial, presets, schema, urlMax, autorun }: {
             autoCapitalize="off"
             autoCorrect="off"
             placeholder={"SELECT plan, count(*)\nFROM subscriptions\nGROUP BY plan"}
-            className="min-h-40 w-full resize-y rounded-md border border-line bg-surface-1 px-3.5 py-3 font-data text-[0.82rem] leading-relaxed text-ink-1 placeholder:text-ink-3 focus:border-accent focus:outline-none"
+            data-focus-parent
+            className="min-h-40 w-full resize-y rounded-md border border-line bg-surface-1 px-3.5 py-3 font-mono text-[0.8rem] leading-relaxed text-ink-1 placeholder:text-ink-3 focus:border-accent focus:outline-none"
           />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Button type="submit" variant="primary" size="sm" loading={pending} disabled={!sql.trim()}>
               <Play className="size-3.5" strokeWidth={2.25} aria-hidden="true" />
               Exécuter
             </Button>
-            <kbd className="rounded border border-line px-1.5 py-0.5 font-data text-[0.7rem] text-ink-3" aria-label="Commande Entrée">⌘↵</kbd>
+            <kbd className="rounded border border-line px-1.5 py-0.5 font-data text-[0.7rem] text-ink-3">{mod} ↵</kbd>
             <p aria-live="polite" className="min-w-0 flex-1 text-[0.8rem] text-ink-3">
               {pending ? "Lecture…" : result ? `${plural(result.rows.length, "ligne", "lignes")} · ${result.ms} ms` : ""}
             </p>
@@ -135,7 +148,7 @@ export function SqlConsole({ initial, presets, schema, urlMax, autorun }: {
           </div>
         </form>
 
-        <Outcome view={view} />
+        <Outcome view={view} mod={mod} />
       </div>
 
       <aside className="flex min-w-0 flex-col gap-6" aria-label="Exemples et tables">
@@ -167,13 +180,13 @@ export function SqlConsole({ initial, presets, schema, urlMax, autorun }: {
               {schema.map((t) => (
                 <li key={t.name}>
                   <details className="group rounded-sm">
-                    <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 rounded-sm px-2 py-1 font-data text-[0.78rem] text-ink-2 transition-colors duration-150 hover:bg-surface-2 hover:text-ink-1 group-open:text-ink-1 [&::-webkit-details-marker]:hidden">
-                      {t.name}
-                      <span className="text-[0.7rem] text-ink-3">{t.columns.length}</span>
+                    <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 rounded-sm px-2 py-1 font-mono text-[0.75rem] text-ink-2 transition-colors duration-150 hover:bg-surface-2 hover:text-ink-1 group-open:text-ink-1 [&::-webkit-details-marker]:hidden">
+                      <span>{t.name}</span>
+                      <span className="text-[0.7rem] text-ink-3" aria-label={`${t.columns.length} colonnes`}>{t.columns.length}</span>
                     </summary>
                     <div className="px-2 pt-1 pb-3">
                       <p className="text-[0.75rem] leading-relaxed text-ink-3">{t.about}</p>
-                      <p className="mt-1.5 font-data text-[0.72rem] leading-relaxed break-words text-ink-2">{t.columns.join(", ")}</p>
+                      <p className="mt-1.5 font-mono text-[0.7rem] leading-relaxed break-words text-ink-2">{t.columns.join(", ")}</p>
                       <button
                         type="button"
                         onClick={() => {
@@ -196,11 +209,11 @@ export function SqlConsole({ initial, presets, schema, urlMax, autorun }: {
   );
 }
 
-function Outcome({ view }: { view: View }) {
+function Outcome({ view, mod }: { view: View; mod: string }) {
   if (view.kind === "idle") {
     return (
       <p className="rounded-md border border-dashed border-line px-4 py-8 text-center text-[0.8rem] text-ink-3">
-        Choisis un exemple ou écris une requête, puis ⌘↵.
+        Choisis un exemple ou écris une requête, puis {mod} ↵.
       </p>
     );
   }
@@ -211,7 +224,7 @@ function Outcome({ view }: { view: View }) {
     return (
       <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 px-4 py-3">
         <p className="text-[0.85rem] font-semibold text-ink-1">{title}</p>
-        <p className="mt-1 font-data text-[0.78rem] leading-relaxed break-words whitespace-pre-wrap text-ink-2">{text}</p>
+        <p className="mt-1 font-mono text-[0.75rem] leading-relaxed break-words whitespace-pre-wrap text-ink-2">{text}</p>
       </div>
     );
   }
@@ -240,7 +253,7 @@ function Outcome({ view }: { view: View }) {
                   key={i}
                   scope="col"
                   className={cn(
-                    "sticky top-0 border-b border-line bg-surface-2 px-3 py-2 font-data text-[0.75rem] font-medium whitespace-nowrap text-ink-2",
+                    "sticky top-0 border-b border-line bg-surface-2 px-3 py-2 font-mono text-[0.72rem] font-medium whitespace-nowrap text-ink-2",
                     numeric[i] ? "text-right" : "text-left",
                   )}
                 >
