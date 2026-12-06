@@ -18,7 +18,7 @@ export function Funnel({ rows, caption, compare }: { rows: FunnelRow[]; caption:
         <caption className="sr-only">{caption}</caption>
         <thead className="text-[0.72rem] text-ink-3">
           <tr className="border-b border-line">
-            <th scope="col" className="min-w-[8.5rem] py-1.5 pr-3 text-left font-medium">Étape</th>
+            <th scope="col" className="min-w-[7.5rem] py-1.5 pr-3 text-left font-medium">Étape</th>
             <th scope="col" className="py-1.5 text-right font-medium">Comptes</th>
             <th scope="col" className="w-[38%] py-1.5 pl-4 font-medium max-sm:hidden"><span className="sr-only">Barre</span></th>
             {/* Au téléphone, en-têtes courts (le lecteur d'écran garde le texte entier) : la colonne Étape garde sa place. */}
@@ -28,7 +28,7 @@ export function Funnel({ rows, caption, compare }: { rows: FunnelRow[]; caption:
             <th scope="col" className="py-1.5 pl-2 text-right font-medium whitespace-nowrap">
               <span aria-hidden="true" className="sm:hidden">% préc.</span><span className="max-sm:sr-only">de la précédente</span>
             </th>
-            {compare && <th scope="col" className="py-1.5 pl-3 text-right font-medium">avant</th>}
+            {compare && <th scope="col" className="py-1.5 pl-3 text-right font-medium max-sm:hidden">avant</th>}
           </tr>
         </thead>
         <tbody>
@@ -38,7 +38,11 @@ export function Funnel({ rows, caption, compare }: { rows: FunnelRow[]; caption:
                 <span className="block text-ink-1">{r.label}</span>
                 {r.detail && <span className="text-[0.7rem] text-ink-4">{r.detail}</span>}
               </th>
-              <td className="py-2 text-right font-data text-ink-1">{f.number(r.n, 0)}</td>
+              <td className="py-2 text-right font-data text-ink-1">
+                {f.number(r.n, 0)}
+                {/* Au téléphone, la cohorte précédente passe sous le nombre : une colonne de moins, rien de perdu. */}
+                {compare && <span className="block text-[0.7rem] whitespace-nowrap text-ink-4 sm:hidden">{r.prev === null ? "—" : f.number(r.prev, 0)} avant</span>}
+              </td>
               <td className="py-2 pl-4 max-sm:hidden" aria-hidden="true">
                 <span className="block h-2 rounded-full bg-surface-2">
                   <span className="block h-full rounded-full bg-accent" style={{ width: `${base > 0 ? Math.min(100, Math.max(1, (r.n / base) * 100)) : 0}%` }} />
@@ -46,7 +50,7 @@ export function Funnel({ rows, caption, compare }: { rows: FunnelRow[]; caption:
               </td>
               <td className="py-2 pl-3 text-right font-data whitespace-nowrap text-ink-2">{i === 0 ? "" : pct(r.n, base)}</td>
               <td className="py-2 pl-2 text-right font-data whitespace-nowrap text-ink-2">{i === 0 ? "" : pct(r.n, rows[i - 1].n)}</td>
-              {compare && <td className="py-2 pl-3 text-right font-data text-ink-4">{r.prev === null ? "—" : f.number(r.prev, 0)}</td>}
+              {compare && <td className="py-2 pl-3 text-right font-data text-ink-4 max-sm:hidden">{r.prev === null ? "—" : f.number(r.prev, 0)}</td>}
             </tr>
           ))}
         </tbody>
