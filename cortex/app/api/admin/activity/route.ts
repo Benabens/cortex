@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adminGate } from "@/lib/admin/guard";
+import { adminGate, adminNoSuchMethod } from "@/lib/admin/guard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,3 +13,10 @@ export async function GET(req: Request) {
   const events = buildActivity(facts, { limit: 60 });
   return NextResponse.json({ events, generatedAt: facts.generatedAt }, { headers: { "cache-control": "no-store" } });
 }
+
+// Toute autre méthode : 404 comme une adresse inconnue (lib/admin/guard).
+export const POST = adminNoSuchMethod;
+export const PUT = adminNoSuchMethod;
+export const PATCH = adminNoSuchMethod;
+export const DELETE = adminNoSuchMethod;
+export const OPTIONS = adminNoSuchMethod;

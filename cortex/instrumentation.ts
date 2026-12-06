@@ -139,9 +139,10 @@ export async function register() {
   } catch (e) {
     console.error("[instrumentation] rappels de reconduction non démarrés :", (e as Error)?.message);
   }
-  // Bilan d'exploitation par e-mail (25/11/2026) : alertes du jour à 8 h (Zurich) si un seuil
-  // est franchi, bilan de la semaine le lundi. SQL seul, aucun appel au modèle ; une seule
-  // instance par jour (app_meta). Actif avec OPS_DIGEST_ENABLED=1.
+  // Bilan d'exploitation par e-mail (25/11/2026) et mail immédiat (06/12) : bilan du matin à 8 h
+  // (Zurich), bilan de la semaine le lundi, alertes regroupées entre deux. SQL seul, aucun appel
+  // au modèle ; un seul envoi par clé (app_meta). Passage toujours armé, mais rien ne part tant que
+  // /admin/alertes ou OPS_DIGEST_ENABLED=1 n'allument pas les e-mails.
   try {
     const { startOpsDigestScheduler } = await import("@/lib/ops-digest");
     startOpsDigestScheduler();

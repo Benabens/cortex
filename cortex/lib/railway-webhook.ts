@@ -118,8 +118,11 @@ export async function handleRailwayWebhook(req: Request, deps: Deps = {}): Promi
   const claim = await claimOnce(key);
   if (claim.state !== "won") return reply(200, { status: "throttled" });
 
+  // Même destinataire que le bilan, console comprise (/admin/alertes). L'interrupteur des e-mails ne
+  // coupe pas ce point : il ne vit que si RAILWAY_WEBHOOK_TOKEN est posé.
   const { opsRecipient } = await import("@/lib/ops-digest");
-  const to = await opsRecipient();
+  const { readAlertSettings } = await import("@/lib/admin/alert-store");
+  const to = await opsRecipient(await readAlertSettings());
   if (!to) {
     await releaseClaim(key, claim.token);
     log("warn", "railway_webhook.no_recipient", { type });

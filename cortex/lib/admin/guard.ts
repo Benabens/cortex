@@ -25,3 +25,12 @@ export async function adminWriteGate(req: Request): Promise<{ owner: string } | 
   if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return { denied: apiError(req, "json_body_expected", 415) };
   return gate;
 }
+
+/**
+ * Méthode qu'une route de la console n'a pas : 404, comme une adresse qui n'existe pas, pour tout
+ * compte. Sans ces exports, Next répondrait 405 (et OPTIONS listerait les méthodes), ce qui dirait
+ * à un compte quelconque que la route existe.
+ */
+export function adminNoSuchMethod(req: Request): Response {
+  return apiError(req, "not_found", 404);
+}

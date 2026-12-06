@@ -9,7 +9,8 @@ import { SourceTip } from "@/components/admin/SourceTip";
 import { Sparkline } from "@/components/admin/charts/Sparkline";
 import { TimeChart, type ChartPoint } from "@/components/admin/charts/TimeChart";
 import { buildActivity } from "@/lib/admin/activity";
-import { DEFAULT_THRESHOLDS, evaluateAlerts } from "@/lib/admin/alerts";
+import { readAlertSettings } from "@/lib/admin/alert-store";
+import { evaluateAlerts } from "@/lib/admin/alerts";
 import { computeCockpit, type CockpitMetric } from "@/lib/admin/cockpit";
 import { COCKPIT_META, COCKPIT_ORDER, cockpitKeyOf } from "@/lib/admin/cockpit-meta";
 import { readAdminFacts } from "@/lib/admin/facts";
@@ -27,12 +28,12 @@ type Params = Record<string, string | string[] | undefined>;
 export default async function CockpitPage({ searchParams }: { searchParams: Promise<Params> }) {
   await requireAdminPage();
   const params = await searchParams;
-  const facts = await readAdminFacts();
+  const [facts, settings] = await Promise.all([readAdminFacts(), readAlertSettings()]);
   const period = parsePeriod(params, facts.now, facts.firstDataAt);
   const { metrics } = computeCockpit(facts, period);
   const selected = cockpitKeyOf(params.m);
   const metric = metrics.find((m) => m.key === selected)!;
-  const alerts = evaluateAlerts(facts, DEFAULT_THRESHOLDS);
+  const alerts = evaluateAlerts(facts, settings.thresholds, settings.muted);
   const stripeHref = adminLinks().find((l) => l.key === "stripe")!.href;
 
   return (

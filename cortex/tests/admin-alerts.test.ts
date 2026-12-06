@@ -6,7 +6,11 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_THRESHOLDS, evaluateAlerts, type AlertInput } from "../lib/admin/alerts";
+import { envThresholds } from "../lib/admin/alert-settings";
+import { evaluateAlerts, type AlertInput } from "../lib/admin/alerts";
+
+/** Les seuils d'une console jamais réglée, sans variable : ceux du bilan e-mail. */
+const DEFAULT_THRESHOLDS = envThresholds({});
 
 const NOW = Date.parse("2026-12-05T12:00:00Z");
 const H = 3_600_000;
@@ -69,6 +73,16 @@ test("échecs des générations sur 24 h : alerte au-delà du seuil, seulement s
   assert.ok(fail, "1 échec sur 5 générations = 20 %");
   assert.equal(fail.count, 1);
   assert.equal(fail.base, 5, "l'import échoué ne compte pas");
+});
+
+test("seuils et règles de la console : au-delà du taux seulement, comme le bilan ; une règle coupée disparaît, une lecture ratée jamais", () => {
+  const i = base();
+  const job = (status: string) => ({ owner: "u1", type: "qcm", status, created: NOW - 3 * H, updated: NOW - 2 * H, alive: NOW - 2 * H, code: status === "error" ? "x" : null, shortfall: null, ref: null, via: null });
+  i.jobs = [job("error"), ...Array.from({ length: 9 }, () => job("done"))];
+  assert.deepEqual(keys(i), ["fail_rate"], "10 % > 5 %");
+  assert.deepEqual(evaluateAlerts(i, { ...DEFAULT_THRESHOLDS, failRate: 0.1 }).map((a) => a.key), [], "égal au seuil : pas au-delà");
+  i.unreadable = ["stripe"];
+  assert.deepEqual(evaluateAlerts(i, DEFAULT_THRESHOLDS, ["fail_rate"]).map((a) => a.key), ["sources_unreadable"]);
 });
 
 test("job bloqué : en cours sans signe de vie depuis plus d'une heure", () => {

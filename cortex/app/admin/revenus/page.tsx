@@ -5,7 +5,8 @@ import { FigureStrip, Panel } from "@/components/admin/Panel";
 import { PeriodBar } from "@/components/admin/PeriodBar";
 import { RefreshButton } from "@/components/admin/RefreshButton";
 import { StackedBars, type StackBucket } from "@/components/admin/charts/StackedBars";
-import { DEFAULT_THRESHOLDS, evaluateAlerts } from "@/lib/admin/alerts";
+import { readAlertSettings } from "@/lib/admin/alert-store";
+import { evaluateAlerts } from "@/lib/admin/alerts";
 import { accountsEconomics, costBreakdown, marginByPlan, monthProjection } from "@/lib/admin/economics";
 import { readAdminFacts } from "@/lib/admin/facts";
 import { adminLinks } from "@/lib/admin/links";
@@ -31,7 +32,7 @@ const USAGE_SRC = "Postgres : llm_usage.cost_usd";
 export default async function RevenusPage({ searchParams }: { searchParams: Promise<Params> }) {
   await requireAdminPage();
   const params = await searchParams;
-  const facts = await readAdminFacts();
+  const [facts, settings] = await Promise.all([readAdminFacts(), readAlertSettings()]);
   const period = parsePeriod(params, facts.now, facts.firstDataAt);
   const window: [number, number] = [period.start, period.end];
   const prev: [number, number] | null = period.compare && period.prevStart !== null && period.prevEnd !== null ? [period.prevStart, period.prevEnd] : null;
@@ -63,7 +64,7 @@ export default async function RevenusPage({ searchParams }: { searchParams: Prom
   const planNow = planTotal(plans);
   const accounts = accountsEconomics(facts.users, clientPayments, facts.usage).filter((a) => a.costUsd > 0 || a.collectedUsd !== 0);
   const month = monthProjection(facts.spend.monthUsd, facts.now);
-  const alerts = evaluateAlerts(facts, DEFAULT_THRESHOLDS).filter((a) => REVENUE_ALERTS.has(a.key));
+  const alerts = evaluateAlerts(facts, settings.thresholds, settings.muted).filter((a) => REVENUE_ALERTS.has(a.key));
   const stripeHref = adminLinks().find((l) => l.key === "stripe")!.href;
 
   const buckets: StackBucket[] = period.buckets.map((t, i) => {

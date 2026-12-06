@@ -626,6 +626,12 @@ h4 {
   background: var(--color-accent-deep);
   box-shadow: inset 0 0 0 1px var(--color-accent);
 }
+/* Variante discrète : dans une liste où « allumé » est la norme (règles actives), seul l'écart
+   attire l'œil ; la position du bouton dit l'état. */
+.switch-quiet input:checked + .switch-track {
+  background: color-mix(in oklch, var(--color-ink-1) 18%, var(--color-surface-3));
+  box-shadow: inset 0 0 0 1px var(--color-ink-3);
+}
 .switch input:focus-visible + .switch-track {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
@@ -649,6 +655,9 @@ h4 {
   }
   .switch:hover input:checked:not(:disabled) + .switch-track {
     background: color-mix(in oklch, var(--color-accent-deep) 80%, var(--color-accent));
+  }
+  .switch-quiet:hover input:checked:not(:disabled) + .switch-track {
+    background: color-mix(in oklch, var(--color-ink-1) 26%, var(--color-surface-3));
   }
 }
 @media (prefers-reduced-motion: no-preference) {

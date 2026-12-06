@@ -48,7 +48,8 @@ export function readLlmLatencies(p: Period): Promise<LatencyRead> {
 export async function readInfra(): Promise<InfraSnapshot> {
   const driver = dbDriverName();
   const dbOk = await authGet(`SELECT 1 AS ok`).then(() => true, () => false);
-  const { databaseMb, digestThresholds } = await import("@/lib/ops-digest");
+  const { databaseMb } = await import("@/lib/ops-digest");
+  const { readAlertSettings } = await import("./alert-store");
   const { storageMinFreeRatio, volumeSpace } = await import("@/lib/storage-quota");
   const [{ llmAvailable }, { sandboxAvailable }, { pythonWasmAvailable }, { texAvailable }] = await Promise.all([
     import("@/lib/llm"),
@@ -59,7 +60,7 @@ export async function readInfra(): Promise<InfraSnapshot> {
   const mb = dbOk ? await databaseMb() : null;
   const backup = dbOk ? await lastBackupResult().catch(() => null) : null;
   const backupAt = backup?.at ? Date.parse(backup.at) : NaN;
-  const t = digestThresholds();
+  const t = (await readAlertSettings()).thresholds;
   return {
     db: { ok: dbOk, driver, mb, limitMb: t.dbLimitMb, ratio: t.dbRatio },
     volume: volumeSpace(),
