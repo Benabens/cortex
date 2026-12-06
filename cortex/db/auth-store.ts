@@ -1119,6 +1119,21 @@ export function authSqlite(): Database.Database | null {
   return dbDriverName() === "sqlite" ? sqliteAuth() : null;
 }
 
+let _sqliteReadOnly: Database.Database | null = null;
+
+/** Connexion SQLite à part, ouverte en lecture seule ET `query_only` : rien de ce qu'elle exécute n'écrit. */
+function sqliteReadOnly(): Database.Database {
+  if (!_sqliteReadOnly) {
+    sqliteAuth(); // le fichier et ses tables existent avant qu'on l'ouvre en lecture
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const BetterSqlite3 = require("better-sqlite3") as typeof import("better-sqlite3");
+    _sqliteReadOnly = new BetterSqlite3(path.join(dataRoot(), "auth.db"), { readonly: true, fileMustExist: true });
+    _sqliteReadOnly.pragma("query_only = ON");
+    _sqliteReadOnly.pragma("busy_timeout = 2000");
+  }
+  return _sqliteReadOnly;
+}
+
 // ---------------- backend postgres (schéma public) ----------------
 
 let _pgReady = false;
@@ -1249,6 +1264,31 @@ export async function authRun(sql: string, ...params: SqlParam[]): Promise<void>
   }
   const ex = await pgExec();
   await ex.query(toDollarParams(sql), params);
+}
+
+// ---------------- lecture seule (console « Données ») ----------------
+
+/** Une lecture en tableau : noms de colonnes (doublons compris) et lignes dans l'ordre de la base. */
+export type ReadOnlyQuery = (text: string) => Promise<{ columns: string[]; rows: unknown[][] }>;
+
+/**
+ * Lectures de la console sur le store global, SANS pouvoir écrire :
+ *  - Postgres : transaction `READ ONLY`, `statement_timeout` = `timeoutMs` par instruction ;
+ *  - sqlite : connexion à part, ouverte en lecture seule et `query_only` ; pas de délai (better-sqlite3
+ *    est synchrone), d'où la borne de lignes de l'appelant. Ce dialecte ne sert qu'en local et en e2e.
+ */
+export async function authReadOnly<T>(timeoutMs: number, fn: (read: ReadOnlyQuery) => Promise<T>): Promise<T> {
+  if (dbDriverName() === "sqlite") {
+    const db = sqliteReadOnly();
+    return fn(async (text) => {
+      const stmt = db.prepare(text);
+      if (!stmt.reader) throw new Error("Lecture seulement : cette instruction ne rend pas de lignes.");
+      return { columns: stmt.columns().map((c) => c.name), rows: stmt.raw(true).all() as unknown[][] };
+    });
+  }
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { authPgReadOnly } = require("./driver-postgres-auth") as typeof import("./driver-postgres-auth");
+  return authPgReadOnly(timeoutMs, fn);
 }
 
 // ---------------- transaction ----------------

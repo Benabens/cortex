@@ -5,7 +5,7 @@ import { expectNoHorizontalScroll, loginPersona } from "./helpers";
  * Console admin (/admin) : le compte propriétaire (CORTEX_OWNER_EMAIL = owner@e2e.cortex.test
  * dans playwright.config) la lit ; tout autre compte reçoit un 404, pages comme API.
  */
-const PAGES = ["/admin", "/admin/revenus", "/admin/acquisition", "/admin/retention", "/admin/produit", "/admin/comptes", "/admin/sante", "/admin/alertes"];
+const PAGES = ["/admin", "/admin/revenus", "/admin/acquisition", "/admin/retention", "/admin/produit", "/admin/comptes", "/admin/sante", "/admin/alertes", "/admin/donnees"];
 const APIS = ["/api/admin", "/api/admin/activity", "/api/admin/accounts/export"];
 
 test("le propriétaire lit le cockpit et ses pages, sans défilement de côté sur mobile", async ({ page }) => {
@@ -223,6 +223,83 @@ test("alertes : règles avec leur état, une règle coupée se garde, retour aux
   await expectNoHorizontalScroll(page);
 });
 
+test("données : une lecture rend un tableau, une écriture et une table de jetons sont refusées, le SQL reste dans l'URL", async ({ page }) => {
+  await loginPersona(page, "owner");
+  expect((await page.goto("/admin/donnees"))?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: "Données" })).toBeVisible();
+  await expect(page.getByText("Choisis un exemple ou écris une requête")).toBeVisible();
+  const editor = page.getByRole("textbox", { name: "Requête SQL" });
+
+  await editor.fill("SELECT id, email FROM users ORDER BY id LIMIT 3");
+  await editor.press("ControlOrMeta+Enter");
+  const table = page.getByRole("region", { name: "Résultat de la requête" });
+  await expect(table.getByRole("columnheader", { name: "email" })).toBeVisible();
+  await expect(page.getByText(/\d+ lignes? · \d+ ms/)).toBeVisible();
+  await expect(page).toHaveURL(/sql=SELECT/);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "CSV" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^cortex-requete-.*\.csv$/);
+
+  await editor.fill("WITH x AS (DELETE FROM users RETURNING id) SELECT * FROM x");
+  await page.getByRole("button", { name: "Exécuter" }).click();
+  await expect(page.getByRole("alert")).toContainText("Refusée avant d'atteindre la base");
+  await expect(page.getByRole("alert")).toContainText("« delete »");
+
+  await editor.fill("SELECT * FROM oauth_tokens");
+  await page.getByRole("button", { name: "Exécuter" }).click();
+  await expect(page.getByRole("alert")).toContainText("n'est pas exposée");
+
+  // Un exemple lance sa requête ; la table « users » est listée avec ses colonnes, « accounts » non.
+  await page.getByRole("button", { name: "Abonnements par plan et statut" }).click();
+  await expect(table.getByRole("columnheader", { name: "statut" }).or(page.getByText("Aucune ligne"))).toBeVisible();
+  const tables = page.getByRole("complementary", { name: "Exemples et tables" });
+  await expect(tables.getByText("users", { exact: true })).toBeVisible();
+  await expect(tables.getByText("accounts", { exact: true })).toHaveCount(0);
+
+  // Recharger garde la requête.
+  await page.reload();
+  await expect(editor).toHaveValue(/subscriptions/);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/donnees");
+  await expectNoHorizontalScroll(page);
+});
+
+test("palette ⌘K : ouvrir, chercher, aller à une page en gardant la période ; « g » puis une lettre ; « ? » pour l'aide", async ({ page }) => {
+  await loginPersona(page, "owner");
+  await page.goto("/admin?p=7d");
+  await expect(page.getByRole("heading", { level: 1, name: "Cockpit" })).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: "Palette de commandes" });
+  await expect(palette).toBeVisible();
+  await page.keyboard.type("retention");
+  await expect(palette.getByRole("option").first()).toHaveText(/Rétention/);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/admin\/retention\?p=7d/);
+  await expect(palette).toBeHidden();
+
+  // Un compte : ce qu'on tape part dans la recherche des comptes.
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("alice");
+  await palette.getByRole("option", { name: /Chercher un compte/ }).click();
+  await expect(page).toHaveURL(/\/admin\/comptes\?q=alice/);
+
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("g");
+  await page.keyboard.press("d");
+  await expect(page.getByRole("heading", { level: 1, name: "Données" })).toBeVisible();
+
+  await page.keyboard.press("?");
+  await expect(page.getByRole("dialog", { name: "Raccourcis clavier" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Raccourcis clavier" })).toBeHidden();
+
+  // Au téléphone, pas de clavier : le bouton du haut ouvre la palette.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: /Rechercher une page/ }).click();
+  await expect(palette).toBeVisible();
+});
+
 test("un autre compte reçoit un 404 sur chaque page et chaque API", async ({ page }) => {
   await loginPersona(page, `admin-other-${Date.now()}`);
   for (const path of PAGES) expect((await page.goto(path))?.status(), path).toBe(404);
@@ -233,6 +310,7 @@ test("un autre compte reçoit un 404 sur chaque page et chaque API", async ({ pa
   expect(grant.status(), "offrir des crédits : 404 pour un autre compte").toBe(404);
   expect((await page.request.post("/api/admin/alerts", { data: { muted: ["stuck"] } })).status(), "réglages des alertes").toBe(404);
   expect((await page.request.post("/api/admin/alerts/test", { data: {} })).status(), "mail de test").toBe(404);
+  expect((await page.request.post("/api/admin/sql", { data: { sql: "SELECT email FROM users" } })).status(), "requête SQL").toBe(404);
   // Une méthode que la route n'a pas : 404 aussi, pas 405 (qui dirait que la route existe).
   expect((await page.request.get("/api/admin/alerts")).status(), "GET sur une route POST").toBe(404);
   expect((await page.request.fetch("/api/admin/refresh", { method: "OPTIONS" })).status(), "OPTIONS").toBe(404);
@@ -245,4 +323,5 @@ test("un visiteur anonyme reçoit aussi un 404 (ni redirection vers /login, ni 4
   }
   for (const path of APIS) expect((await page.request.get(path)).status(), path).toBe(404);
   expect((await page.request.post("/api/admin/alerts", { data: {} })).status()).toBe(404);
+  expect((await page.request.post("/api/admin/sql", { data: { sql: "SELECT 1" } })).status()).toBe(404);
 });

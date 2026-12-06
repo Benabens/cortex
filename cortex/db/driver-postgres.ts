@@ -183,7 +183,9 @@ function postgresJsExec(schema: string): TenantExec {
 type PGliteInstance = {
   query(text: string, params?: unknown[]): Promise<{ rows: PgRows; affectedRows?: number }>;
   exec(text: string): Promise<unknown>;
-  transaction<T>(fn: (tx: { query(text: string, params?: unknown[]): Promise<{ rows: PgRows; affectedRows?: number }> }) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (tx: {
+    query(text: string, params?: unknown[], options?: { rowMode?: "array" }): Promise<{ rows: PgRows; affectedRows?: number; fields?: Array<{ name: string }> }>;
+  }) => Promise<T>): Promise<T>;
 };
 
 let _pglite: PGliteInstance | null = null;
@@ -500,6 +502,25 @@ export async function pglitePublicTransaction<T>(
     await db.exec(`SET search_path TO public`);
     _pgliteSchema = null;
     return db.transaction(async (tx) => fn(async (text, params) => (await tx.query(text, pgSafeParams(params) as unknown[])).rows));
+  });
+}
+
+/** Transaction PGlite en lecture seule sur `public` (console « Données ») : réglages d'abord, lignes en tableaux. */
+export async function pglitePublicReadOnly<T>(
+  setup: string[],
+  fn: (read: (text: string) => Promise<{ columns: string[]; rows: unknown[][] }>) => Promise<T>,
+): Promise<T> {
+  return pgliteSerial(async () => {
+    const db = await pgliteInstance();
+    await db.exec(`SET search_path TO public`);
+    _pgliteSchema = null;
+    return db.transaction(async (tx) => {
+      for (const s of setup) await tx.query(s);
+      return fn(async (text) => {
+        const r = await tx.query(text, [], { rowMode: "array" });
+        return { columns: (r.fields ?? []).map((f) => f.name), rows: r.rows as unknown as unknown[][] };
+      });
+    });
   });
 }
 

@@ -9,15 +9,13 @@
  * terminées des dernières 24 h. Un job ne garde pas son heure de départ : sa durée va de sa
  * création à sa fin, attente dans la file comprise.
  */
+import { FINISHED, isStuck, lastDayGenerations, WORKING } from "./job-rules";
 import type { FactJob } from "./jobs";
-import { GENERATION_JOBS, quantile } from "./metrics";
+import { quantile } from "./metrics";
 import { bucketIndex, type Period } from "./period";
 import { f } from "./present";
 
-const WORKING = new Set(["running", "verifying", "compiling"]);
-const TERMINAL = new Set(["done", "error"]);
 const MIN = 60_000;
-const DAY = 86_400_000;
 
 export type TypeHealth = {
   type: string;
@@ -46,13 +44,12 @@ export function computeHealth(facts: { jobs: FactJob[] }, p: Period, now: number
   const queued = facts.jobs.filter((j) => j.status === "queued");
   const working = facts.jobs.filter((j) => WORKING.has(j.status));
   // Sans horodatage lisible (alive = 0), pas de verdict : même règle que l'alerte du cockpit.
-  const isStuck = (j: FactJob) => WORKING.has(j.status) && j.alive > 0 && now - j.alive > t.stuckMinutes * MIN;
-  const stuck = working.filter(isStuck).map((j) => ({ type: j.type, minutes: Math.round((now - j.alive) / MIN) })).sort((a, b) => b.minutes - a.minutes);
+  const stuck = working.filter((j) => isStuck(j, now, t.stuckMinutes)).map((j) => ({ type: j.type, minutes: Math.round((now - j.alive) / MIN) })).sort((a, b) => b.minutes - a.minutes);
 
-  const recent = facts.jobs.filter((j) => GENERATION_JOBS.has(j.type) && TERMINAL.has(j.status) && j.updated >= now - DAY);
-  const failed24 = recent.filter((j) => j.status === "error").length;
+  const { base: recent, failed: failedRecent } = lastDayGenerations(facts.jobs, now);
+  const failed24 = failedRecent.length;
 
-  const finished = facts.jobs.filter((j) => TERMINAL.has(j.status) && j.updated >= p.start && j.updated <= p.end);
+  const finished = facts.jobs.filter((j) => FINISHED.has(j.status) && j.updated >= p.start && j.updated <= p.end);
   const done = p.buckets.map(() => 0);
   const failed = p.buckets.map(() => 0);
   for (const j of finished) {
@@ -69,7 +66,7 @@ export function computeHealth(facts: { jobs: FactJob[] }, p: Period, now: number
         type,
         queued: queued.filter((j) => j.type === type).length,
         running: working.filter((j) => j.type === type).length,
-        stuck: working.filter((j) => j.type === type && isStuck(j)).length,
+        stuck: working.filter((j) => j.type === type && isStuck(j, now, t.stuckMinutes)).length,
         finished: ended.length,
         failed: ended.filter((j) => j.status === "error").length,
         p50Minutes: quantile(minutes, 0.5),

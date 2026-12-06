@@ -5,11 +5,11 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import type { AdminLink } from "@/lib/admin/links";
+import { PaletteButton } from "./CommandPalette";
 import { ADMIN_NAV } from "@/lib/admin/nav";
 import { keptQuery } from "@/lib/admin/url-state";
 import { cn } from "@/lib/ux/cn";
 
-/** Garde la période et la comparaison d'une page à l'autre (la métrique choisie reste propre au cockpit). */
 /** Période et comparaison suivent d'une page à l'autre ; la métrique choisie reste au cockpit. */
 function useKeep(): string {
   const params = useSearchParams();
@@ -30,7 +30,8 @@ export function AdminSidebar({ tools }: { tools: AdminLink[] }) {
         <span className="font-brand text-lg leading-none text-ink-1">cortex.</span>
         <span className="text-[0.8rem] text-ink-3">console</span>
       </Link>
-      <nav aria-label="Console" className="mt-7 flex flex-col gap-0.5">
+      <PaletteButton className="mt-6" />
+      <nav aria-label="Console" className="mt-4 flex flex-col gap-0.5">
         {ADMIN_NAV.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href);
           return (
@@ -73,9 +74,12 @@ export function AdminTopbar() {
   const keep = useKeep();
   return (
     <header className="sticky top-0 z-10 border-b border-line bg-bg/95 backdrop-blur lg:hidden">
-      <div className="flex items-baseline gap-2 px-4 pt-3">
-        <span className="font-brand text-base leading-none text-ink-1">cortex.</span>
-        <span className="text-[0.75rem] text-ink-3">console</span>
+      <div className="flex items-center justify-between pr-2 pl-4 pt-1.5">
+        <div className="flex items-baseline gap-2">
+          <span className="font-brand text-base leading-none text-ink-1">cortex.</span>
+          <span className="text-[0.75rem] text-ink-3">console</span>
+        </div>
+        <PaletteButton compact />
       </div>
       <nav aria-label="Console" className="flex gap-1 overflow-x-auto px-3 py-2 [scrollbar-width:none]">
         {ADMIN_NAV.map(({ href, label }) => {

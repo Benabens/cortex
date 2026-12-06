@@ -27,6 +27,8 @@ export type Period = {
 
 export const PERIOD_KEYS: readonly PeriodKey[] = ["24h", "7d", "30d", "90d", "all"];
 export const DEFAULT_PERIOD: PeriodKey = "30d";
+/** Libellé complet de chaque période (lecteurs d'écran, palette ⌘K). */
+export const PERIOD_FULL: Record<PeriodKey, string> = { "24h": "dernières 24 heures", "7d": "7 derniers jours", "30d": "30 derniers jours", "90d": "90 derniers jours", all: "depuis le début" };
 const DAYS: Record<Exclude<PeriodKey, "24h" | "all">, number> = { "7d": 7, "30d": 30, "90d": 90 };
 const HOUR = 3_600_000;
 const TZ = "Europe/Zurich";

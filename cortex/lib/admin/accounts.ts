@@ -19,6 +19,7 @@ export function accountIdParam(raw: string): string {
  *    tabulation) préfixé d'une apostrophe, pour qu'un tableur ne l'exécute pas comme formule ;
  *  - frise : chaque événement daté d'un compte, du plus récent au plus ancien.
  */
+import { csvFile, csvText } from "./csv";
 import { collectedByUser, planBuckets, PLAN_BUCKETS, type PlanBucket, type UsageRow } from "./economics";
 import type { FactGeneration } from "./facts";
 import type { AuditEntry } from "./grant";
@@ -183,10 +184,6 @@ export function selectAccounts(rows: AccountRow[], q: AccountQuery): { rows: Acc
   return { rows: kept.slice((page - 1) * ACCOUNTS_PAGE, page * ACCOUNTS_PAGE), total: kept.length, pages, page, all: kept };
 }
 
-const text = (v: string | null) => {
-  const s = v ?? "";
-  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
-};
 const num = (v: number | null) => (v === null ? "" : v.toFixed(2));
 const iso = (t: number | null) => (t === null ? "" : new Date(t).toISOString());
 
@@ -211,11 +208,12 @@ export const ACCOUNTS_EXPORT_MAX = 10_000;
 export function accountsCsv(rows: AccountRow[], down: Pick<AccountsDown, "money" | "generations"> = { money: false, generations: false }): string {
   const head = ["id", "email", "inscrit_le", "date_estimee", "methode", "pays", "formule", "interne", "assistant", "derniere_activite", "generations", "encaisse_usd", "cout_ia_usd", "marge_usd", "en_perte"];
   const money = (r: AccountRow) => down.money ? ["", "", "", ""] : [num(r.collectedUsd), num(r.costUsd), num(r.marginUsd), r.losing ? "1" : "0"];
+  const text = csvText;
   const lines = rows.map((r) => [
     text(r.id), text(r.email), text(iso(r.createdAt)), r.createdEstimated ? "1" : "0", text(r.method), text(r.country), text(r.plan),
     r.internal ? "1" : "0", r.mcp ? "1" : "0", text(iso(r.lastActiveAt)), down.generations ? "" : String(r.generations), ...money(r),
-  ].join(","));
-  return `\uFEFF${[head.join(","), ...lines].join("\r\n")}\r\n`;
+  ]);
+  return csvFile(head, lines);
 }
 
 export type TimelineKind = "generation" | "failure" | "payment" | "offered" | "grant" | "report" | "course" | "signup";

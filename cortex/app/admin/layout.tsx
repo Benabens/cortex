@@ -1,8 +1,10 @@
 // i18n-allow-file: console interne du seul propriétaire (404 pour tout autre compte), en français
 import { Suspense } from "react";
 import { AdminSidebar, AdminTopbar } from "@/components/admin/AdminNav";
+import { CommandPalette } from "@/components/admin/CommandPalette";
 import { adminLinks } from "@/lib/admin/links";
 import { requireAdminPage } from "@/lib/admin/page-gate";
+import { todaysPresets } from "@/lib/admin/sql-presets";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: { default: "Console", template: "%s · Console" }, robots: { index: false, follow: false } };
@@ -26,6 +28,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           {children}
         </main>
       </div>
+      <Suspense>
+        <CommandPalette tools={adminLinks()} presets={todaysPresets().map(({ id, title }) => ({ id, title }))} />
+      </Suspense>
     </div>
   );
 }

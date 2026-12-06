@@ -1,11 +1,10 @@
 // i18n-allow-file: console interne du seul propriétaire (404 pour tout autre compte), en français
 import Link from "next/link";
 import { adminHref } from "@/lib/admin/page-gate";
-import { PERIOD_KEYS, type Period, type PeriodKey } from "@/lib/admin/period";
+import { PERIOD_FULL, PERIOD_KEYS, type Period, type PeriodKey } from "@/lib/admin/period";
 import { cn } from "@/lib/ux/cn";
 
 const LABELS: Record<PeriodKey, string> = { "24h": "24 h", "7d": "7 j", "30d": "30 j", "90d": "90 j", all: "Tout" };
-const FULL: Record<PeriodKey, string> = { "24h": "dernières 24 heures", "7d": "7 derniers jours", "30d": "30 derniers jours", "90d": "90 derniers jours", all: "depuis le début" };
 
 type Params = Record<string, string | string[] | undefined>;
 
@@ -23,7 +22,7 @@ export function PeriodBar({ path, params, period, range }: { path: string; param
               href={adminHref(path, params, { p: k === "30d" ? null : k })}
               scroll={false}
               aria-current={active ? "true" : undefined}
-              aria-label={FULL[k]}
+              aria-label={PERIOD_FULL[k]}
               className={cn(
                 "rounded-[7px] px-2.5 py-1 font-data text-[0.8rem] transition-colors duration-150",
                 active ? "bg-surface-3 text-ink-1" : "text-ink-3 hover:text-ink-1",
