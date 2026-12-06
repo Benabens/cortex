@@ -1,6 +1,7 @@
 // i18n-allow-file: console interne du seul propriétaire (404 pour tout autre compte), en français
 /**
- * CONSOLE ADMIN — offrir des crédits à un compte, le seul geste qui écrit depuis la console.
+ * CONSOLE ADMIN — offrir des crédits à un compte, le seul geste de la console qui touche un compte
+ * (l'autre écriture : les réglages des alertes, lib/admin/alert-store).
  *
  *  - borné (1 à 50 crédits entiers par geste), motivé (motif obligatoire), jamais à soi-même ;
  *  - idempotent : le jeton tiré par le formulaire devient la ref UNIQUE du ledger, un double

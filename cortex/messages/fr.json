@@ -141,6 +141,8 @@
     "admin_grant_self": "Pas de crédits offerts à son propre compte.",
     "admin_grant_nonce_conflict": "Ce jeton a déjà servi pour un autre compte.",
     "admin_account_not_found": "Compte introuvable.",
+    "admin_alerts_field": "Réglage refusé : « {field} » est hors des bornes ou illisible. Rien n'a été enregistré.",
+    "admin_alerts_test_wait": "Patiente une minute entre deux mails de test.",
     "withdrawal_purchase_and_confirmation_required": "Choisis un achat puis confirme explicitement ta demande.",
     "withdrawal_request_failed": "Demande impossible.",
     "topic_and_score_required": "Fournis topicId et un score 0-10.",

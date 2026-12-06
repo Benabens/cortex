@@ -8,13 +8,19 @@
  *    l'encaissé net (règle de Ben : un compte reste en bénéfice). Les gratuits qui consomment l'offre
  *    de bienvenue n'en sont pas : c'est leur coût d'acquisition, suivi dans l'économie unitaire ;
  *  - cap : dépense IA du mois face à SPEND_CAP_USD ;
- *  - fail_rate : part des générations terminées en échec sur 24 h, sur assez de jobs pour conclure ;
+ *  - fail_rate : part des générations terminées en échec sur 24 h au-delà du seuil, sur assez de jobs
+ *    pour conclure (même règle que le bilan e-mail) ;
  *  - stuck : job en cours sans signe de vie (le worker bat toutes les 30 s) ;
  *  - stripe_prices : clé Stripe posée mais aucun prix lu (l'intervalle d'une facture vient alors de
  *    la formule actuelle du compte, sinon du mois) ;
  *  - fx_default : FX_USD_JSON absent, des paiements hors dollars sont convertis au pair (1 € = 1 $) ;
  *  - jobs_unreadable : tenants dont les jobs n'ont pas pu être lus (sous-comptage).
+ *
+ * Seuils et règles coupées : ceux de /admin/alertes (lib/admin/alert-settings), la même table que
+ * le bilan e-mail et la page santé. Les alertes de lecture (sources, prix Stripe, change, tenants)
+ * ne se coupent pas : elles disent que les chiffres sont faux.
  */
+import type { RuleKey, Thresholds as AllThresholds } from "./alert-settings";
 import { collectedByUser } from "./economics";
 import type { FactJob } from "./jobs";
 import { GENERATION_JOBS } from "./metrics";
@@ -38,15 +44,7 @@ export type Alert = {
   sources?: string[];
 };
 
-export type Thresholds = {
-  capWarn: number;
-  capCritical: number;
-  failRate: number;
-  failMinJobs: number;
-  stuckMinutes: number;
-};
-
-export const DEFAULT_THRESHOLDS: Thresholds = { capWarn: 0.8, capCritical: 1, failRate: 0.1, failMinJobs: 5, stuckMinutes: 60 };
+export type Thresholds = Pick<AllThresholds, "capWarn" | "capCritical" | "failRate" | "failMinJobs" | "stuckMinutes">;
 
 export type AlertInput = {
   now: number;
@@ -66,7 +64,7 @@ export type AlertInput = {
 const WORKING = new Set(["running", "verifying", "compiling"]);
 const ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
 
-export function evaluateAlerts(f: AlertInput, t: Thresholds): Alert[] {
+export function evaluateAlerts(f: AlertInput, t: Thresholds, muted: readonly RuleKey[] = []): Alert[] {
   const out: Alert[] = [];
   if (f.unreadable.length) out.push({ key: "sources_unreadable", severity: "critical", count: f.unreadable.length, sources: f.unreadable });
   const clients = new Set(f.users.filter((u) => !u.internal).map((u) => u.id));
@@ -88,7 +86,7 @@ export function evaluateAlerts(f: AlertInput, t: Thresholds): Alert[] {
   const since = f.now - 86_400_000;
   const finished = f.jobs.filter((j) => GENERATION_JOBS.has(j.type) && (j.status === "done" || j.status === "error") && j.updated >= since);
   const failed = finished.filter((j) => j.status === "error").length;
-  if (finished.length >= t.failMinJobs && failed / finished.length >= t.failRate) {
+  if (finished.length >= t.failMinJobs && failed / finished.length > t.failRate) {
     out.push({ key: "fail_rate", severity: "warning", count: failed, base: finished.length, value: failed / finished.length });
   }
 
@@ -99,5 +97,5 @@ export function evaluateAlerts(f: AlertInput, t: Thresholds): Alert[] {
   if (!f.fx.configured && f.fx.foreign > 0) out.push({ key: "fx_default", severity: "info", count: f.fx.foreign });
   if (f.jobsRead.skipped > 0) out.push({ key: "jobs_unreadable", severity: "info", count: f.jobsRead.skipped, base: f.jobsRead.tenants });
 
-  return out.sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
+  return out.filter((a) => !(muted as readonly string[]).includes(a.key)).sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
 }

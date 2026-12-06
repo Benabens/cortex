@@ -561,16 +561,47 @@ argument. Banc d'essai, sans rien de réel : `bash scripts/resend-ben.test.sh`.
   (`renewal_reminder.disabled`). **Limite** : l'alerte passe par Resend. Si
   c'est Resend qui refuse (clé révoquée, domaine non vérifié), elle ne part
   pas, et il ne reste que `renewal_alert.not_sent` dans les logs.
-- **Bilan d'exploitation par e-mail** (`lib/ops-digest`, sans appel au modèle) :
-  avec `OPS_DIGEST_ENABLED=1`, le serveur passe chaque jour à 8 h (heure de
-  Zurich, `OPS_DIGEST_HOUR`). Un mail part seulement si un seuil est franchi sur
-  les dernières 24 h ; le lundi, il part toujours, avec le bilan des 7 derniers
-  jours : volumes, échecs, remboursements, examens incomplets par cause, coût du modèle face au facturé, durées,
-  étudiants touchés, pistes d'optimisation. Destinataire : `OPS_DIGEST_TO`, à
-  défaut celui des alertes de dépense. Un seul envoi par jour, même avec plusieurs
-  instances (clé `ops_digest:<jour>` dans `app_meta`, seule écriture du bilan).
-  Agrégats tous comptes confondus : ni adresse, ni compte, ni nom de cours dans le
-  mail. Seuils (défauts) :
+- **Bilan d'exploitation par e-mail et mail immédiat** (`lib/ops-digest`, sans appel au modèle) :
+  **tout se règle dans la console, page `/admin/alertes`** (06/12/2026) :
+  - interrupteur ;
+  - destinataire ;
+  - bilan « tous les jours » ou « s'il y a une alerte » ;
+  - heure du bilan ;
+  - seuils de chaque règle ;
+  - règles coupées ;
+  - règles en mail immédiat et fenêtre de silence ;
+  - bouton « Envoyer un test ».
+
+  Ces réglages sont gardés dans `app_meta` (`admin_alert_settings`) et chaque
+  enregistrement est noté dans `admin_audit`. Les variables ci-dessous restent les
+  défauts : une console jamais réglée s'en sert, et elle ne garde que ce qui s'en
+  écarte. Rien ne part tant que ni la console ni `OPS_DIGEST_ENABLED=1` n'ont
+  allumé les e-mails. Si la console a réglé l'interrupteur, c'est lui qui
+  compte, et la variable n'est plus lue.
+
+  Chaque jour à l'heure réglée (8 h, heure de Zurich, `OPS_DIGEST_HOUR`, par
+  défaut), le serveur fait un passage :
+  - en mode « tous les jours » (défaut de la console), le bilan part chaque matin
+    avec les alertes et les chiffres des dernières 24 h ;
+  - en mode « alertes », il part seulement si un seuil est franchi ;
+  - le lundi, il part toujours, avec le bilan des 7 derniers jours : volumes,
+    échecs, remboursements, examens incomplets par cause, coût du modèle face au
+    facturé, durées, étudiants touchés, pistes d'optimisation.
+
+  Le mail compte aussi deux règles reprises du bandeau du cockpit : un compte payant
+  à perte, et le plafond IA du mois (`SPEND_CAP_USD`). Si les faits de la console
+  sont illisibles, le mail le dit au lieu de taire ces deux règles.
+
+  Toutes les 10 minutes, les règles en mail immédiat (par défaut : compte à perte,
+  plafond, bloqués, volume, base) envoient un seul mail regroupé dès qu'elles
+  s'allument. Chaque règle prévient au plus une fois par fenêtre de silence (6 h par
+  défaut), avec une clé `ops_instant:<règle>:<tranche>` dans `app_meta`, oubliée
+  après 7 jours.
+
+  Destinataire : celui de la console, sinon `OPS_DIGEST_TO`, sinon celui des
+  alertes de dépense. Un seul bilan par jour, même avec plusieurs instances (clé
+  `ops_digest:<jour>` dans `app_meta`). Agrégats tous comptes confondus : ni
+  adresse, ni compte, ni nom de cours dans le mail. Seuils (défauts) :
 
   | Variable | Défaut | Alerte quand |
   |---|---|---|
@@ -582,6 +613,12 @@ argument. Banc d'essai, sans rien de réel : `bash scripts/resend-ben.test.sh`.
   | `OPS_ALERT_STUCK_MIN` | `60` | un job « running » sans mise à jour depuis 60 min |
   | (aucune) | 2 × `STORAGE_MIN_FREE_PERCENT` | volume sous 20 % libres, même seuil que l'alerte Sentry |
   | `OPS_DB_LIMIT_MB` / `OPS_ALERT_DB_RATIO` | `0` (non mesuré) / `0.8` | base Postgres au-delà de 80 % de la limite déclarée |
+  | (aucune, console seulement) | `0.8` / `1` | dépense IA du mois à 80 % (attention) puis 100 % (critique) de `SPEND_CAP_USD` |
+  | (aucune) | dès un compte | un compte qui a payé coûte plus en modèle que son encaissé net |
+
+  Les mêmes seuils servent au bandeau du cockpit et à la page santé. Le taux
+  d'échec y déclenche au-delà du seuil, comme dans le bilan. Une règle coupée dans
+  la console disparaît du bandeau et des mails.
 
   Liens du mail : `OPS_SENTRY_URL`, `OPS_RAILWAY_URL`. Essai à la main, dans le
   conteneur : `railway ssh --service cortex-app -- npx tsx scripts/ops-digest.ts --test`

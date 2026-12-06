@@ -5,7 +5,7 @@ import { expectNoHorizontalScroll, loginPersona } from "./helpers";
  * Console admin (/admin) : le compte propriétaire (CORTEX_OWNER_EMAIL = owner@e2e.cortex.test
  * dans playwright.config) la lit ; tout autre compte reçoit un 404, pages comme API.
  */
-const PAGES = ["/admin", "/admin/revenus", "/admin/acquisition", "/admin/retention", "/admin/produit", "/admin/comptes", "/admin/sante"];
+const PAGES = ["/admin", "/admin/revenus", "/admin/acquisition", "/admin/retention", "/admin/produit", "/admin/comptes", "/admin/sante", "/admin/alertes"];
 const APIS = ["/api/admin", "/api/admin/activity", "/api/admin/accounts/export"];
 
 test("le propriétaire lit le cockpit et ses pages, sans défilement de côté sur mobile", async ({ page }) => {
@@ -175,6 +175,54 @@ test("santé technique : composants, jobs en ce moment, latences, Sentry absent 
   await expectNoHorizontalScroll(page);
 });
 
+test("alertes : règles avec leur état, une règle coupée se garde, retour aux défauts, mail de test sans service d'envoi dit", async ({ page }) => {
+  await loginPersona(page, "owner");
+  expect((await page.goto("/admin/alertes"))?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: /Alertes/ })).toBeVisible();
+  for (const name of ["E-mails", "Envois", "Règles"]) await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+  // Rien d'imposé : sans OPS_DIGEST_ENABLED, les e-mails sont coupés.
+  await expect(page.getByText("E-mails coupés : rien ne part")).toBeVisible();
+  await expect(page.getByRole("switch", { name: /Règle active/ })).toHaveCount(10);
+  await expect(page.getByText("RESEND_API_KEY absente : aucun mail ne peut partir")).toBeVisible();
+
+  // Un seuil hors bornes est refusé côté page, en nommant le champ ; rien n'est envoyé.
+  const stuck = page.getByRole("textbox", { name: "depuis plus de" });
+  await stuck.fill("2");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /jobs bloqués.*hors des bornes/ })).toBeVisible();
+  await expect(stuck).toHaveAttribute("aria-invalid", "true");
+  await stuck.fill("45");
+
+  // Au clavier, comme un vrai interrupteur : Espace bascule la case.
+  await page.getByRole("switch", { name: "Règle active : Remboursements" }).press("Space");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Enregistré/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("switch", { name: "Règle active : Remboursements" })).not.toBeChecked();
+  await expect(page.getByRole("textbox", { name: "depuis plus de" })).toHaveValue("45");
+  await expect(page.getByText("Réglages enregistrés").first()).toBeVisible();
+
+  // L'API refuse aussi, en nommant le champ, et n'enregistre rien.
+  const origin = new URL(page.url()).origin;
+  expect((await page.request.post("/api/admin/alerts", { data: {} })).status(), "sans Origin : refusé").toBe(403);
+  const refused = await page.request.post("/api/admin/alerts", { headers: { origin }, data: { thresholds: { failRate: 5 } } });
+  expect(refused.status()).toBe(400);
+  expect((await refused.json()).field).toBe("failRate");
+
+  await page.getByRole("button", { name: "Envoyer un test" }).click();
+  await expect(page.getByText(/Pas parti : RESEND_API_KEY absente|Patiente une minute/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Revenir aux défauts" }).click();
+  await page.getByRole("button", { name: "Oui, revenir aux défauts" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Enregistré/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("switch", { name: "Règle active : Remboursements" })).toBeChecked();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/alertes");
+  await expectNoHorizontalScroll(page);
+});
+
 test("un autre compte reçoit un 404 sur chaque page et chaque API", async ({ page }) => {
   await loginPersona(page, `admin-other-${Date.now()}`);
   for (const path of PAGES) expect((await page.goto(path))?.status(), path).toBe(404);
@@ -183,6 +231,8 @@ test("un autre compte reçoit un 404 sur chaque page et chaque API", async ({ pa
   expect((await page.goto("/admin/comptes/owner"))?.status()).toBe(404);
   const grant = await page.request.post("/api/admin/accounts/owner/grant", { data: { credits: 5, reason: "essai", nonce: "nonce-e2e-404" } });
   expect(grant.status(), "offrir des crédits : 404 pour un autre compte").toBe(404);
+  expect((await page.request.post("/api/admin/alerts", { data: { muted: ["stuck"] } })).status(), "réglages des alertes").toBe(404);
+  expect((await page.request.post("/api/admin/alerts/test", { data: {} })).status(), "mail de test").toBe(404);
 });
 
 test("un visiteur anonyme reçoit aussi un 404 (ni redirection vers /login, ni 401)", async ({ page }) => {
@@ -191,4 +241,5 @@ test("un visiteur anonyme reçoit aussi un 404 (ni redirection vers /login, ni 4
     expect(page.url()).not.toContain("/login");
   }
   for (const path of APIS) expect((await page.request.get(path)).status(), path).toBe(404);
+  expect((await page.request.post("/api/admin/alerts", { data: {} })).status()).toBe(404);
 });

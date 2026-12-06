@@ -6,6 +6,7 @@ import { RefreshButton } from "@/components/admin/RefreshButton";
 import { SourceTip } from "@/components/admin/SourceTip";
 import { StackedBars, type StackBucket } from "@/components/admin/charts/StackedBars";
 import { TimeChart, type ChartPoint } from "@/components/admin/charts/TimeChart";
+import { readAlertSettings } from "@/lib/admin/alert-store";
 import { readAdminFacts } from "@/lib/admin/facts";
 import { computeHealth, infraChecks, latencyStats, type InfraCheck, type Level } from "@/lib/admin/health";
 import { LATENCY_READ_LIMIT, readInfra, readLlmLatencies, readProcess, readSentryFacts } from "@/lib/admin/health-facts";
@@ -15,7 +16,6 @@ import { requireAdminPage } from "@/lib/admin/page-gate";
 import { BACKUP_FRESH_MAX_MS } from "@/lib/backup-schedule";
 import { parsePeriod } from "@/lib/admin/period";
 import { bucketLabels, f, formatDuration, formatValue, lastBucketPartial, niceTicks, perBucket, rangeLabel } from "@/lib/admin/present";
-import { digestThresholds } from "@/lib/ops-digest";
 import { cn } from "@/lib/ux/cn";
 import { Unreadable } from "../revenus/sections";
 
@@ -30,7 +30,7 @@ const LEVEL_ICON = { ok: CircleCheck, warning: TriangleAlert, critical: OctagonA
 const LEVEL_TONE = { ok: "text-success", warning: "text-warning", critical: "text-danger-hi", unknown: "text-ink-4" } as const;
 const LEVEL_LABEL = { ok: "Normal", warning: "Attention", critical: "Critique", unknown: "Non mesuré" } as const;
 const INFRA_SRC: Record<InfraCheck["key"], string> = {
-  db: "Postgres : SELECT 1, puis pg_database_size(current_database()) ; seuil OPS_DB_LIMIT_MB × OPS_ALERT_DB_RATIO (mêmes réglages que le bilan e-mail)",
+  db: "Postgres : SELECT 1, puis pg_database_size(current_database()) ; limite et part déclenchante réglées dans Alertes (sinon OPS_DB_LIMIT_MB et OPS_ALERT_DB_RATIO), comme le bilan e-mail",
   volume: "Système de fichiers du volume monté (statfs), même mesure que le refus des envois ; attention sous le double de STORAGE_MIN_FREE_PERCENT",
   backup: `app_meta : dernier résultat de sauvegarde prouvé (lib/backup-schedule) ; en retard au-delà de ${BACKUP_FRESH_MAX_MS / 3_600_000} h, critique au-delà du double`,
   llm: "Fournisseur du modèle configuré (lib/llm), comme /api/health",
@@ -81,7 +81,8 @@ export default async function SantePage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const facts = await readAdminFacts();
   const period = parsePeriod(params, facts.now, facts.firstDataAt);
-  const t = digestThresholds();
+  // Les seuils de /admin/alertes : la page dit les faits, une règle coupée n'y change rien.
+  const { thresholds: t } = await readAlertSettings();
   const [infra, latency, proc, sentry] = await Promise.all([readInfra(), readLlmLatencies(period), readProcess(facts.now), readSentryFacts()]);
 
   // Tous les comptes : une panne touche aussi le propriétaire et les comptes internes.
@@ -142,8 +143,8 @@ export default async function SantePage({ searchParams }: { searchParams: Promis
         figures={[
           { key: "queued", label: "En file", value: jobsDown ? "—" : f.number(h.queued, 0), muted: jobsDown || !h.queued, detail: jobsDown ? "lecture impossible" : h.oldestQueuedMinutes === null ? "aucun en attente" : `le plus ancien depuis ${minutes(h.oldestQueuedMinutes)}`, source: `${JOB_SRC}. Jobs au statut « queued » maintenant.` },
           { key: "running", label: "En cours", value: jobsDown ? "—" : f.number(h.running, 0), muted: jobsDown || !h.running, detail: jobsDown ? "lecture impossible" : "génère, vérifie ou compile", source: `${JOB_SRC}. Jobs au statut running, verifying ou compiling maintenant.` },
-          { key: "stuck", label: "Bloqués", value: jobsDown ? "—" : f.number(h.stuck.length, 0), muted: jobsDown || !h.stuck.length, tone: h.stuck.length ? "warning" : undefined, detail: jobsDown ? "lecture impossible" : `sans signe de vie > ${t.stuckMinutes} min`, source: `${JOB_SRC}. Jobs qui travaillent sans battement du worker (toutes les 30 s) ni nouvelle étape depuis ${t.stuckMinutes} min (OPS_ALERT_STUCK_MIN, même seuil que le bilan e-mail).` },
-          { key: "fail", label: "Échecs sur 24 h", tone: failAlert ? "warning" : undefined, value: jobsDown || h.fail24h.rate === null ? "—" : formatValue("rate", h.fail24h.rate), muted: jobsDown || h.fail24h.rate === null, detail: jobsDown ? "lecture impossible" : h.fail24h.finished ? `${h.fail24h.failed} sur ${h.fail24h.finished} générations` : "aucune génération terminée", source: `${JOB_SRC}. Générations (examen, QCM, exercice, série, entraînement, correction) terminées dans les dernières 24 h : part en échec. Alerte du bilan au-delà de ${formatValue("rate", t.failRate)} sur au moins ${t.failMinJobs} jobs (OPS_ALERT_FAIL_RATE, OPS_ALERT_FAIL_MIN_JOBS).` },
+          { key: "stuck", label: "Bloqués", value: jobsDown ? "—" : f.number(h.stuck.length, 0), muted: jobsDown || !h.stuck.length, tone: h.stuck.length ? "warning" : undefined, detail: jobsDown ? "lecture impossible" : `sans signe de vie > ${t.stuckMinutes} min`, source: `${JOB_SRC}. Jobs qui travaillent sans battement du worker (toutes les 30 s) ni nouvelle étape depuis ${t.stuckMinutes} min (seuil réglé dans Alertes, le même que le bilan e-mail).` },
+          { key: "fail", label: "Échecs sur 24 h", tone: failAlert ? "warning" : undefined, value: jobsDown || h.fail24h.rate === null ? "—" : formatValue("rate", h.fail24h.rate), muted: jobsDown || h.fail24h.rate === null, detail: jobsDown ? "lecture impossible" : h.fail24h.finished ? `${h.fail24h.failed} sur ${h.fail24h.finished} générations` : "aucune génération terminée", source: `${JOB_SRC}. Générations (examen, QCM, exercice, série, entraînement, correction) terminées dans les dernières 24 h : part en échec. Alerte du bilan au-delà de ${formatValue("rate", t.failRate)} sur au moins ${t.failMinJobs} jobs (seuils réglés dans Alertes).` },
           { key: "p50", label: "Appel au modèle", value: lat ? ms(lat.p50) : "—", muted: !lat || lat.p50 === null, detail: latDown ? "lecture impossible" : lat?.calls ? `médiane de ${f.number(lat.calls, 0)} appels` : "aucun appel mesuré", source: `${LAT_SRC}, dans la période. Médiane.${truncated}` },
           { key: "p95", label: "Appel lent (p95)", value: lat ? ms(lat.p95) : "—", muted: !lat || lat.p95 === null, detail: latDown ? "lecture impossible" : "19 sur 20 plus rapides", source: `${LAT_SRC}, dans la période. 95e centile : 19 appels sur 20 sont plus rapides.${truncated}` },
         ]}

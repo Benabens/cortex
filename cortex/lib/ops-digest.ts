@@ -2,10 +2,12 @@ import { authAll, authGet } from "@/db/auth-store";
 import { runWithCourse } from "@/db/client";
 import { runWithUser } from "@/db/context";
 import { dbDriverName, q } from "@/db/q";
+import { createHash } from "node:crypto";
+import { RULE_LABELS, RULES, type AlertSettings, type RuleKey, type Thresholds } from "@/lib/admin/alert-settings";
 import { GENERATION_JOBS } from "@/lib/admin/metrics";
 import { DELTA_CENTI } from "@/lib/billing/credits";
 import { GENERATION_DEBIT_SQL } from "@/lib/billing/usage";
-import { claimOnce, releaseClaim, settleClaim } from "@/lib/claim-once";
+import { claimOnce, forgetClaims, peekClaim, releaseClaim, settleClaim } from "@/lib/claim-once";
 import { ensureCoursesLoaded, listCourses } from "@/lib/courses";
 import { JOB_TYPES } from "@/lib/jobs";
 import { log } from "@/lib/metrics";
@@ -15,19 +17,27 @@ import type { EmailOutcome } from "@/lib/email";
  * BILAN D'EXPLOITATION PAR E-MAIL (décision du 25/11/2026) : Ben est prévenu sans aller voir,
  * et sans consommer d'appel au modèle — tout ici est du SQL et de l'arithmétique.
  *
- * Chaque jour à OPS_DIGEST_HOUR (8 h, heure de Zurich), un passage regarde les dernières 24 h :
- * le mail ne part que si un seuil est franchi. Le lundi, il part toujours, avec le bilan des
- * 7 derniers jours. Une clé par jour dans app_meta (lib/claim-once) : deux process, ou une
- * relance dix minutes plus tard, n'envoient jamais deux fois ; un jour calme est clos aussi.
+ * Chaque jour à l'heure réglée (8 h, heure de Zurich, par défaut), un passage regarde les dernières
+ * 24 h. En mode « tous les jours », le bilan part chaque matin avec les chiffres de la veille ; en
+ * mode « alertes », seulement si un seuil est franchi. Le lundi, il part toujours, avec le bilan des
+ * 7 derniers jours. Une clé par jour dans app_meta (lib/claim-once) : deux process, ou une relance
+ * dix minutes plus tard, n'envoient jamais deux fois ; un jour calme est clos aussi.
  *
- * Lecture seule, tous comptes confondus : le mail ne porte que des types de job, des codes
- * d'erreur et des chiffres — jamais d'e-mail, d'identifiant de compte ni de nom de cours.
- * Désactivé sans OPS_DIGEST_ENABLED=1 (invariant 6).
+ * Entre deux bilans, les règles marquées « mail immédiat » partent dès qu'elles s'allument,
+ * regroupées dans un seul mail, au plus une fois par règle et par fenêtre de silence.
+ *
+ * Seuils, règles coupées, destinataire et interrupteur : /admin/alertes (lib/admin/alert-settings),
+ * par-dessus les variables OPS_* d'avant. Lecture seule, tous comptes confondus : le mail ne porte
+ * que des types de job, des codes d'erreur et des chiffres — jamais d'e-mail, d'identifiant de
+ * compte ni de nom de cours. Rien ne part tant que ni la console ni OPS_DIGEST_ENABLED=1 ne l'ont
+ * allumé (invariant 6).
  */
 
 export type OpsMail = { to: string; subject: string; text: string; html?: string; idempotencyKey?: string };
 export type DigestStatus = "disabled" | "too_early" | "already_done" | "busy" | "no_recipient" | "quiet" | "sent" | "failed";
 export type DigestResult = { status: DigestStatus; subject?: string; alerts?: string[]; reason?: string };
+/** Une règle allumée : sa clé (réglages, mail immédiat) et la ligne du mail. */
+export type RuleAlert = { key: RuleKey; text: string };
 
 type Deps = {
   now?: Date;
@@ -37,43 +47,14 @@ type Deps = {
   test?: boolean;
   /** N'envoie rien : rend le mail (scripts/ops-digest.ts --dry-run). */
   dryRun?: boolean;
+  /** Réglages en vigueur (lus dans app_meta par défaut). */
+  settings?: AlertSettings;
 };
 
-// ── seuils (variables d'environnement, défauts documentés dans DEPLOY.md) ────────────────
-
-function num(name: string, fallback: number): number {
-  const raw = process.env[name]?.trim();
-  const n = raw ? Number(raw) : NaN;
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
-}
-
-export function digestThresholds() {
-  return {
-    /** Heure de Zurich à partir de laquelle le passage du jour a lieu. */
-    hour: Math.min(23, num("OPS_DIGEST_HOUR", 8)),
-    /** Taux d'échec des générations (fraction) au-delà duquel on alerte… */
-    failRate: num("OPS_ALERT_FAIL_RATE", 0.05),
-    /** …sur au moins ce nombre de jobs terminés. */
-    failMinJobs: num("OPS_ALERT_FAIL_MIN_JOBS", 5),
-    /** Remboursements automatiques en 24 h à partir desquels on alerte. */
-    refundsMin: num("OPS_ALERT_REFUNDS_MIN", 1),
-    /** Job plus long que ce facteur × la médiane de son type (7 derniers jours)… */
-    slowFactor: num("OPS_ALERT_SLOW_FACTOR", 2),
-    /** …quand la médiane repose sur au moins ce nombre de jobs. */
-    slowMinJobs: num("OPS_ALERT_SLOW_MIN_JOBS", 3),
-    /** Coût du modèle d'un job au-delà de cette fraction de son plafond (crédits × JOB_SPEND_CAP_USD_PER_CREDIT). */
-    costCapRatio: num("OPS_ALERT_COST_CAP_RATIO", 0.8),
-    /** Job « running » sans mise à jour depuis ce nombre de minutes. */
-    stuckMinutes: num("OPS_ALERT_STUCK_MIN", 60),
-    /** Taille de la base Postgres en Mo au-delà de laquelle on alerte (0 = pas mesuré). */
-    dbLimitMb: num("OPS_DB_LIMIT_MB", 0),
-    /** Fraction de OPS_DB_LIMIT_MB qui déclenche l'alerte. */
-    dbRatio: num("OPS_ALERT_DB_RATIO", 0.8),
-    /** Part des examens livrés incomplets (fraction) au-delà de laquelle on alerte… */
-    incompleteRate: num("OPS_ALERT_INCOMPLETE_RATE", 0.1),
-    /** …sur au moins ce nombre d'examens livrés. */
-    incompleteMinJobs: num("OPS_ALERT_INCOMPLETE_MIN_JOBS", 5),
-  };
+async function settingsOf(deps: Deps): Promise<AlertSettings> {
+  if (deps.settings) return deps.settings;
+  const { readAlertSettings } = await import("@/lib/admin/alert-store");
+  return readAlertSettings();
 }
 
 // ── heure de Zurich ──────────────────────────────────────────────────────────────────────
@@ -292,11 +273,10 @@ type Facts = {
   capPerCredit: number | null;
 };
 
-/** Alertes des dernières 24 h : une ligne de texte par seuil franchi. */
-async function dailyAlerts(f: Facts, now: Date): Promise<string[]> {
-  const t = digestThresholds();
+/** Alertes des dernières 24 h (et de l'instant pour bloqués, volume, base) : une ligne par seuil franchi. */
+async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<RuleAlert[]> {
   const since = now.getTime() - 86_400_000;
-  const alerts: string[] = [];
+  const alerts: RuleAlert[] = [];
   const recent = f.jobs.filter((j) => TERMINAL.has(j.status) && j.updated >= since);
 
   // Mêmes générations que la console /admin (séries comprises) : une seule définition du taux d'échec.
@@ -306,19 +286,19 @@ async function dailyAlerts(f: Facts, now: Date): Promise<string[]> {
     const codes = new Map<string, number>();
     for (const j of failed) codes.set(j.code ?? "inconnu", (codes.get(j.code ?? "inconnu") ?? 0) + 1);
     const top = [...codes].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, n]) => `${c} × ${n}`).join(", ");
-    alerts.push(`Taux d'échec : ${plural(failed.length, "échec", "échecs")} sur ${gens.length} jobs (${pct(failed.length / gens.length)}) — codes : ${top}.`);
+    alerts.push({ key: "fail_rate", text: `Taux d'échec : ${plural(failed.length, "échec", "échecs")} sur ${gens.length} jobs (${pct(failed.length / gens.length)}) — codes : ${top}.` });
   }
 
   const exams = recent.filter((j) => EXAMS.has(j.type) && j.status === "done");
   const short = exams.filter((j) => j.shortfall);
   if (exams.length >= t.incompleteMinJobs && exams.length > 0 && short.length / exams.length > t.incompleteRate) {
-    alerts.push(`Examens incomplets : ${short.length} sur ${exams.length} examens livrés (${pct(short.length / exams.length)}) — causes : ${causes(short)}.`);
+    alerts.push({ key: "incomplete", text: `Examens incomplets : ${short.length} sur ${exams.length} examens livrés (${pct(short.length / exams.length)}) — causes : ${causes(short)}.` });
   }
 
   const refunds = f.ledger.refunds.filter((r) => r.at >= since);
   if (t.refundsMin > 0 && refunds.length >= t.refundsMin) {
     const total = refunds.reduce((s, r) => s + r.centi, 0);
-    alerts.push(`Remboursements : ${plural(refunds.length, "remboursement automatique", "remboursements automatiques")} (${credits(total)}).`);
+    alerts.push({ key: "refunds", text: `Remboursements : ${plural(refunds.length, "remboursement automatique", "remboursements automatiques")} (${credits(total)}).` });
   }
 
   // Médiane de chaque type sur les 7 jours lus : un seul job lent ne la déplace pas.
@@ -330,7 +310,7 @@ async function dailyAlerts(f: Facts, now: Date): Promise<string[]> {
     const slow = recent.filter((j) => j.type === type && m > 0 && minutes(j) > t.slowFactor * m);
     if (slow.length) {
       const worst = Math.max(...slow.map(minutes));
-      alerts.push(`Durée : ${type} : ${plural(slow.length, "job", "jobs")} de ${mins(worst)}${slow.length > 1 ? " au plus" : ""}, médiane ${mins(m)}.`);
+      alerts.push({ key: "slow", text: `Durée : ${type} : ${plural(slow.length, "job", "jobs")} de ${mins(worst)}${slow.length > 1 ? " au plus" : ""}, médiane ${mins(m)}.` });
     }
   }
 
@@ -345,26 +325,81 @@ async function dailyAlerts(f: Facts, now: Date): Promise<string[]> {
     }
     // Les trois pires seulement : un mauvais jour ne fait pas un mail de cent lignes.
     over.sort((a, b) => b.cost / b.cap - a.cost / a.cap);
-    for (const o of over.slice(0, 3)) alerts.push(`Coût : ${o.type} : ${usd(o.cost)} pour un plafond de ${usd(o.cap)} (${pct(o.cost / o.cap)}).`);
-    if (over.length > 3) alerts.push(`Coût : ${over.length - 3} autres jobs au-delà de ${pct(t.costCapRatio)} de leur plafond.`);
+    for (const o of over.slice(0, 3)) alerts.push({ key: "job_cost", text: `Coût : ${o.type} : ${usd(o.cost)} pour un plafond de ${usd(o.cap)} (${pct(o.cost / o.cap)}).` });
+    if (over.length > 3) alerts.push({ key: "job_cost", text: `Coût : ${over.length - 3} autres jobs au-delà de ${pct(t.costCapRatio)} de leur plafond.` });
   }
 
-  const stuck = f.jobs.filter((j) => WORKING.has(j.status) && now.getTime() - j.alive > t.stuckMinutes * 60_000);
+  // Sans aucun horodatage (alive à 0), on ne sait pas : pas « bloqué » par défaut (même garde que la console).
+  const stuck = f.jobs.filter((j) => WORKING.has(j.status) && j.alive > 0 && now.getTime() - j.alive > t.stuckMinutes * 60_000);
   if (stuck.length) {
     const types = [...new Set(stuck.map((j) => j.type))].join(", ");
-    alerts.push(`Bloqués : ${plural(stuck.length, "job", "jobs")} sans avancer depuis plus de ${t.stuckMinutes} min (${types}).`);
+    alerts.push({ key: "stuck", text: `Bloqués : ${plural(stuck.length, "job", "jobs")} sans avancer depuis plus de ${t.stuckMinutes} min (${types}).` });
   }
 
   const free = await volumeFree();
   const { storageMinFreeRatio } = await import("@/lib/storage-quota");
   // Même seuil que l'alerte Sentry du volume (lib/storage-quota) : le double de la marge des envois.
-  if (free !== null && free < 2 * storageMinFreeRatio()) alerts.push(`Volume : ${pct(free)} libres (envois refusés sous ${pct(storageMinFreeRatio())}).`);
+  if (free !== null && free < 2 * storageMinFreeRatio()) alerts.push({ key: "volume", text: `Volume : ${pct(free)} libres (envois refusés sous ${pct(storageMinFreeRatio())}).` });
 
   const db = await databaseMb();
-  if (db !== null && t.dbLimitMb > 0 && db > t.dbRatio * t.dbLimitMb) alerts.push(`Base : ${Math.round(db)} Mo sur ${t.dbLimitMb} Mo (${pct(db / t.dbLimitMb)}).`);
+  if (db !== null && t.dbLimitMb > 0 && db > t.dbRatio * t.dbLimitMb) alerts.push({ key: "db", text: `Base : ${Math.round(db)} Mo sur ${t.dbLimitMb} Mo (${pct(db / t.dbLimitMb)}).` });
 
   return alerts;
 }
+
+/**
+ * Compte payant à perte et plafond IA du mois : les règles du bandeau du cockpit, sur ses faits
+ * (lib/admin/facts, gardés 20 s). Une lecture ratée est dite, jamais prise pour « rien à signaler ».
+ */
+async function cockpitAlerts(now: Date, t: Thresholds): Promise<{ alerts: RuleAlert[]; unreadable: string[] }> {
+  try {
+    const { readAdminFacts } = await import("@/lib/admin/facts");
+    const { evaluateAlerts } = await import("@/lib/admin/alerts");
+    const facts = await readAdminFacts();
+    const alerts: RuleAlert[] = [];
+    for (const a of evaluateAlerts({ ...facts, now: now.getTime() }, t)) {
+      if (a.key === "paying_loss") alerts.push({ key: "paying_loss", text: `Compte à perte : ${plural(a.count ?? 0, "compte payant a", "comptes payants ont")} coûté plus en modèle que l'encaissé net.` });
+      if (a.key === "cap") alerts.push({ key: "cap", text: `Plafond IA : ${pct(a.value ?? 0)} de SPEND_CAP_USD dépensés ce mois${a.severity === "critical" ? ", plafond atteint" : ""}.` });
+    }
+    return { alerts, unreadable: facts.unreadable };
+  } catch (e) {
+    log("error", "ops_digest.cockpit_unreadable", { message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+    return { alerts: [], unreadable: ["faits de la console"] };
+  }
+}
+
+/** Toutes les règles allumées, coupées comprises ; `unreadable` : ce qui n'a pas pu être vérifié. */
+async function allRuleAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alerts: RuleAlert[]; unreadable: string[] }> {
+  const cockpit = await cockpitAlerts(now, t);
+  return { alerts: [...cockpit.alerts, ...(await digestAlerts(f, now, t))], unreadable: cockpit.unreadable };
+}
+
+/** Celles qui préviennent : les coupées restent muettes. */
+async function ruleAlerts(f: Facts, now: Date, s: AlertSettings): Promise<{ alerts: RuleAlert[]; unreadable: string[] }> {
+  const r = await allRuleAlerts(f, now, s.thresholds);
+  return { alerts: r.alerts.filter((a) => !s.muted.includes(a.key)), unreadable: r.unreadable };
+}
+
+/** Faits des 7 derniers jours : jobs, registre, coûts du modèle, prix d'un crédit. */
+async function readFacts(now: Date): Promise<Facts> {
+  const weekStart = new Date(now.getTime() - 7 * 86_400_000);
+  const { creditNetUsd } = await import("@/lib/billing/cost-report");
+  const { spendCapUsdPerCredit } = await import("@/lib/billing/usage");
+  return {
+    jobs: await readJobs(weekStart),
+    ledger: await readLedger(weekStart),
+    costs: await readCosts(weekStart),
+    netPerCredit: creditNetUsd(),
+    capPerCredit: spendCapUsdPerCredit(),
+  };
+}
+
+/** État de chaque règle maintenant, pour /admin/alertes (coupées comprises, la page les montre comme telles). */
+export async function currentRuleAlerts(t: Thresholds, now = new Date()): Promise<{ alerts: RuleAlert[]; unreadable: string[] }> {
+  return allRuleAlerts(await readFacts(now), now, t);
+}
+
+const unreadableLine = (u: string[]) => `Non vérifié (lecture impossible : ${u.join(", ")}) : compte payant à perte, plafond IA.`;
 
 type TypeStats = {
   type: string; jobs: number; delivered: number; failed: number;
@@ -412,8 +447,7 @@ const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.le
 const billedUsd = (s: TypeStats, f: Facts) => (avg(s.netCenti) / 100) * f.netPerCredit;
 
 /** Pistes d'optimisation, par règles fixes (aucun modèle). */
-function hints(types: TypeStats[], f: Facts): string[] {
-  const t = digestThresholds();
+function hints(types: TypeStats[], f: Facts, t: Thresholds): string[] {
   const out: string[] = [];
   for (const s of types) {
     if (s.billed && avg(s.costs) > billedUsd(s, f)) {
@@ -444,8 +478,8 @@ const pad = (s: string, n: number) => s + " ".repeat(Math.max(2, n - s.length));
 const incompleteLine = (w: Weekly) =>
   `Examens incomplets : ${w.incomplete.length} sur ${w.exams} examens livrés${w.incomplete.length ? ` (${causes(w.incomplete)})` : ""}`;
 
-function weeklyText(w: Weekly, f: Facts): { text: string; rows: string[][][] } {
-  if (!w.types.length) return { text: "Aucun job cette semaine.", rows: [] };
+function weeklyText(w: Weekly, f: Facts, empty = "Aucun job cette semaine."): { text: string; rows: string[][][] } {
+  if (!w.types.length) return { text: empty, rows: [] };
   const width = Math.max(6, ...w.types.map((s) => s.type.length + 2));
   const volume = w.types.map((s) => [s.type, plural(s.jobs, "job", "jobs"), plural(s.delivered, "livré", "livrés"), plural(s.failed, "échec", "échecs")]);
   const cost = w.types.map((s) => {
@@ -487,17 +521,25 @@ function html(title: string, alerts: string[], rows: string[][][], tail: string[
   ].join("\n");
 }
 
-function links(): { text: string; html: string } {
+async function links(): Promise<{ text: string; html: string; settings: string }> {
   const sentry = process.env.OPS_SENTRY_URL?.trim() || "https://sentry.io/issues/";
   const railway = process.env.OPS_RAILWAY_URL?.trim() || "https://railway.com/dashboard";
+  const { publicOrigin } = await import("@/lib/public-url");
+  const origin = publicOrigin();
+  const console = origin ? `${origin}/admin/alertes` : "/admin/alertes";
   return {
-    text: `Sentry : ${sentry}\nRailway : ${railway}`,
-    html: `<a href="${esc(sentry)}">Sentry</a> · <a href="${esc(railway)}">Railway</a>`,
+    text: `Sentry : ${sentry}\nRailway : ${railway}\nRéglages des alertes : ${console}`,
+    html: `<a href="${esc(sentry)}">Sentry</a> · <a href="${esc(railway)}">Railway</a> · <a href="${esc(console)}">Réglages des alertes</a>`,
+    settings: console,
   };
 }
 
-/** Destinataire : OPS_DIGEST_TO, sinon l'adresse des alertes du propriétaire (aussi celui du webhook Railway). */
-export async function opsRecipient(): Promise<string | null> {
+/** Jour et mois de Zurich : « 06/12 ». */
+const dayMonth = (d: Date) => zurich(d).day.slice(5).split("-").reverse().join("/");
+
+/** Destinataire : celui de la console, sinon OPS_DIGEST_TO, sinon l'adresse des alertes du propriétaire (aussi celui du webhook Railway). */
+export async function opsRecipient(settings?: AlertSettings): Promise<string | null> {
+  if (settings?.mail.to) return settings.mail.to;
   const to = process.env.OPS_DIGEST_TO?.trim();
   if (to) return to;
   const { ownerAlertRecipient } = await import("@/lib/billing/owner-alert");
@@ -510,10 +552,11 @@ export async function opsRecipient(): Promise<string | null> {
 export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
   const now = deps.now ?? new Date();
   const manual = !!deps.test || !!deps.dryRun;
-  if (!manual && process.env.OPS_DIGEST_ENABLED !== "1") return { status: "disabled" };
+  const settings = await settingsOf(deps);
+  if (!manual && !settings.mail.enabled) return { status: "disabled" };
   const z = zurich(now);
-  if (!manual && z.hour < digestThresholds().hour) return { status: "too_early" };
-  const to = await opsRecipient();
+  if (!manual && z.hour < settings.mail.hour) return { status: "too_early" };
+  const to = await opsRecipient(settings);
   if (!to) return { status: "no_recipient" };
 
   const key = `ops_digest:${z.day}`;
@@ -529,18 +572,12 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
   }
   try {
     const weekStart = now.getTime() - 7 * 86_400_000;
-    const { creditNetUsd } = await import("@/lib/billing/cost-report");
-    const { spendCapUsdPerCredit } = await import("@/lib/billing/usage");
-    const facts: Facts = {
-      jobs: await readJobs(new Date(weekStart)),
-      ledger: await readLedger(new Date(weekStart)),
-      costs: await readCosts(new Date(weekStart)),
-      netPerCredit: creditNetUsd(),
-      capPerCredit: spendCapUsdPerCredit(),
-    };
-    const alerts = await dailyAlerts(facts, now);
+    const facts = await readFacts(now);
+    const { alerts: fired, unreadable } = await ruleAlerts(facts, now, settings);
+    const alerts = fired.map((a) => a.text);
     const monday = z.weekday === 1;
-    if (!alerts.length && !monday && !manual) {
+    const daily = settings.mail.digest === "daily";
+    if (!alerts.length && !unreadable.length && !monday && !daily && !manual) {
       await settleClaim(key, token!, "sent quiet");
       return { status: "quiet", alerts };
     }
@@ -549,24 +586,32 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
     const weekly = monday || manual;
     // La semaine couverte est celle qui vient de finir (les 7 jours avant ce lundi).
     const week = isoWeek(zurich(new Date(now.getTime() - 86_400_000)).day);
-    const base = weekly ? `Cortex — bilan semaine ${week}${alerts.length ? ` · ${n}` : ""}` : `Cortex — ${n}`;
+    const base = weekly
+      ? `Cortex — bilan semaine ${week}${alerts.length ? ` · ${n}` : ""}`
+      : daily ? `Cortex — bilan du ${dayMonth(now)}${alerts.length ? ` · ${n}` : ""}` : `Cortex — ${n}`;
     const subject = `${deps.test ? "[test] " : ""}${base}`;
-    const w = weekly ? weeklyStats(facts, weekStart) : null;
-    const body = w ? weeklyText(w, facts) : null;
-    const ideas = w ? hints(w.types, facts) : [];
-    const l = links();
-    const text = [
+    // Bilan de la semaine le lundi ; les autres jours, en mode quotidien, celui des dernières 24 h.
+    const since = weekly ? weekStart : now.getTime() - 86_400_000;
+    const w = weekly || daily ? weeklyStats(facts, since) : null;
+    const body = w ? weeklyText(w, facts, weekly ? "Aucun job cette semaine." : "Aucun job sur les dernières 24 h.") : null;
+    const ideas = w && weekly ? hints(w.types, facts, settings.thresholds) : [];
+    const l = await links();
+    const head = [
       alerts.length ? `Alertes (dernières 24 h) :\n${alerts.map((a) => `- ${a}`).join("\n")}` : "Aucune alerte sur les dernières 24 h.",
-      ...(body ? ["", `Bilan des 7 derniers jours (${period(weekStart, now.getTime())})`, "", body.text] : []),
-      ...(w ? ["", "Pistes d'optimisation :", ...(ideas.length ? ideas.map((h) => `- ${h}`) : ["- Rien à signaler."])] : []),
+      ...(unreadable.length ? [unreadableLine(unreadable)] : []),
+    ];
+    const text = [
+      ...head,
+      ...(body ? ["", `${weekly ? "Bilan des 7 derniers jours" : "Bilan des dernières 24 h"} (${period(since, now.getTime())})`, "", body.text] : []),
+      ...(weekly ? ["", "Pistes d'optimisation :", ...(ideas.length ? ideas.map((h) => `- ${h}`) : ["- Rien à signaler."])] : []),
       "",
       l.text,
       "",
-      "Calculé par Cortex en SQL, sans appel au modèle. Seuils : variables OPS_ALERT_* (DEPLOY.md).",
+      `Calculé par Cortex en SQL, sans appel au modèle. Seuils et règles : ${l.settings} (sinon variables OPS_ALERT_*, DEPLOY.md).`,
     ].join("\n");
     const mail: OpsMail = {
       to, subject, text,
-      html: html(base, alerts, body?.rows ?? [], w ? [`Remboursements : ${w.refunds}`, incompleteLine(w), `Étudiants touchés par une erreur : ${w.touched}`, ...ideas] : [], l.html),
+      html: html(base, unreadable.length ? [...alerts, unreadableLine(unreadable)] : alerts, body?.rows ?? [], w ? [`Remboursements : ${w.refunds}`, incompleteLine(w), `Étudiants touchés par une erreur : ${w.touched}`, ...ideas] : [], l.html),
       // La chaîne, pas le jeton : une reprise après un envoi incertain garde la même clé chez Resend.
       idempotencyKey: chain ? `${key}:${chain}` : undefined,
     };
@@ -595,20 +640,113 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
   }
 }
 
+// ── mail immédiat ────────────────────────────────────────────────────────────────────────
+
+export type InstantStatus = "disabled" | "none" | "no_recipient" | "quiet" | "sent" | "failed";
+export type InstantResult = { status: InstantStatus; rules?: RuleKey[]; subject?: string; reason?: string };
+
+const INSTANT_PREFIX = "ops_instant:";
+const HOUR_MS = 3_600_000;
+
+/**
+ * Règles « mail immédiat » allumées en ce moment : un seul mail pour toutes celles qui n'ont pas
+ * encore prévenu dans la fenêtre de silence. Une clé par règle et par tranche de la fenêtre
+ * (lib/claim-once) : deux process n'envoient qu'une fois ; la tranche d'avant est relue, pour
+ * qu'une alerte partie à 5 h 50 ne reparte pas à 6 h 10 parce que la tranche a changé.
+ */
+export async function runInstantAlerts(deps: Deps = {}): Promise<InstantResult> {
+  const now = deps.now ?? new Date();
+  const settings = await settingsOf(deps);
+  if (!settings.mail.enabled) return { status: "disabled" };
+  const watched = new Set(settings.instant.filter((r) => !settings.muted.includes(r)));
+  if (!watched.size) return { status: "none" };
+  const to = await opsRecipient(settings);
+  if (!to) return { status: "no_recipient" };
+
+  const firing = (await ruleAlerts(await readFacts(now), now, settings)).alerts.filter((a) => watched.has(a.key));
+  const window = settings.silenceHours * HOUR_MS;
+  const slot = Math.floor(now.getTime() / window);
+  const won: Array<{ key: string; rule: RuleKey; token: string; chain: string }> = [];
+  for (const rule of [...new Set(firing.map((a) => a.key))]) {
+    const prev = await peekClaim(`${INSTANT_PREFIX}${rule}:${slot - 1}`);
+    if (prev?.state === "sent" && (prev.at === null || now.getTime() - prev.at < window)) continue;
+    const key = `${INSTANT_PREFIX}${rule}:${slot}`;
+    const claim = await claimOnce(key);
+    if (claim.state === "won") won.push({ key, rule, token: claim.token, chain: claim.chain });
+  }
+  if (!won.length) return { status: "quiet" };
+
+  // Dans l'ordre de la table des règles : le même objet de mail pour la même situation.
+  const rules = RULES.filter((r) => won.some((w) => w.rule === r));
+  const lines = firing.filter((a) => rules.includes(a.key)).map((a) => a.text);
+  const subject = `Cortex — alerte : ${rules.map((r) => RULE_LABELS[r]).join(", ")}`;
+  const l = await links();
+  const text = [
+    "Allumé maintenant :",
+    ...lines.map((t) => `- ${t}`),
+    "",
+    `Pas d'autre mail pour ${rules.length > 1 ? "ces règles" : "cette règle"} avant ${settings.silenceHours} h. Le bilan du matin redonne l'état complet.`,
+    "",
+    l.text,
+  ].join("\n");
+  const mail: OpsMail = {
+    to, subject, text,
+    html: html(subject, lines, [], [`Pas d'autre mail pour ${rules.length > 1 ? "ces règles" : "cette règle"} avant ${settings.silenceHours} h.`], l.html),
+    // Une reprise après un envoi incertain retombe sur les mêmes chaînes, donc la même clé chez Resend.
+    idempotencyKey: `${INSTANT_PREFIX}${createHash("sha256").update(won.map((w) => `${w.key}:${w.chain}`).join("|")).digest("hex").slice(0, 40)}`,
+  };
+  if (deps.dryRun) return { status: "sent", rules, subject, reason: text };
+  const send = deps.send ?? (await import("@/lib/email")).sendEmail;
+  let out: EmailOutcome;
+  try {
+    out = await send(mail);
+  } catch (e) {
+    for (const w of won) await releaseClaim(w.key, w.token).catch(() => {});
+    log("error", "ops_instant.failed", { message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+    return { status: "failed", rules, subject, reason: e instanceof Error ? e.message : String(e) };
+  }
+  if (!out.ok) {
+    // Même politique que le bilan : incertain → la réclamation reste ; refus durable → la tranche est
+    // close ; refus passager → rendue, le passage suivant réessaie.
+    const lasting = !out.uncertain && out.status !== undefined && out.status >= 400 && out.status < 500 && out.status !== 429;
+    for (const w of won) {
+      if (lasting) await settleClaim(w.key, w.token, `sent refused ${out.status}`);
+      else if (!out.uncertain) await releaseClaim(w.key, w.token);
+    }
+    log("error", "ops_instant.send_failed", { reason: out.reason.slice(0, 200), uncertain: !!out.uncertain, status: out.status });
+    return { status: "failed", rules, subject, reason: out.reason };
+  }
+  // L'heure du passage (celle de la fenêtre de silence), pas une autre horloge.
+  for (const w of won) await settleClaim(w.key, w.token, `sent ${now.toISOString()}`);
+  return { status: "sent", rules, subject };
+}
+
 const TICK_MS = 10 * 60_000;
 
-/** Passage toutes les 10 minutes ; seul celui de 8 h (Zurich) fait quelque chose, une fois par jour. */
-export function startOpsDigestScheduler(): NodeJS.Timeout | null {
+/**
+ * Passage toutes les 10 minutes, toujours armé : l'interrupteur vit dans la console et peut
+ * s'allumer sans redéploiement. Chaque passage relit les réglages (une ligne d'app_meta) ; rien ne
+ * part tant que les e-mails ne sont pas allumés. Le bilan ne fait quelque chose qu'une fois par
+ * jour, à l'heure réglée ; le mail immédiat, dès qu'une règle surveillée s'allume.
+ */
+export function startOpsDigestScheduler(): NodeJS.Timeout {
   const g = globalThis as { __cortexOpsDigestTimer?: NodeJS.Timeout };
   if (g.__cortexOpsDigestTimer) clearInterval(g.__cortexOpsDigestTimer);
-  if (process.env.OPS_DIGEST_ENABLED !== "1") return null;
-  const tick = () => void runOpsDigest().then((r) => {
-    if (r.status === "sent" || r.status === "failed" || r.status === "no_recipient") log(r.status === "sent" ? "info" : "error", `ops_digest.${r.status}`, { subject: r.subject });
-  });
+  const tick = async () => {
+    try {
+      const r = await runOpsDigest();
+      if (r.status === "sent" || r.status === "failed" || r.status === "no_recipient") log(r.status === "sent" ? "info" : "error", `ops_digest.${r.status}`, { subject: r.subject });
+      const i = await runInstantAlerts();
+      if (i.status === "sent" || i.status === "failed") log(i.status === "sent" ? "info" : "error", `ops_instant.${i.status}`, { reason: i.reason?.slice(0, 200) });
+      await forgetClaims(INSTANT_PREFIX, 7 * 86_400_000);
+    } catch (e) {
+      log("error", "ops_instant.failed", { message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+    }
+  };
   // Premier passage différé : laisser la base et les jobs démarrer.
-  setTimeout(tick, 90_000).unref?.();
-  g.__cortexOpsDigestTimer = setInterval(tick, TICK_MS);
+  setTimeout(() => void tick(), 90_000).unref?.();
+  g.__cortexOpsDigestTimer = setInterval(() => void tick(), TICK_MS);
   g.__cortexOpsDigestTimer.unref?.();
-  console.log("[ops-digest] bilan d'exploitation actif (passage quotidien à 8 h, heure de Zurich)");
+  console.log("[ops-digest] passage toutes les 10 min (bilan du matin, mail immédiat), selon /admin/alertes");
   return g.__cortexOpsDigestTimer;
 }

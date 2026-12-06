@@ -1,9 +1,14 @@
 /**
  * BILAN D'EXPLOITATION PAR E-MAIL (25/11/2026) — calculé par Cortex lui-même, en SQL, sans aucun
- * appel au modèle. Chaque jour à 8 h (Zurich), le mail ne part que si un seuil est franchi sur
- * les dernières 24 h ; le lundi, il part toujours avec le bilan de la semaine. Une seule fois par
- * jour, même si la tâche tourne deux fois (deux process, redémarrage). Agrégats tous comptes
- * confondus : ni e-mail d'étudiant, ni identifiant, ni nom de cours dans le mail.
+ * appel au modèle. Chaque jour à 8 h (Zurich), en mode « alertes », le mail ne part que si un seuil
+ * est franchi sur les dernières 24 h ; en mode « tous les jours » (06/12, défaut de la console), il
+ * part chaque matin. Le lundi, il part toujours avec le bilan de la semaine. Une seule fois par
+ * jour, même si la tâche tourne deux fois (deux process, redémarrage). Entre deux bilans, le mail
+ * immédiat des règles surveillées. Agrégats tous comptes confondus : ni e-mail d'étudiant, ni
+ * identifiant, ni nom de cours dans le mail.
+ *
+ * Sauf mention contraire, les tests posent le mode « alertes » dans la console (le comportement
+ * d'avant elle) ; l'interrupteur reste OPS_DIGEST_ENABLED.
  *
  * Données fictives : deux comptes, deux cours, des jobs posés à des dates fixes autour d'une
  * horloge injectée (mardi 24/11/2026 9 h 30 à Zurich, lundi 23/11 pour le bilan).
@@ -113,7 +118,14 @@ async function wipe() {
   }
   await authRun(`DELETE FROM credit_transactions`);
   await authRun(`DELETE FROM llm_usage`);
-  await authRun(`DELETE FROM app_meta WHERE key LIKE 'ops_digest:%'`);
+  await authRun(`DELETE FROM app_meta WHERE key LIKE 'ops_digest:%' OR key LIKE 'ops_instant:%'`);
+  await settle({ mail: { digest: "alerts" } });
+}
+
+/** Réglages de la console, écrits comme depuis /admin/alertes. */
+async function settle(stored: import("../lib/admin/alert-settings").StoredSettings) {
+  const { saveAlertSettings } = await import("../lib/admin/alert-store");
+  await saveAlertSettings("proprietaire-test", stored);
 }
 
 before(async () => {
@@ -444,3 +456,107 @@ test("envoi de test à la main (scripts/ops-digest.ts --test) : part même un jo
   assert.match(sent[0].subject, /^\[test\] Cortex — /);
   assert.equal((await runOpsDigest({ now: TUESDAY, send })).status, "quiet", "le passage du jour a toujours lieu");
 });
+
+// ── réglages de la console (/admin/alertes, 06/12) ─────────────────────────────────────────
+
+test("mode quotidien (défaut de la console) : un mardi calme, le bilan du jour part avec les chiffres des dernières 24 h", async () => {
+  await settle({});
+  await calmDay();
+  // Un job d'avant-hier : hors des 24 h.
+  await job({ owner: ALICE, course: "reseaux-fictif", type: "drill", status: "done", endedMinAgo: 2 * 24 * 60, minutes: 3 });
+  const r = await run(TUESDAY);
+  assert.equal(r.status, "sent", JSON.stringify(r));
+  assert.equal(sent[0].subject, "Cortex — bilan du 24/11");
+  assert.match(sent[0].text, /Aucune alerte sur les dernières 24 h/);
+  assert.match(sent[0].text, /Bilan des dernières 24 h/);
+  assert.match(sent[0].text, /qcm\s+4 jobs/);
+  assert.doesNotMatch(sent[0].text, /drill/, "les chiffres sont ceux des 24 h");
+  assert.doesNotMatch(sent[0].text, /Pistes d'optimisation/, "les pistes restent au bilan du lundi");
+  assert.match(sent[0].text, /Réglages des alertes : .*\/admin\/alertes/);
+  assert.equal((await run(TUESDAY)).status, "already_done");
+});
+
+test("règle coupée dans la console : ni ligne, ni mail ; seuil de la console : il remplace la variable", async () => {
+  await calmDay();
+  await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "error", endedMinAgo: 30, minutes: 5, errorCode: "job_failed" });
+  await settle({ mail: { digest: "alerts" }, muted: ["fail_rate"] });
+  assert.equal((await run(TUESDAY)).status, "quiet");
+  await wipe();
+  sent.length = 0;
+  await calmDay();
+  await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "error", endedMinAgo: 30, minutes: 5, errorCode: "job_failed" });
+  await settle({ mail: { digest: "alerts" }, thresholds: { failRate: 0.5 } });
+  assert.equal((await run(TUESDAY)).status, "quiet", "1 échec sur 9 sous un seuil de 50 %");
+});
+
+test("interrupteur et destinataire de la console : coupé l'emporte sur OPS_DIGEST_ENABLED=1 ; allumé, il suffit seul", async () => {
+  await calmDay();
+  await job({ owner: ALICE, course: "reseaux-fictif", type: "qcm", status: "error", endedMinAgo: 30, minutes: 5, errorCode: "job_failed" });
+  await settle({ mail: { digest: "alerts", enabled: false } });
+  assert.equal((await run(TUESDAY)).status, "disabled");
+  delete process.env.OPS_DIGEST_ENABLED;
+  try {
+    await settle({ mail: { digest: "alerts", enabled: true, to: "console@exemple.test" } });
+    assert.equal((await run(TUESDAY)).status, "sent");
+    assert.equal(sent[0].to, "console@exemple.test");
+  } finally {
+    process.env.OPS_DIGEST_ENABLED = "1";
+  }
+});
+
+async function instant(now: Date, sendWith: (m: Mail) => Promise<import("../lib/email").EmailOutcome> = send) {
+  const { runInstantAlerts } = await import("../lib/ops-digest");
+  return runInstantAlerts({ now, send: sendWith });
+}
+
+/** Job resté en cours sans battement depuis 90 min avant `base`. */
+const stuckJob = (base = TUESDAY) => job({ owner: BOB, course: "proba-fictif", type: "exam", status: "running", endedMinAgo: 90, minutes: 5, base });
+
+test("mail immédiat : un job bloqué prévient tout de suite, puis silence pendant la fenêtre, même d'une tranche à l'autre", async () => {
+  await settle({ silenceHours: 6 });
+  await stuckJob();
+  const first = await instant(TUESDAY); // 8 h 30 UTC, tranche 6 h-12 h
+  assert.equal(first.status, "sent", JSON.stringify(first));
+  assert.deepEqual(first.rules, ["stuck"]);
+  assert.equal(sent[0].subject, "Cortex — alerte : Jobs bloqués");
+  assert.match(sent[0].text, /Bloqués : 1 job sans avancer depuis plus de 60 min \(exam\)/);
+  assert.match(sent[0].text, /avant 6 h/);
+  assert.equal((await instant(new Date(TUESDAY.getTime() + 20 * 60_000))).status, "quiet");
+  // 12 h 10 UTC : nouvelle tranche, mais 3 h 40 seulement après le mail.
+  const nextSlot = new Date("2026-11-24T12:10:00Z");
+  assert.equal((await instant(nextSlot)).status, "quiet");
+  assert.equal(sent.length, 1);
+  // Six heures après le mail : il repart.
+  const after6h = new Date(TUESDAY.getTime() + 6 * 3600_000 + 60_000);
+  assert.equal((await instant(after6h)).status, "sent");
+  assert.equal(sent.length, 2);
+});
+
+test("mail immédiat : deux règles allumées → un seul mail ; une règle non surveillée ou coupée n'en fait pas", async () => {
+  await stuckJob();
+  await refund(ALICE, "job:x", 300, 30);
+  await settle({ instant: ["refunds"], muted: ["stuck"] });
+  const one = await instant(TUESDAY);
+  assert.deepEqual(one.rules, ["refunds"]);
+  await wipe();
+  sent.length = 0;
+  await stuckJob();
+  await refund(ALICE, "job:x", 300, 30);
+  await settle({ instant: ["stuck", "refunds"] });
+  const both = await instant(TUESDAY);
+  assert.equal(both.status, "sent");
+  assert.deepEqual([...(both.rules ?? [])].sort(), ["refunds", "stuck"]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].subject, "Cortex — alerte : Jobs bloqués, Remboursements");
+});
+
+test("mail immédiat : refus passager rendu (le passage suivant renvoie) ; rien sans e-mails allumés ni règle surveillée", async () => {
+  await stuckJob();
+  assert.equal((await instant(TUESDAY, async () => ({ ok: false, reason: "HTTP 503", status: 503 }))).status, "failed");
+  assert.equal((await instant(TUESDAY)).status, "sent");
+  await settle({ instant: [] });
+  assert.equal((await instant(TUESDAY)).status, "none");
+  await settle({ mail: { enabled: false } });
+  assert.equal((await instant(TUESDAY)).status, "disabled");
+});
+
