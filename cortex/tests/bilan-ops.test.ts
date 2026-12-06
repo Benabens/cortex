@@ -290,6 +290,14 @@ test("job en compilation sans battement depuis plus d'une heure → alerte ; un 
   assert.match(sent[0].text, /1 job sans avancer depuis plus de 60 min \(exam\)/);
 });
 
+test("une série d'exercices ratée est une génération : même définition que la console /admin", async () => {
+  await calmDay();
+  await job({ owner: ALICE, course: "reseaux-fictif", type: "series", status: "error", endedMinAgo: 30, minutes: 5, errorCode: "llm_overloaded" });
+  const r = await run(TUESDAY);
+  assert.equal(r.status, "sent", JSON.stringify(r));
+  assert.match(sent[0].text, /1 échec sur 9 jobs/);
+});
+
 test("le taux d'échec ne compte que les générations : une ingestion ratée n'en fait pas une alerte", async () => {
   await calmDay();
   await job({ owner: ALICE, course: "reseaux-fictif", type: "ingest", status: "error", endedMinAgo: 30, minutes: 1, errorCode: "job_failed" });

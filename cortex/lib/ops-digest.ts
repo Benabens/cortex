@@ -2,6 +2,7 @@ import { authAll, authGet } from "@/db/auth-store";
 import { runWithCourse } from "@/db/client";
 import { runWithUser } from "@/db/context";
 import { dbDriverName, q } from "@/db/q";
+import { GENERATION_JOBS } from "@/lib/admin/metrics";
 import { DELTA_CENTI } from "@/lib/billing/credits";
 import { GENERATION_DEBIT_SQL } from "@/lib/billing/usage";
 import { claimOnce, releaseClaim, settleClaim } from "@/lib/claim-once";
@@ -111,8 +112,6 @@ type RawJob = { type: string; status: string; created_at: string; updated_at: st
 const JOB_COLUMNS = `type, status, created_at, updated_at, heartbeat_at, error_json, step_json, credit_ref`;
 /** États où un worker travaille (lib/jobs ACTIVE_STATES, la file en moins). */
 const WORKING = new Set(["running", "verifying", "compiling"]);
-/** Jobs qui génèrent pour l'étudiant (le taux d'échec ne compte qu'eux, pas ingestion ni préparation). */
-const GENERATIONS = new Set(["exam", "exercise", "lab-exercise", "qcm", "drill", "check"]);
 /** Examens blancs : les seuls jobs qui peuvent être livrés incomplets. */
 const EXAMS = new Set(["exam", "qcm"]);
 
@@ -241,8 +240,8 @@ async function volumeFree(): Promise<number | null> {
   return v ? v.free / v.total : null;
 }
 
-/** Taille de la base Postgres (Mo), ou null en SQLite. */
-async function databaseMb(): Promise<number | null> {
+/** Taille de la base Postgres (Mo), ou null en SQLite (aussi lue par la page santé de la console). */
+export async function databaseMb(): Promise<number | null> {
   if (dbDriverName() !== "postgres") return null;
   try {
     const r = await authGet<{ n: number | string }>(`SELECT pg_database_size(current_database()) AS n`);
@@ -300,7 +299,8 @@ async function dailyAlerts(f: Facts, now: Date): Promise<string[]> {
   const alerts: string[] = [];
   const recent = f.jobs.filter((j) => TERMINAL.has(j.status) && j.updated >= since);
 
-  const gens = recent.filter((j) => GENERATIONS.has(j.type));
+  // Mêmes générations que la console /admin (séries comprises) : une seule définition du taux d'échec.
+  const gens = recent.filter((j) => GENERATION_JOBS.has(j.type));
   const failed = gens.filter((j) => j.status === "error");
   if (gens.length >= t.failMinJobs && gens.length > 0 && failed.length / gens.length > t.failRate) {
     const codes = new Map<string, number>();

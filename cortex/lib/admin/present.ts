@@ -39,7 +39,15 @@ export function formatDelta(kind: ValueKind, v: number | null, prev: number | nu
 const day = (t: number) => f.date(t, "short");
 const hm = (t: number) => f.time(t);
 
-/** Étiquette courte (axe) et longue (info-bulle) d'une tranche. */
+/** Durée lisible (bloqué depuis, démarré il y a, sauvegarde) : une seule unité, arrondie. */
+export function formatDuration(ms: number): string {
+  const s = Math.max(0, ms) / 1000;
+  if (s < 60) return `${f.number(Math.round(s), 0)} s`;
+  if (s < 3600) return `${f.number(Math.round(s / 60), 0)} min`;
+  if (s < 86_400) return `${f.number(s / 3600, s < 36_000 ? 1 : 0)} h`;
+  return `${f.number(Math.floor(s / 86_400), 0)} j`;
+}
+
 /** « par heure », « par jour », « par semaine » : la tranche des graphiques, dite dans les titres. */
 export const perBucket = (bucket: Bucket) => (bucket === "hour" ? "par heure" : bucket === "week" ? "par semaine" : "par jour");
 
@@ -49,6 +57,7 @@ export const lastBucketPartial = (p: Period, now: number) => {
   return last !== undefined && bucketEnd(last, p.bucket) > now;
 };
 
+/** Étiquette courte (axe) et longue (info-bulle) d'une tranche. */
 export function bucketLabels(t: number, bucket: Bucket): { short: string; full: string } {
   if (bucket === "hour") return { short: `${hm(t)}`, full: `${day(t)} · ${hm(t)}–${hm(bucketEnd(t, bucket))}` };
   if (bucket === "week") return { short: day(t), full: `Semaine du ${day(t)}` };

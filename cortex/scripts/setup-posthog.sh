@@ -243,7 +243,7 @@ if should_run 7; then
     lcode="$(curl -s -o /dev/null -w '%{http_code}' "$LANDING_URL/ph.js" || true)"
     [[ "$lcode" == 200 ]] && ok "Landing : ph.js en ligne." || warn "Landing : ph.js répond $lcode."
     info "Ouvre $LANDING_URL dans un navigateur sans Do Not Track : l'événement landing_viewed doit apparaître dans PostHog → Activity."
-    info "Puis $APP_URL/admin/acquisition (connecté en propriétaire) : la tuile Visiteurs doit afficher un nombre, plus « PostHog non branché »."
+    info "Puis $APP_URL/admin/acquisition (connecté en propriétaire) : la tuile « Visites landing » doit afficher un nombre, plus « PostHog non branché »."
   fi
 fi
 
