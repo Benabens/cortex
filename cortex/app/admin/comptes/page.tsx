@@ -117,6 +117,15 @@ export default async function ComptesPage({ searchParams }: { searchParams: Prom
           plans={PLAN_BUCKETS.map((p) => ({ value: p, label: BUCKET_LABELS[p], count: rows.filter((r) => r.plan === p).length }))}
           flags={ACCOUNT_FLAGS.map((k) => ({ value: k, label: FLAG_LABEL[k], count: rows.filter(ACCOUNT_FLAG_TEST[k]).length }))}
         />
+        {(q.from || q.to) && (
+          <p className="flex flex-wrap items-center gap-2 text-[0.78rem] text-ink-3">
+            <span className="rounded-full border border-accent/60 bg-accent/10 px-3 py-1 text-ink-1">
+              Inscrits {q.from ? `du ${f.date(q.from, "short")}` : ""} {q.to ? `au ${f.date(q.to, "short")}` : ""}
+            </span>
+            <span>comptes clients à la date d&apos;inscription réelle, comme la rétention</span>
+            <Link href={`/admin/comptes?${accountQueryString({ ...q, from: null, to: null })}`.replace(/\?$/, "")} className="admin-link text-ink-3">Retirer la cohorte</Link>
+          </p>
+        )}
 
         {down.partial.length > 0 && !down.users && (
           <p className="flex items-center gap-2 text-[0.78rem] text-warning">

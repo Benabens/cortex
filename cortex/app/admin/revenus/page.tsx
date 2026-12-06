@@ -12,8 +12,8 @@ import { adminLinks } from "@/lib/admin/links";
 import { MOVEMENT_KINDS, sumMovements } from "@/lib/admin/movements";
 import { adminTitle } from "@/lib/admin/nav";
 import { requireAdminPage } from "@/lib/admin/page-gate";
-import { bucketEnd, parsePeriod } from "@/lib/admin/period";
-import { bucketLabels, f, formatDelta, formatValue, niceTicks, rangeLabel } from "@/lib/admin/present";
+import { parsePeriod } from "@/lib/admin/period";
+import { bucketLabels, f, formatDelta, formatValue, lastBucketPartial, niceTicks, perBucket, rangeLabel } from "@/lib/admin/present";
 import { mrrAtIndexed } from "@/lib/admin/revenue";
 import { CHURN_MIN_BASE, forecast, movementSeries, revenueBreakdown, subscriptionSummary } from "@/lib/admin/revenue-report";
 import { AccountsTable, accountHref, Bridge, CapGauge, CostBars, ForecastTable, GrossToNet, KindSplit, MOVEMENT_SERIES, PlanTable, Unreadable, money, planTotal, signed } from "./sections";
@@ -65,7 +65,6 @@ export default async function RevenusPage({ searchParams }: { searchParams: Prom
   const month = monthProjection(facts.spend.monthUsd, facts.now);
   const alerts = evaluateAlerts(facts, DEFAULT_THRESHOLDS).filter((a) => REVENUE_ALERTS.has(a.key));
   const stripeHref = adminLinks().find((l) => l.key === "stripe")!.href;
-  const last = period.buckets.at(-1);
 
   const buckets: StackBucket[] = period.buckets.map((t, i) => {
     const m = series[i];
@@ -123,11 +122,11 @@ export default async function RevenusPage({ searchParams }: { searchParams: Prom
         >
           {paymentsDown ? <Unreadable source="paiements" /> : (
             <StackedBars
-              title={`Mouvements du MRR, ${period.bucket === "hour" ? "par heure" : period.bucket === "week" ? "par semaine" : "par jour"}`}
+              title={`Mouvements du MRR, ${perBucket(period.bucket)}`}
               series={MOVEMENT_SERIES}
               buckets={buckets}
               ticks={ticks}
-              partialLast={last !== undefined && bucketEnd(last, period.bucket) > facts.now}
+              partialLast={lastBucketPartial(period, facts.now)}
               netLabel="Solde"
             />
           )}

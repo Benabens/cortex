@@ -40,6 +40,15 @@ const day = (t: number) => f.date(t, "short");
 const hm = (t: number) => f.time(t);
 
 /** Étiquette courte (axe) et longue (info-bulle) d'une tranche. */
+/** « par heure », « par jour », « par semaine » : la tranche des graphiques, dite dans les titres. */
+export const perBucket = (bucket: Bucket) => (bucket === "hour" ? "par heure" : bucket === "week" ? "par semaine" : "par jour");
+
+/** La dernière tranche n'est pas finie : elle est dessinée comme une estimation. */
+export const lastBucketPartial = (p: Period, now: number) => {
+  const last = p.buckets.at(-1);
+  return last !== undefined && bucketEnd(last, p.bucket) > now;
+};
+
 export function bucketLabels(t: number, bucket: Bucket): { short: string; full: string } {
   if (bucket === "hour") return { short: `${hm(t)}`, full: `${day(t)} · ${hm(t)}–${hm(bucketEnd(t, bucket))}` };
   if (bucket === "week") return { short: day(t), full: `Semaine du ${day(t)}` };

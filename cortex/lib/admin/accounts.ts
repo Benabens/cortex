@@ -24,7 +24,8 @@ import type { FactGeneration } from "./facts";
 import type { AuditEntry } from "./grant";
 import type { FactJob } from "./jobs";
 import { kindLabel, METHOD_LABELS } from "./labels";
-import { first } from "./period";
+import { isStudyGeneration } from "./metrics";
+import { addDays, first, zurichDay } from "./period";
 import { formatValue } from "./present";
 import { round2 } from "./revenue";
 import type { FactPayment, FactUser } from "./types";
@@ -69,7 +70,7 @@ export function accountRows(f: AccountFacts): AccountRow[] {
   const cost = new Map<string, number>();
   for (const r of f.usage) cost.set(r.userId, (cost.get(r.userId) ?? 0) + r.usd);
   const gens = new Map<string, number>();
-  for (const g of f.generations) if (!g.kind.startsWith("aide:")) gens.set(g.userId, (gens.get(g.userId) ?? 0) + 1);
+  for (const g of f.generations) if (isStudyGeneration(g.kind)) gens.set(g.userId, (gens.get(g.userId) ?? 0) + 1);
   return f.users.map((u) => {
     const c = collected.get(u.id) ?? 0;
     const k = round2(cost.get(u.id) ?? 0);
@@ -91,10 +92,22 @@ export const ACCOUNT_FLAGS = ["losing", "paying", "mcp", "internal"] as const;
 export type AccountFlag = (typeof ACCOUNT_FLAGS)[number];
 export const ACCOUNTS_PAGE = 50;
 
-export type AccountQuery = { q: string; plan: PlanBucket | null; flag: AccountFlag | null; sort: AccountSort; dir: "asc" | "desc"; page: number };
+/** `from`/`to` : inscrits entre ces deux jours de Zurich (AAAA-MM-JJ), bornes comprises. */
+export type AccountQuery = { q: string; plan: PlanBucket | null; flag: AccountFlag | null; from: string | null; to: string | null; sort: AccountSort; dir: "asc" | "desc"; page: number };
 
 const one = (v: string | string[] | undefined) => first(v) ?? "";
 const among = <T extends string>(list: readonly T[], v: string): T | null => ((list as readonly string[]).includes(v) ? (v as T) : null);
+const isoDay = (v: string): string | null => {
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T12:00:00Z`) : Number.NaN;
+  return Number.isFinite(t) && new Date(t).toISOString().startsWith(v) ? v : null;
+};
+/** Minuit (Zurich) du jour AAAA-MM-JJ. */
+const dayStart = (iso: string) => zurichDay(Date.parse(`${iso}T12:00:00Z`));
+/** Jour (AAAA-MM-JJ) à Zurich d'un minuit de Zurich. */
+const dayOf = (midnight: number) => new Date(midnight + 12 * 3_600_000).toISOString().slice(0, 10);
+
+/** Comptes clients inscrits entre deux minuits de Zurich (fin exclue) : lien d'une cohorte vers la table. */
+export const cohortHref = (start: number, endExclusive: number) => `/admin/comptes?du=${dayOf(start)}&au=${dayOf(addDays(endExclusive, -1))}`;
 
 export function parseAccountQuery(sp: Record<string, string | string[] | undefined>): AccountQuery {
   const page = Number.parseInt(one(sp.page), 10);
@@ -102,6 +115,8 @@ export function parseAccountQuery(sp: Record<string, string | string[] | undefin
     q: one(sp.q).trim().toLowerCase().slice(0, 120),
     plan: among(PLAN_BUCKETS, one(sp.plan)),
     flag: among(ACCOUNT_FLAGS, one(sp.f)),
+    from: isoDay(one(sp.du)),
+    to: isoDay(one(sp.au)),
     sort: among(ACCOUNT_SORTS, one(sp.sort)) ?? "createdAt",
     dir: one(sp.dir) === "asc" ? "asc" : "desc",
     page: Number.isFinite(page) && page >= 1 ? page : 1,
@@ -114,6 +129,8 @@ export function accountQueryString(q: AccountQuery, patch: Partial<Pick<AccountQ
   if (q.q) s.set("q", q.q);
   if (q.plan) s.set("plan", q.plan);
   if (q.flag) s.set("f", q.flag);
+  if (q.from) s.set("du", q.from);
+  if (q.to) s.set("au", q.to);
   const sort = patch.sort ?? q.sort;
   const dir = patch.dir ?? q.dir;
   if (sort !== "createdAt") s.set("sort", sort);
@@ -141,7 +158,14 @@ export const ACCOUNT_FLAG_TEST: Record<AccountFlag, (r: AccountRow) => boolean> 
 
 /** Filtre, trie (valeurs absentes toujours en fin), pagine. Une page trop loin rend la dernière. */
 export function selectAccounts(rows: AccountRow[], q: AccountQuery): { rows: AccountRow[]; total: number; pages: number; page: number; all: AccountRow[] } {
+  const lo = q.from ? dayStart(q.from) : null;
+  const hi = q.to ? addDays(dayStart(q.to), 1) : null;
+  // Une cohorte suit la définition de la rétention : comptes clients, date d'inscription réelle.
+  const cohort = lo !== null || hi !== null;
   const kept = rows.filter((r) =>
+    (!cohort || (!r.internal && !r.createdEstimated && r.createdAt !== null)) &&
+    (lo === null || r.createdAt! >= lo) &&
+    (hi === null || r.createdAt! < hi) &&
     (!q.plan || r.plan === q.plan) &&
     (!q.flag || ACCOUNT_FLAG_TEST[q.flag](r)) &&
     (!q.q || `${r.email ?? ""} ${r.id} ${r.country ?? ""}`.toLowerCase().includes(q.q)));

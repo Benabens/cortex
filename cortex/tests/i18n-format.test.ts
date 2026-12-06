@@ -42,3 +42,9 @@ test("date SQL sans fuseau (« 2026-09-26 10:00:00 ») lue comme de l'UTC, date 
   assert.equal(fmt("fr").dateTime("2026-09-26 10:00:00"), "26 septembre 2026 à 12:00");
   assert.equal(fmt("fr").date("pas une date"), "pas une date");
 });
+
+test("pays : nom dans la langue, code inconnu rendu tel quel", () => {
+  assert.equal(fmt("fr").region("CH"), "Suisse");
+  assert.equal(fmt("en").region("ch"), "Switzerland");
+  assert.equal(fmt("fr").region("??"), "??");
+});

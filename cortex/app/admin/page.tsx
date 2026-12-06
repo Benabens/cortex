@@ -15,8 +15,8 @@ import { COCKPIT_META, COCKPIT_ORDER, cockpitKeyOf } from "@/lib/admin/cockpit-m
 import { readAdminFacts } from "@/lib/admin/facts";
 import { adminLinks } from "@/lib/admin/links";
 import { adminHref, requireAdminPage } from "@/lib/admin/page-gate";
-import { bucketEnd, parsePeriod, type Period } from "@/lib/admin/period";
-import { bucketLabels, f, formatDelta, formatValue, niceTicks, rangeLabel } from "@/lib/admin/present";
+import { parsePeriod, type Period } from "@/lib/admin/period";
+import { bucketLabels, f, formatDelta, formatValue, lastBucketPartial, niceTicks, perBucket, rangeLabel } from "@/lib/admin/present";
 import { cn } from "@/lib/ux/cn";
 
 export const dynamic = "force-dynamic";
@@ -130,7 +130,6 @@ function MainChart({ metric, period, now }: { metric: CockpitMetric; period: Per
   });
   const values = [...points.map((x) => x.v), ...points.map((x) => x.p)].filter((v): v is number => v !== null);
   const ticks = niceTicks(meta.kind === "rate" ? [...values, 1] : values).map((v) => ({ v, text: formatValue(meta.kind, v, true) }));
-  const last = period.buckets.at(-1);
   const delta = formatDelta(meta.kind, metric.value, metric.previous);
   return (
     <section aria-labelledby="courbe" className="min-w-0 rounded-md border border-line bg-surface-1 px-5 pt-4 pb-4">
@@ -148,12 +147,12 @@ function MainChart({ metric, period, now }: { metric: CockpitMetric; period: Per
         </p>
       )}
       <TimeChart
-        title={`${meta.label}, ${period.bucket === "hour" ? "par heure" : period.bucket === "week" ? "par semaine" : "par jour"}`}
+        title={`${meta.label}, ${perBucket(period.bucket)}`}
         mode={meta.mode}
         points={points}
         ticks={ticks}
         compare={compare}
-        partialLast={last !== undefined && bucketEnd(last, period.bucket) > now}
+        partialLast={lastBucketPartial(period, now)}
         seriesLabel="Période"
         prevLabel={metric.prevOffsetDays ? `${metric.prevOffsetDays} jours plus tôt` : "Période précédente"}
       />

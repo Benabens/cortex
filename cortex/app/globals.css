@@ -115,6 +115,10 @@
   --color-mv-expansion: #925ac9;
   --color-mv-contraction: #b88c19;
   --color-mv-churn: #cc323e;
+  /* Familles de générations (console admin, Produit) : 3 teintes, validées par le script dataviz ; « autres » en ink-4. */
+  --color-fam-exam: #4a81eb;
+  --color-fam-qcm: #00a396;
+  --color-fam-exercise: #925ac9;
 }
 
 /* Lien dans un tableau ou une liste de la console : la couleur du texte autour, souligné au
@@ -721,6 +725,9 @@ h4 {
   --color-mv-expansion: #8244ba;
   --color-mv-contraction: #d9a00f;
   --color-mv-churn: #b7162d;
+  --color-fam-exam: #2d69de;
+  --color-fam-qcm: #009084;
+  --color-fam-exercise: #8244ba;
   --color-danger-hi: #991b1b; /* 8,3 ; 7,3 sur fond rouge 8 % */
 
   --color-line: #e6eaf2;

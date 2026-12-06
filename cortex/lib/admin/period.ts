@@ -136,3 +136,9 @@ export function addDays(t: number, n: number): number {
   const [y, m, d] = ymd(t + 12 * HOUR); // midi : jamais à cheval sur un changement de date
   return zurichMidnight(y, m, d + n);
 }
+
+/** Le 1er du mois (Zurich, minuit) qui contient `t`, décalé de `n` mois. */
+export function zurichMonth(t: number, n = 0): number {
+  const [y, m] = ymd(t);
+  return zurichMidnight(y, m + n, 1);
+}

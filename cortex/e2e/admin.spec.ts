@@ -5,7 +5,7 @@ import { expectNoHorizontalScroll, loginPersona } from "./helpers";
  * Console admin (/admin) : le compte propriétaire (CORTEX_OWNER_EMAIL = owner@e2e.cortex.test
  * dans playwright.config) la lit ; tout autre compte reçoit un 404, pages comme API.
  */
-const PAGES = ["/admin", "/admin/revenus", "/admin/retention", "/admin/produit", "/admin/comptes"];
+const PAGES = ["/admin", "/admin/revenus", "/admin/acquisition", "/admin/retention", "/admin/produit", "/admin/comptes"];
 const APIS = ["/api/admin", "/api/admin/activity", "/api/admin/accounts/export"];
 
 test("le propriétaire lit le cockpit et ses pages, sans défilement de côté sur mobile", async ({ page }) => {
@@ -117,6 +117,43 @@ test("la page Comptes : filtres dans l'URL, tri, export CSV, fiche du compte, cr
   await expectNoHorizontalScroll(page);
   await page.goto("/admin/comptes");
   await expectNoHorizontalScroll(page);
+});
+
+test("acquisition, rétention, produit : chaque chiffre a sa source, PostHog absent est dit, cohorte → comptes", async ({ page }) => {
+  await loginPersona(page, "owner");
+  expect((await page.goto("/admin/acquisition?p=30d"))?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: "Acquisition" })).toBeVisible();
+  await expect(page.getByLabel("Acquisition sur la période").getByRole("button", { name: /^Source/ })).toHaveCount(6);
+  await expect(page.getByRole("heading", { level: 2, name: "Entonnoir de la cohorte" })).toBeVisible();
+  // Pas de clé de lecture en e2e : la page le dit et nomme la variable, sans inventer de visiteurs.
+  await expect(page.getByText(/POSTHOG_PERSONAL_API_KEY/).first()).toBeVisible();
+  for (const name of ["Inscriptions", "Méthode de connexion", "Pays"]) await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+
+  await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Rétention" }).click();
+  await expect(page).toHaveURL(/\/admin\/retention\?p=30d/);
+  await expect(page.getByRole("heading", { level: 1, name: "Rétention" })).toBeVisible();
+  await expect(page.getByLabel("Comptes actifs et rétention, à l'instant").getByRole("button", { name: /^Source/ })).toHaveCount(6);
+  await expect(page.getByRole("table", { name: /Rétention par semaine d'inscription/ })).toBeVisible();
+  await expect(page.getByRole("table", { name: /Rétention par mois d'inscription/ })).toBeVisible();
+
+  await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Produit" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Produit" })).toBeVisible();
+  await expect(page.getByLabel("Usage sur la période").getByRole("button", { name: /^Source/ })).toHaveCount(6);
+  for (const name of ["Générations par famille", "Web ou assistant", "Jobs par type", "Causes d'échec", "Adoption", "Signalements"]) {
+    await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+  }
+
+  // Le lien d'une cohorte ouvre la table filtrée ; la puce se retire.
+  await page.goto("/admin/comptes?du=2026-11-02&au=2026-11-08");
+  await expect(page.getByText(/Inscrits du 2 nov\. au 8 nov\./)).toBeVisible();
+  await page.getByRole("link", { name: "Retirer la cohorte" }).click();
+  await expect(page).not.toHaveURL(/du=/);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ["/admin/acquisition", "/admin/retention", "/admin/produit"]) {
+    await page.goto(path);
+    await expectNoHorizontalScroll(page);
+  }
 });
 
 test("un autre compte reçoit un 404 sur chaque page et chaque API", async ({ page }) => {
