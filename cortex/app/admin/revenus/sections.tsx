@@ -4,9 +4,11 @@
  * horizontales sont des proportions simples (pas d'axe) ; chaque valeur est écrite à côté.
  */
 import { TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import type { StackSeries } from "@/components/admin/charts/StackedBars";
-import type { AccountEconomics, MonthProjection, PlanBucket, PlanMargin, Share } from "@/lib/admin/economics";
+import type { AccountEconomics, MonthProjection, PlanMargin, Share } from "@/lib/admin/economics";
 import type { MovementKind, Movements } from "@/lib/admin/movements";
+import { BUCKET_LABELS } from "@/lib/admin/labels";
 import { f, formatValue } from "@/lib/admin/present";
 import { round2 } from "@/lib/admin/revenue";
 import type { Forecast, RevenueBreakdown } from "@/lib/admin/revenue-report";
@@ -15,6 +17,8 @@ import { cn } from "@/lib/ux/cn";
 export const money = (v: number) => formatValue("money", v);
 /** Montant signé, vrai signe moins : « +30,00 $ », « −20,00 $ », « 0,00 $ ». */
 export const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${formatValue("money", Math.abs(v))}`;
+/** Fiche d'un compte dans la console. */
+export const accountHref = (id: string) => `/admin/comptes/${encodeURIComponent(id)}`;
 const pct = (v: number) => `${f.number(v * 100, v > 0 && v < 0.1 ? 1 : 0)} %`;
 
 const MOVEMENT_LABEL: Record<MovementKind, string> = { new: "Nouveaux", reactivation: "Réactivations", expansion: "Hausses", contraction: "Baisses", churn: "Pertes" };
@@ -218,8 +222,10 @@ export function CapGauge({ month, capUsd }: { month: MonthProjection; capUsd: nu
 }
 
 /** Liste à barres d'une répartition du coût (part du total, montant, appels). */
-export function CostBars({ rows, total, aside, perAccount, label = (k) => k }: {
+export function CostBars({ rows, total, aside, perAccount, label = (k) => k, href }: {
   rows: Share[]; total: number; aside?: number; perAccount?: { usd: number | null; accounts: number }; label?: (key: string) => string;
+  /** Lien de chaque ligne (fiche du compte), absent pour « autre » ou un modèle. */
+  href?: (key: string) => string | null;
 }) {
   if (rows.length === 0) return <p className="py-6 text-center text-[0.85rem] text-ink-3">Aucun appel au modèle sur cette période.</p>;
   const max = Math.max(...rows.map((r) => r.usd), 0.01);
@@ -229,7 +235,9 @@ export function CostBars({ rows, total, aside, perAccount, label = (k) => k }: {
         {rows.slice(0, 8).map((r) => (
           <li key={r.key} className="flex flex-col gap-1">
             <div className="flex items-baseline justify-between gap-3 text-[0.8rem]">
-              <span className="min-w-0 truncate font-data text-ink-2" title={label(r.key)}>{label(r.key)}</span>
+              {href?.(r.key)
+                ? <Link href={href(r.key)!} className="admin-link min-w-0 truncate font-data text-ink-2" title={label(r.key)}>{label(r.key)}</Link>
+                : <span className="min-w-0 truncate font-data text-ink-2" title={label(r.key)}>{label(r.key)}</span>}
               <span className="shrink-0 font-data text-ink-1">{money(r.usd)} <span className="text-ink-4">· {pct(r.share)} · {f.number(r.calls, 0)} appel{r.calls > 1 ? "s" : ""}</span></span>
             </div>
             <span aria-hidden="true" className="h-1.5 rounded-full bg-surface-3">
@@ -256,7 +264,7 @@ export function CostBars({ rows, total, aside, perAccount, label = (k) => k }: {
   );
 }
 
-const PLAN_LABEL: Record<PlanBucket, string> = { free: "Gratuit", pack: "Pack (sans abonnement)", lapsed: "Abonnement terminé", pro_monthly: "Pro mensuel", pro_yearly: "Pro annuel" };
+const PLAN_LABEL = BUCKET_LABELS;
 
 /** Somme des formules : la marge de la période, sur la même fenêtre pour l'encaissé et le coût. */
 export function planTotal(plans: PlanMargin[]) {
@@ -336,7 +344,7 @@ export function AccountsTable({ accounts, now }: { accounts: AccountEconomics[];
               <tr key={a.userId}>
                 <th scope="row" className="max-w-[14rem] truncate py-1.5 text-left font-normal text-ink-2" title={a.email ?? a.userId}>
                   {a.losing && <TriangleAlert className="mr-1.5 inline size-3.5 align-[-2px] text-danger-hi" aria-label="en perte" />}
-                  {a.email ?? a.userId}
+                  <Link href={accountHref(a.userId)} className="admin-link">{a.email ?? a.userId}</Link>
                 </th>
                 <td className="py-1.5 text-ink-3">{PLAN_LABEL[a.plan]}</td>
                 <td className="py-1.5 text-right font-data text-ink-2">{money(a.collectedUsd)}</td>
@@ -348,7 +356,11 @@ export function AccountsTable({ accounts, now }: { accounts: AccountEconomics[];
           </tbody>
         </table>
       </div>
-      {accounts.length > 10 && <p className="text-[0.72rem] text-ink-4">{accounts.length - 10} autres comptes, plus rentables. La table complète arrive avec la page Comptes.</p>}
+      {accounts.length > 10 && (
+        <p className="text-[0.72rem] text-ink-4">
+          {accounts.length - 10} autres comptes, plus rentables : <Link href="/admin/comptes?sort=margin&dir=asc" className="admin-link text-ink-3">table complète</Link>
+        </p>
+      )}
     </div>
   );
 }

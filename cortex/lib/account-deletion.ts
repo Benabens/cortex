@@ -29,6 +29,7 @@ import { stillBilling } from "@/lib/billing/subscription-windows";
  *    et `checkout_locks` (client Stripe, checkout ouvert), `stripe_receipts` (reçus à envoyer), `stripe_payments`
  *    (montants encaissés), `terms_acceptances`,
  *    `question_reports` (signalements de questions et leurs commentaires) ;
+ *  - `admin_audit` : les gestes de la console qui visaient ce compte (crédits offerts et leur motif) ;
  *  - chaque schéma tenant `t_<user>_<cours>` (Postgres, DROP … CASCADE) — donc
  *    sources, items, examens, faiblesses, planning, jobs, banque… d'un coup ;
  *  - tous les fichiers du volume sous `data/u/<slug>/` (données des cours créés +
@@ -213,6 +214,7 @@ export async function deleteAccount(userId: string, deps: DeletionDeps = {}): Pr
     // Effacer les jetons rend aussitôt inutilisable tout accès encore détenu par un client.
     // Signalements de questions : leurs commentaires sont du texte de l'utilisateur.
     await authRun(`DELETE FROM question_reports WHERE user_id = ?`, userId);
+    await authRun(`DELETE FROM admin_audit WHERE target_user_id = ?`, userId);
     // Fiche étudiant (lib/method/profile) : ce que l'assistant sait de la personne.
     await authRun(`DELETE FROM student_profiles WHERE user_id = ?`, userId);
     // Morceaux d'un envoi en cours (lib/method/upload) : du contenu de cours, rattaché par le ticket.

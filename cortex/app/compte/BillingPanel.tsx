@@ -23,6 +23,10 @@ import type { AccountPayment } from "@/lib/billing/invoices";
  * serveur le refuse et l'interface le dit avant que l'utilisateur ne clique.
  */
 
+/** Raisons du ledger écrites en code (les autres sont déjà des phrases, montrées telles quelles). */
+const LEDGER_REASON_CODES = new Set(["signup", "admin_grant"] as const);
+type LedgerReasonCode = "signup" | "admin_grant";
+
 type Offer = {
   plan: "pro_monthly" | "pro_yearly" | "credits_40" | "credits_10";
   kind: "subscription" | "pack";
@@ -206,6 +210,7 @@ export type BillingViewProps = {
 export function BillingView({ data, busy, actionError, retour, onRefresh, onAcceptTerms, onCheckout, onPortal }: BillingViewProps) {
   const [consents, setConsents] = useState<Record<string, boolean>>({});
   const t = useTranslations("account.billing");
+  const tr = t; // la ligne d'historique s'appelle `t` dans le tableau
   const locale = useLocale();
   const frenchT = translator("fr");
   const f = useFmt();
@@ -434,7 +439,7 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
                 {data.transactions.map((t, i) => (
                   <tr key={t.ref ?? i} className="text-ink-2">
                     <td className="whitespace-nowrap px-5 py-3 tabular-nums text-ink-3">{f.date(t.created_at)}</td>
-                    <td className="px-2 py-3">{t.reason}</td>
+                    <td className="px-2 py-3">{(LEDGER_REASON_CODES as Set<string>).has(t.reason) ? tr(`reasons.${t.reason as LedgerReasonCode}`) : t.reason}</td>
                     <td className={cn("px-2 py-3 text-right tabular-nums", t.delta > 0 ? "text-emerald-hi" : t.delta < 0 ? "text-ink-1" : "text-ink-4")}>
                       {t.delta === 0 ? "—" : `${t.delta > 0 ? "+" : ""}${f.number(t.delta)}`}
                     </td>

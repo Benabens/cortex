@@ -135,6 +135,12 @@
     "feedback_exam_id_invalid": "examId must be an integer ID.",
     "account_delete_auth_required": "You must sign in to delete your account.",
     "origin_forbidden": "This origin isn’t allowed.",
+    "admin_grant_credits": "A whole number of credits between 1 and {max}.",
+    "admin_grant_reason": "A reason of 3 to 300 characters.",
+    "admin_grant_nonce": "Invalid confirmation token: reopen the confirmation.",
+    "admin_grant_self": "You can’t offer credits to your own account.",
+    "admin_grant_nonce_conflict": "This token was already used for another account.",
+    "admin_account_not_found": "Account not found.",
     "withdrawal_purchase_and_confirmation_required": "Choose a purchase and explicitly confirm your request.",
     "withdrawal_request_failed": "The request couldn’t be completed.",
     "topic_and_score_required": "Provide topicId and a score from 0 to 10.",
@@ -787,6 +793,10 @@
       "history": "History",
       "historyEmpty": "No transactions yet. Choose a subscription or pack above to get credits.",
       "historyLabel": "Credit history, scrollable table",
+      "reasons": {
+        "signup": "Welcome credits",
+        "admin_grant": "Credits offered"
+      },
       "payments": "Payments and invoices",
       "paymentsLabel": "Payments and invoices, scrollable table",
       "paymentsHint": "The invoice for each payment, as a PDF.",

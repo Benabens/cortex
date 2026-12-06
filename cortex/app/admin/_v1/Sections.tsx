@@ -7,7 +7,6 @@ import { type AdminDashboard } from "@/lib/admin/snapshot";
 import { kindLabel, METHOD_LABELS } from "@/lib/admin/labels";
 import { fmt } from "@/lib/i18n/format";
 import { SignupBars } from "./SignupBars";
-import { UsersTable } from "./UsersTable";
 
 const f = fmt("fr");
 const pct = (x: number | null, digits = 0) => (x === null ? "—" : `${f.number(x * 100, digits)} %`);
@@ -81,16 +80,6 @@ export function UsageSections({ data }: { data: AdminDashboard }) {
           </tbody>
         </table>
       )}
-    </Section>
-    </>
-  );
-}
-
-export function AccountsSections({ data }: { data: AdminDashboard }) {
-  return (
-    <>
-      <Section title="Comptes" hint="Encaissé net et coût du modèle depuis l'inscription ; marge = encaissé − coût.">
-      <UsersTable users={data.users} />
     </Section>
     </>
   );

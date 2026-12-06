@@ -89,6 +89,12 @@ function planOf(u: FactUser, buyers: Buyers): PlanBucket {
   return buyers.pack.has(u.id) ? "pack" : buyers.subscription.has(u.id) ? "lapsed" : "free";
 }
 
+/** Formule actuelle de chaque compte (internes compris : la table des comptes les montre). */
+export function planBuckets(users: FactUser[], payments: FactPayment[]): Map<string, PlanBucket> {
+  const buyers = buyersOf(payments);
+  return new Map(users.map((u) => [u.id, planOf(u, buyers)]));
+}
+
 /**
  * Encaissé net et coût du modèle de la fenêtre, par formule actuelle (comptes clients). Le coût vient
  * de l'agrégat horaire : les deux sommes couvrent la même fenêtre, à l'heure près.

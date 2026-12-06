@@ -9,6 +9,7 @@ import { authEnabled } from "@/lib/auth";
 import { deleteAccount, isOwnerAccount } from "@/lib/account-deletion";
 import { contactEmail } from "@/lib/contact";
 import { log } from "@/lib/metrics";
+import { isSameOrigin } from "@/lib/request-origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,24 +42,8 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
   // CSRF : n'accepter que le même origine (le cookie de session est SameSite ;
   // on refuse en plus toute Origin croisée si l'en-tête est présent).
   const origin = req.headers.get("origin");
-  if (origin) {
-    let sameOrigin = false;
-    try {
-      // Derrière le proxy de Railway, req.nextUrl.host est l'hôte interne du
-      // conteneur : on compare aussi à l'hôte public (x-forwarded-host, AUTH_URL).
-      const host = new URL(origin).host;
-      const allowed = new Set([req.nextUrl.host, req.headers.get("x-forwarded-host") ?? "", req.headers.get("host") ?? ""]);
-      for (const u of [process.env.AUTH_URL, process.env.NEXTAUTH_URL]) {
-        if (u) try { allowed.add(new URL(u).host); } catch { /* URL invalide : ignorée */ }
-      }
-      allowed.delete("");
-      sameOrigin = allowed.has(host);
-    } catch {
-      sameOrigin = false;
-    }
-    if (!sameOrigin) {
-      return apiError(req, "origin_forbidden", 403);
-    }
+  if (origin && !isSameOrigin(req, origin)) {
+    return apiError(req, "origin_forbidden", 403);
   }
 
   // Aucun cours en jeu : on n'installe QUE l'utilisateur (useCourse exigerait un

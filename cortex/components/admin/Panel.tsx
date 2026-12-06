@@ -22,12 +22,19 @@ export function Panel({ id, title, source, aside, className, children }: {
 
 export type Figure = { key: string; label: string; value: string; detail?: string; source: string; muted?: boolean };
 
-/** Rangée de chiffres sans graphique (abonnements, plafond…) : séparés par des filets, pas des cartes. */
+/** Colonnes en grand écran : une par chiffre (au plus 6), pas de case vide en bout de rangée. */
+const XL_COLS: Record<number, string> = { 1: "xl:grid-cols-1", 2: "xl:grid-cols-2", 3: "xl:grid-cols-3", 4: "xl:grid-cols-4", 5: "xl:grid-cols-5", 6: "xl:grid-cols-6" };
+
+/**
+ * Rangée de chiffres sans graphique (abonnements, plafond…) : séparés par des filets, pas des cartes.
+ * Chaque case trace ses filets droit et bas (ombre de 1 px) ; le cadre rogne ceux du bord, et une
+ * rangée incomplète laisse du fond, pas une case grise.
+ */
 export function FigureStrip({ label, figures }: { label: string; figures: Figure[] }) {
   return (
-    <dl aria-label={label} className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line sm:grid-cols-3 xl:grid-cols-6">
+    <dl aria-label={label} className={cn("grid grid-cols-2 overflow-hidden rounded-md border border-line bg-surface-1 sm:grid-cols-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2", XL_COLS[Math.min(6, figures.length)])}>
       {figures.map((x) => (
-        <div key={x.key} className="flex min-w-0 flex-col gap-1 bg-surface-1 px-4 pt-3.5 pb-3">
+        <div key={x.key} className="flex min-w-0 flex-col gap-1 bg-surface-1 px-4 pt-3.5 pb-3 shadow-[1px_0_0_var(--color-line),0_1px_0_var(--color-line)]">
           <dt className="flex items-center gap-1.5 text-[0.8rem] text-ink-2">
             {x.label}
             <SourceTip text={x.source} label={`Source : ${x.label}`} />

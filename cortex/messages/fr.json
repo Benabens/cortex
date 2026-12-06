@@ -135,6 +135,12 @@
     "feedback_exam_id_invalid": "examId doit être un identifiant entier.",
     "account_delete_auth_required": "La suppression de compte requiert l’authentification.",
     "origin_forbidden": "Origine non autorisée.",
+    "admin_grant_credits": "Un nombre entier de crédits entre 1 et {max}.",
+    "admin_grant_reason": "Un motif de 3 à 300 caractères.",
+    "admin_grant_nonce": "Jeton de confirmation invalide : rouvre la confirmation.",
+    "admin_grant_self": "Pas de crédits offerts à son propre compte.",
+    "admin_grant_nonce_conflict": "Ce jeton a déjà servi pour un autre compte.",
+    "admin_account_not_found": "Compte introuvable.",
     "withdrawal_purchase_and_confirmation_required": "Choisis un achat puis confirme explicitement ta demande.",
     "withdrawal_request_failed": "Demande impossible.",
     "topic_and_score_required": "Fournis topicId et un score 0-10.",
@@ -787,6 +793,10 @@
       "history": "Historique",
       "historyEmpty": "Aucun mouvement pour l’instant. Choisis un abonnement ou un pack ci-dessus pour obtenir des crédits.",
       "historyLabel": "Historique des crédits, tableau défilant",
+      "reasons": {
+        "signup": "Crédits de bienvenue",
+        "admin_grant": "Crédits offerts"
+      },
       "payments": "Paiements et factures",
       "paymentsLabel": "Paiements et factures, tableau défilant",
       "paymentsHint": "La facture de chaque paiement, en PDF.",

@@ -566,6 +566,13 @@ export async function refundGeneration(
 }
 
 /** Historique (API /api/billing). */
+/** Solde du ledger en centièmes, en LECTURE SEULE : sans les écritures de getBalance (crédit
+ *  d'inscription, ouverture de la fenêtre d'abonnement). Pour regarder un compte sans le toucher. */
+export async function ledgerBalanceCenti(userId: string): Promise<number> {
+  const r = await authGet<{ total: number | string | null }>(`SELECT coalesce(sum(${DELTA_CENTI}), 0) total FROM credit_transactions WHERE user_id = ?`, userId);
+  return Number(r?.total ?? 0);
+}
+
 export async function listTransactions(userId = currentUser(), limit = 50) {
   return authAll<{ delta: number; reason: string; ref: string | null; sub_amount: number; created_at: string }>(
     `SELECT ${DELTA_CENTI} AS delta, reason, ref, sub_amount, created_at FROM credit_transactions WHERE user_id = ? ORDER BY id DESC LIMIT ?`,
