@@ -15,6 +15,9 @@ type Props = {
   partialLast: boolean;
   netLabel: string;
   height?: number;
+  /** Faux pour une pile toujours positive (le total est le haut de la pile) : pas de repère « solde ». */
+  netMarker?: boolean;
+  emptyText?: string;
 };
 
 /** Écart de surface entre deux segments empilés (dataviz : 2 px). */
@@ -25,7 +28,7 @@ const GAP = 2;
  * descendent, dans l'ordre fixe des séries ; un trait marque le solde de la tranche. Bulle au survol
  * et au clavier (flèches, Début, Fin, Échap), légende toujours là, tableau des valeurs dessous.
  */
-export function StackedBars({ title, series, buckets, ticks, partialLast, netLabel, height = 260 }: Props) {
+export function StackedBars({ title, series, buckets, ticks, partialLast, netLabel, height = 260, netMarker = true, emptyText = "aucun mouvement" }: Props) {
   const { ref: box, width } = useWidth<HTMLDivElement>();
   const [idx, setIdx] = useState<number | null>(null);
   const uid = useId();
@@ -151,7 +154,7 @@ export function StackedBars({ title, series, buckets, ticks, partialLast, netLab
           </div>
         )}
         <p className="sr-only" aria-live="polite">
-          {hovered ? `${hovered.full} : ${series.map((s, k) => (hovered.values[k] ? `${s.label} ${hovered.texts[k]}` : null)).filter(Boolean).join(", ") || "aucun mouvement"} ; ${netLabel} ${hovered.netText}` : ""}
+          {hovered ? `${hovered.full} : ${series.map((s, k) => (hovered.values[k] ? `${s.label} ${hovered.texts[k]}` : null)).filter(Boolean).join(", ") || emptyText} ; ${netLabel} ${hovered.netText}` : ""}
         </p>
       </div>
       <details className="group mt-3">
@@ -161,7 +164,7 @@ export function StackedBars({ title, series, buckets, ticks, partialLast, netLab
               <span aria-hidden="true" className="size-2.5 rounded-[2px]" style={{ background: s.color }} />{s.label}
             </span>
           ))}
-          <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-0.5 w-3 rounded-full bg-ink-1" />{netLabel}</span>
+          {netMarker && <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-0.5 w-3 rounded-full bg-ink-1" />{netLabel}</span>}
           <span className="ml-auto rounded-sm text-ink-3 group-open:text-ink-1 hover:text-ink-1">
             <span className="group-open:hidden">Voir les valeurs</span>
             <span className="hidden group-open:inline">Masquer les valeurs</span>

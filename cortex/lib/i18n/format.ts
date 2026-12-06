@@ -48,6 +48,14 @@ export function fmt(locale: Locale) {
       ),
     time: (v: string | number | Date) => dated(v, { hour: "2-digit", minute: "2-digit", hour12: false }),
     dateTime: (v: string | number | Date) => dated(v, { dateStyle: "long", timeStyle: "short", hour12: false }),
+    /** Nom du pays d'un code ISO 3166 (« CH » → « Suisse ») ; code inconnu : le code tel quel. */
+    region: (code: string) => {
+      try {
+        return new Intl.DisplayNames([tag], { type: "region" }).of(code.toUpperCase()) ?? code;
+      } catch {
+        return code;
+      }
+    },
   };
 }
 

@@ -115,6 +115,12 @@
   --color-mv-expansion: #925ac9;
   --color-mv-contraction: #b88c19;
   --color-mv-churn: #cc323e;
+  /* Familles de générations (console admin, Produit) : 4 teintes des mouvements + rose, validées par le script dataviz. */
+  --color-fam-exam: #4a81eb;
+  --color-fam-qcm: #00a396;
+  --color-fam-exercise: #925ac9;
+  --color-fam-drill: #b88c19;
+  --color-fam-check: #c4568f;
 }
 
 /* Lien dans un tableau ou une liste de la console : la couleur du texte autour, souligné au
@@ -721,6 +727,11 @@ h4 {
   --color-mv-expansion: #8244ba;
   --color-mv-contraction: #d9a00f;
   --color-mv-churn: #b7162d;
+  --color-fam-exam: #2d69de;
+  --color-fam-qcm: #009084;
+  --color-fam-exercise: #8244ba;
+  --color-fam-drill: #d9a00f;
+  --color-fam-check: #b83f7c;
   --color-danger-hi: #991b1b; /* 8,3 ; 7,3 sur fond rouge 8 % */
 
   --color-line: #e6eaf2;

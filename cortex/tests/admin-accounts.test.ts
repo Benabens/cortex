@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { accountQueryString, accountRows, accountSeries, accountsCsv, parseAccountQuery, selectAccounts, timeline } from "../lib/admin/accounts";
+import { accountQueryString, accountRows, accountSeries, accountsCsv, cohortHref, parseAccountQuery, selectAccounts, timeline } from "../lib/admin/accounts";
 import type { UsageRow } from "../lib/admin/economics";
 import type { FactPayment, FactUser } from "../lib/admin/types";
 
@@ -48,11 +48,11 @@ test("une ligne par compte : formule, générations, encaissé, coût, marge ; i
 });
 
 test("URL → requête : valeurs inconnues ignorées, tri et sens par défaut", () => {
-  assert.deepEqual(parseAccountQuery({}), { q: "", plan: null, flag: null, sort: "createdAt", dir: "desc", page: 1 });
+  assert.deepEqual(parseAccountQuery({}), { q: "", plan: null, flag: null, from: null, to: null, sort: "createdAt", dir: "desc", page: 1 });
   assert.deepEqual(parseAccountQuery({ q: "  Ana ", plan: "pack", f: "losing", sort: "margin", dir: "asc", page: "2" }),
-    { q: "ana", plan: "pack", flag: "losing", sort: "margin", dir: "asc", page: 2 });
+    { q: "ana", plan: "pack", flag: "losing", from: null, to: null, sort: "margin", dir: "asc", page: 2 });
   assert.deepEqual(parseAccountQuery({ plan: "gold", f: "x", sort: "drop table", dir: "up", page: "-3" }),
-    { q: "", plan: null, flag: null, sort: "createdAt", dir: "desc", page: 1 });
+    { q: "", plan: null, flag: null, from: null, to: null, sort: "createdAt", dir: "desc", page: 1 });
 });
 
 test("filtres, recherche et tri ; les comptes sans valeur vont en fin quel que soit le sens", () => {
@@ -137,4 +137,15 @@ test("série d'un compte : encaissé et coût cumulés par jour, de l'inscriptio
   const long = accountSeries({ ...facts, users: [user("old", { createdAt: d("2026-01-01") })] }, "old", d("2026-12-01"));
   assert.equal(long.bucket, "week", "plus de 120 jours : par semaine");
   assert.equal(accountSeries(facts, "nobody", d("2026-11-24")).points.length, 0);
+});
+
+test("cohorte dans l'URL : inscrits du … au … (jours de Zurich, bornes comprises), lien depuis la rétention", () => {
+  const q = parseAccountQuery({ du: "2026-11-01", au: "2026-11-01" });
+  assert.deepEqual([q.from, q.to], ["2026-11-01", "2026-11-01"]);
+  assert.deepEqual([parseAccountQuery({ du: "2026-13-40", au: "x" }).from, parseAccountQuery({ du: "2026-13-40" }).to], [null, null], "date invalide ignorée");
+  const rows = accountRows(facts);
+  const kept = selectAccounts(rows, q).all.map((r) => r.id).sort();
+  assert.deepEqual(kept, rows.filter((r) => r.createdAt !== null && r.createdAt >= Date.parse("2026-10-31T23:00:00Z") && r.createdAt < Date.parse("2026-11-01T23:00:00Z")).map((r) => r.id).sort());
+  assert.equal(accountQueryString(q), "du=2026-11-01&au=2026-11-01");
+  assert.equal(cohortHref(Date.parse("2026-11-01T23:00:00Z"), Date.parse("2026-11-08T23:00:00Z")), "/admin/comptes?du=2026-11-02&au=2026-11-08");
 });
