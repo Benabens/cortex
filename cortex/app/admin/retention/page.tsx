@@ -8,8 +8,8 @@ import { cohortHref } from "@/lib/admin/accounts";
 import { readAdminFacts } from "@/lib/admin/facts";
 import { adminTitle } from "@/lib/admin/nav";
 import { requireAdminPage } from "@/lib/admin/page-gate";
-import { bucketEnd, parsePeriod } from "@/lib/admin/period";
-import { bucketLabels, f, formatValue, niceTicks, rangeLabel } from "@/lib/admin/present";
+import { parsePeriod } from "@/lib/admin/period";
+import { bucketLabels, f, formatValue, lastBucketPartial, niceTicks, perBucket, rangeLabel } from "@/lib/admin/present";
 import { computeRetention, MONTHLY_COHORTS, WEEKLY_COHORTS, type CohortRow } from "@/lib/admin/retention";
 import { Unreadable } from "../revenus/sections";
 
@@ -18,8 +18,9 @@ export const metadata = { title: adminTitle("/admin/retention") };
 
 type Params = Record<string, string | string[] | undefined>;
 
-const ACTIVE_SRC = "Postgres : traces datées des comptes clients (générations gen_events, appels au modèle llm_usage, sessions ouvertes, dernière connexion)";
-const ACTIVITY_SOURCES = ["comptes", "générations", "coûts du modèle", "dernières visites"];
+const ACTIVE_SRC = "Postgres : traces datées des comptes clients (générations et aides gen_events, appels au modèle llm_usage, cours créés, jobs lancés, assistant connecté oauth_grants). Se connecter pour relire sans rien lancer ne laisse pas de trace datée : un tel compte n'est pas compté actif";
+/** Lectures dont dépendent les traces d'activité (lib/admin/facts : trace()). */
+const ACTIVITY_SOURCES = ["comptes", "générations", "coûts du modèle", "cours créés", "jobs", "assistants connectés"];
 
 /** Moyenne pondérée de la case k sur les cohortes où elle est close (null si aucune). */
 function pooled(rows: CohortRow[], k: number): { rate: number; base: number } | null {
@@ -41,10 +42,9 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
   const facts = await readAdminFacts();
   const period = parsePeriod(params, facts.now, facts.firstDataAt);
   const r = computeRetention(facts, period, facts.now);
-  const gaps = ACTIVITY_SOURCES.filter((s) => facts.unreadable.includes(s));
+  const gaps = [...ACTIVITY_SOURCES.filter((s) => facts.unreadable.includes(s)), ...(facts.jobsRead.skipped ? [`jobs de ${facts.jobsRead.skipped} cours`] : [])];
   const usersDown = facts.unreadable.includes("comptes");
-  const last = period.buckets.at(-1);
-  const per = period.bucket === "hour" ? "par heure" : period.bucket === "week" ? "par semaine" : "par jour";
+  const per = perBucket(period.bucket);
   const s1 = pooled(r.weekly, 1);
   const s4 = pooled(r.weekly, 4);
   const m1 = pooled(r.monthly, 1);
@@ -92,7 +92,7 @@ export default async function RetentionPage({ searchParams }: { searchParams: Pr
 
       <Panel id="actifs" title="Comptes actifs" source={`${ACTIVE_SRC}. Comptes distincts avec une trace ${per} (heure de Zurich) ; en pointillé, la période précédente.`}>
         {usersDown ? <Unreadable source="comptes" /> : (
-          <TimeChart title={`Comptes actifs ${per}`} points={points} ticks={ticks} mode="bar" compare={period.compare} partialLast={last !== undefined && bucketEnd(last, period.bucket) > facts.now} seriesLabel="Actifs" prevLabel="Période précédente" height={240} />
+          <TimeChart title={`Comptes actifs ${per}`} points={points} ticks={ticks} mode="bar" compare={period.compare} partialLast={lastBucketPartial(period, facts.now)} seriesLabel="Actifs" prevLabel="Période précédente" height={240} />
         )}
       </Panel>
 

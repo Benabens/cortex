@@ -58,8 +58,10 @@ export function computeRetention(f: Input, p: Period, now: number): RetentionRep
       const members = dated.filter((u) => u.createdAt! >= start && u.createdAt! < end);
       const last = Math.max(...members.map((u) => u.createdAt!));
       const cells = starts.map((_, k): CohortCell => {
-        // Close pour tous : le dernier inscrit de la cohorte a fini sa fenêtre k.
-        if (!members.length || last + (k + 1) * span > now) return null;
+        // Close pour tous : la cohorte est finie (personne ne peut plus y entrer) et son dernier
+        // inscrit a fini sa fenêtre k. Un mois de 31 jours dépasse la fenêtre de 30 : sans la
+        // première condition, le 31, le mois en cours afficherait M+0.
+        if (!members.length || end > now || last + (k + 1) * span > now) return null;
         const active = members.filter((u) => activeIn(u.id, u.createdAt! + k * span, u.createdAt! + (k + 1) * span)).length;
         return { active, rate: active / members.length };
       });

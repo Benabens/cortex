@@ -4,10 +4,10 @@
  * clients (internes exclus), dates d'inscription réelles (pas les dates estimées des anciens
  * comptes). Les visiteurs et les sources d'arrivée viennent de PostHog (posthog-facts).
  */
+import { isStudyGeneration, quantile, type SignupMethod } from "./metrics";
 import { bucketIndex, type Period } from "./period";
 import type { FactGeneration } from "./facts";
-import type { SignupMethod } from "./metrics";
-import type { FactPayment, FactUser } from "./types";
+import type { FactActivity, FactPayment, FactUser } from "./types";
 
 export type FunnelStepKey = "signup" | "course" | "generation" | "second";
 export type FunnelStep = { key: FunnelStepKey; n: number; medianHours: number | null };
@@ -26,19 +26,12 @@ export type Acquisition = {
 
 type Input = {
   users: FactUser[];
-  courses: Array<{ userId: string; at: number }>;
+  courses: FactActivity[];
   generations: FactGeneration[];
   payments: FactPayment[];
 };
 
 const H = 3600_000;
-
-function median(xs: number[]): number | null {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-}
 
 function tally<K extends string>(keys: K[]): Array<{ key: K; n: number }> {
   const m = new Map<K, number>();
@@ -63,8 +56,15 @@ export function computeAcquisition(f: Input, p: Period): Acquisition {
 
   const firstCourse = new Map<string, number>();
   for (const c of f.courses) firstCourse.set(c.userId, Math.min(firstCourse.get(c.userId) ?? Infinity, c.at));
+  // Générations au sens du cockpit (isStudyGeneration) : préparer un cours ou demander un indice
+  // n'est ni une première ni une deuxième génération.
   const gens = new Map<string, number[]>();
-  for (const g of f.generations) (gens.get(g.userId) ?? gens.set(g.userId, []).get(g.userId)!).push(g.at);
+  for (const g of f.generations) {
+    if (!isStudyGeneration(g.kind)) continue;
+    const list = gens.get(g.userId) ?? [];
+    list.push(g.at);
+    gens.set(g.userId, list);
+  }
   for (const list of gens.values()) list.sort((a, b) => a - b);
   const paid = new Set(f.payments.filter((x) => x.netUsd > 0).map((x) => x.userId));
 
@@ -80,7 +80,7 @@ export function computeAcquisition(f: Input, p: Period): Acquisition {
     const rows = users.map((u) => ({ u, at: reached(u) }));
     const steps = (["signup", "course", "generation", "second"] as const).map((key): FunnelStep => {
       const hit = rows.filter((r) => r.at[key] !== null);
-      return { key, n: hit.length, medianHours: key === "signup" ? null : median(hit.map((r) => Math.max(0, r.at[key]! - r.u.createdAt!) / H)) };
+      return { key, n: hit.length, medianHours: key === "signup" ? null : quantile(hit.map((r) => Math.max(0, r.at[key]! - r.u.createdAt!) / H), 0.5) };
     });
     return { steps, paid: users.filter((u) => paid.has(u.id)).length };
   };

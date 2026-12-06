@@ -44,7 +44,8 @@ PROJECT_URL=""
 DONE=()
 SKIPPED=()
 
-usage() { sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+# L'aide = tout le bloc de commentaires d'en-tête, quelle que soit sa longueur.
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; }
 title() { printf '\n== %s ==\n' "$1"; }
 info() { printf '   %s\n' "$1"; }
 ok() { printf '   ✓ %s\n' "$1"; }
@@ -152,12 +153,7 @@ if should_run 3; then
     if [[ "$DRY" -eq 1 ]]; then info "(bws secret create NEXT_PUBLIC_POSTHOG_KEY … dans le projet cortex, ou edit si elle existe)"
     elif ! command -v bwsr >/dev/null 2>&1; then warn "bwsr introuvable : à ranger à la main dans le projet cortex."
     else
-      id="$(bwsr cortex -- bws secret list "$BWS_PROJECT" --output json 2>/dev/null | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{try{const r=JSON.parse(s).find(x=>x.key==="NEXT_PUBLIC_POSTHOG_KEY");if(r)process.stdout.write(r.id)}catch{}})' || true)"
-      if [[ -n "$id" ]]; then
-        bwsr cortex -- bws secret edit "$id" --value "$KEY" >/dev/null && ok "Clé mise à jour dans le coffre."
-      else
-        bwsr cortex -- bws secret create NEXT_PUBLIC_POSTHOG_KEY "$KEY" "$BWS_PROJECT" >/dev/null && ok "Clé rangée dans le coffre."
-      fi
+      bws_put NEXT_PUBLIC_POSTHOG_KEY "$KEY" && ok "Clé rangée dans le coffre (créée, ou mise à jour si elle existait)."
     fi
     DONE+=("coffre")
   else SKIPPED+=("coffre"); fi

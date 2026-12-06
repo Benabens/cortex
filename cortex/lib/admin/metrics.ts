@@ -270,6 +270,24 @@ export type Usage = {
 /** Jobs qui produisent quelque chose pour l'étudiant (comme le bilan d'exploitation). */
 export const GENERATION_JOBS = new Set(["exam", "qcm", "exercise", "lab-exercise", "drill", "check", "series"]);
 
+/**
+ * Ce qui compte comme une GÉNÉRATION pour l'activation et l'usage (cockpit, comptes, acquisition,
+ * produit) : examen, QCM, exercice, série… Jamais une aide (indice, correction, entraînement :
+ * `aide:*`, bucket assist) ni la préparation d'un cours, qui est une mise en route.
+ */
+export const isStudyGeneration = (kind: string) => !kind.startsWith("aide:") && kind !== "prepare";
+/** Jobs de génération au sens de isStudyGeneration (l'entraînement et la correction sont des aides). */
+export const STUDY_JOBS = new Set(["exam", "qcm", "exercise", "lab-exercise", "series"]);
+
+/** Quantile par interpolation linéaire (0,5 = médiane) ; null sans valeur. */
+export function quantile(xs: number[], q: number): number | null {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const pos = (s.length - 1) * q;
+  const lo = Math.floor(pos);
+  return s[lo] + (s[Math.ceil(pos)] - s[lo]) * (pos - lo);
+}
+
 export function computeUsage(gens: GenerationFact[], jobs: JobFact[], now: number, days = 30): Usage {
   const since = now - days * DAY;
   const recent = gens.filter((g) => g.at >= since);

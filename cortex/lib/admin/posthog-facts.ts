@@ -1,8 +1,13 @@
 /**
- * CONSOLE ADMIN — ce que PostHog sait et que la base ignore : les visiteurs (avant l'inscription)
- * et d'où ils arrivent. Quatre requêtes HogQL par période, gardées 10 minutes (limites de
- * l'API). Les tranches sont celles de la console (heure de Zurich) ; tout le reste (inscriptions,
- * activation, paiements) vient de la base, qui fait foi.
+ * CONSOLE ADMIN — ce que PostHog sait et que la base ignore : les visites de la landing (avant
+ * l'inscription) et d'où elles arrivent. Trois requêtes HogQL par période, gardées 10 minutes
+ * (limites de l'API). Les tranches sont celles de la console (heure de Zurich) ; tout le reste
+ * (inscriptions, activation, paiements) vient de la base, qui fait foi.
+ *
+ * Ce que la landing envoie (landing/work/posthog.py) : un seul événement « landing_viewed » par
+ * page vue, sans cookie ni profil de personne (identifiant tiré au hasard à chaque page), avec les
+ * UTM et le domaine référent. On compte donc des VISITES (pages vues), jamais des visiteurs
+ * uniques : la landing ne permet pas de reconnaître quelqu'un qui revient, c'est voulu.
  */
 import { cached } from "./cache";
 import { bucketIndex, type Bucket, type Period } from "./period";
@@ -14,20 +19,18 @@ export type PosthogFacts =
   | { status: "error"; error: string }
   | {
       status: "ok";
-      /** Personnes distinctes avec une page vue, par tranche de la période (et de la précédente). */
-      visitors: number[];
-      prevVisitors: number[];
-      /** Personnes distinctes sur toute la période (pas la somme des tranches). */
-      visitorsTotal: number;
-      referrers: PosthogCount[];
-      /** Inscriptions de la période par source d'arrivée de la personne (UTM, sinon domaine référent). */
-      signupSources: PosthogCount[];
+      /** Pages vues de la landing, par tranche de la période (et de la précédente). */
+      visits: number[];
+      prevVisits: number[];
+      visitsTotal: number;
+      /** Visites de la période par source : utm_source, sinon domaine référent, sinon « $direct ». */
+      sources: PosthogCount[];
     };
 
 type Deps = { config: PosthogQueryConfig; run: (query: string) => Promise<HogqlResult> };
 
 const TTL = 10 * 60_000;
-const PAGEVIEW = "event = '$pageview'";
+const LANDING = "event = 'landing_viewed'";
 
 const iso = (t: number) => new Date(t).toISOString().slice(0, 19).replace("T", " ");
 /** Bornes écrites par la console (instants UTC), jamais une saisie. */
@@ -45,31 +48,41 @@ export function readPosthogFacts(period: Period, deps?: Deps): Promise<PosthogFa
   if (deps) return compute(period, deps);
   const config = posthogQueryConfig();
   if (!config.ok) return Promise.resolve({ status: "unconfigured", missing: config.missing });
-  return cached(`posthog:${period.key}:${period.compare}:${period.buckets[0]}`, TTL, () => compute(period, { config, run: (q) => runHogql(config, q) }));
+  // Seule une lecture réussie reste en cache : levée en erreur, une panne est oubliée par cached()
+  // et la page suivante réessaie, au lieu d'afficher la panne pendant 10 minutes.
+  const read = async () => {
+    const r = await compute(period, { config, run: (q) => runHogql(config, q) });
+    if (r.status === "error") throw new PosthogDown(r.error);
+    return r;
+  };
+  return cached(`posthog:${period.key}:${period.compare}:${period.buckets[0]}`, TTL, read).catch(
+    (e: unknown): PosthogFacts => ({ status: "error", error: e instanceof PosthogDown ? e.message : "PostHog injoignable" }),
+  );
 }
+
+class PosthogDown extends Error {}
 
 async function compute(period: Period, { config, run }: Deps): Promise<PosthogFacts> {
   if (!config.ok) return { status: "unconfigured", missing: config.missing };
   const from = period.prevStart ?? period.start;
   const cur = range(period.start, period.end);
-  const [series, total, refs, signups] = await Promise.all([
-    run(`SELECT toUnixTimestamp(${BUCKET_SQL[period.bucket]}) AS b, count(DISTINCT person_id) AS n FROM events WHERE ${PAGEVIEW} AND ${range(from, period.end)} GROUP BY b ORDER BY b`),
-    run(`SELECT count(DISTINCT person_id) AS n FROM events WHERE ${PAGEVIEW} AND ${cur}`),
-    run(`SELECT coalesce(nullIf(properties.$referring_domain, ''), '$direct') AS src, count(DISTINCT person_id) AS n FROM events WHERE ${PAGEVIEW} AND ${cur} GROUP BY src ORDER BY n DESC LIMIT 10`),
-    run(`SELECT coalesce(nullIf(person.properties.$initial_utm_source, ''), nullIf(person.properties.$initial_referring_domain, ''), '$direct') AS src, count(DISTINCT person_id) AS n FROM events WHERE event = 'signup' AND ${cur} GROUP BY src ORDER BY n DESC LIMIT 10`),
+  const [series, total, srcs] = await Promise.all([
+    run(`SELECT toUnixTimestamp(${BUCKET_SQL[period.bucket]}) AS b, count() AS n FROM events WHERE ${LANDING} AND ${range(from, period.end)} GROUP BY b ORDER BY b`),
+    run(`SELECT count() AS n FROM events WHERE ${LANDING} AND ${cur}`),
+    run(`SELECT coalesce(nullIf(properties.utm_source, ''), nullIf(properties.$referring_domain, ''), '$direct') AS src, count() AS n FROM events WHERE ${LANDING} AND ${cur} GROUP BY src ORDER BY n DESC LIMIT 10`),
   ]);
-  for (const r of [series, total, refs, signups]) if (!r.ok) return { status: "error", error: r.error };
+  for (const r of [series, total, srcs]) if (!r.ok) return { status: "error", error: r.error };
   const rows = (r: HogqlResult) => (r.ok ? r.rows : []);
-  const visitors = period.buckets.map(() => 0);
-  const prevVisitors = period.prevBuckets.map(() => 0);
+  const visits = period.buckets.map(() => 0);
+  const prevVisits = period.prevBuckets.map(() => 0);
   for (const row of rows(series)) {
     const t = num(row.b) * 1000;
     const i = bucketIndex(period.buckets, period.bucket, t);
-    if (i >= 0) visitors[i] += num(row.n);
+    if (i >= 0) visits[i] += num(row.n);
     else if (period.prevBuckets.length) {
       const j = bucketIndex(period.prevBuckets, period.bucket, t);
-      if (j >= 0) prevVisitors[j] += num(row.n);
+      if (j >= 0) prevVisits[j] += num(row.n);
     }
   }
-  return { status: "ok", visitors, prevVisitors, visitorsTotal: num(rows(total)[0]?.n), referrers: counts(rows(refs)), signupSources: counts(rows(signups)) };
+  return { status: "ok", visits, prevVisits, visitsTotal: num(rows(total)[0]?.n), sources: counts(rows(srcs)) };
 }

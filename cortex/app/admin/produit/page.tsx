@@ -8,9 +8,9 @@ import { readAdminFacts } from "@/lib/admin/facts";
 import { kindLabel } from "@/lib/admin/labels";
 import { adminTitle } from "@/lib/admin/nav";
 import { requireAdminPage } from "@/lib/admin/page-gate";
-import { bucketEnd, parsePeriod } from "@/lib/admin/period";
-import { bucketLabels, f, formatValue, niceTicks, rangeLabel } from "@/lib/admin/present";
-import { computeProduct, type ProductKind } from "@/lib/admin/product";
+import { parsePeriod } from "@/lib/admin/period";
+import { bucketLabels, f, formatValue, lastBucketPartial, niceTicks, perBucket, rangeLabel } from "@/lib/admin/present";
+import { computeProduct, PRODUCT_KINDS, type ProductKind, type ReportGroup } from "@/lib/admin/product";
 import { cn } from "@/lib/ux/cn";
 import { Unreadable } from "../revenus/sections";
 
@@ -19,18 +19,19 @@ export const metadata = { title: adminTitle("/admin/produit") };
 
 type Params = Record<string, string | string[] | undefined>;
 
-const GEN_SRC = "Postgres : gen_events (une ligne par génération lancée, avec son canal web ou assistant ; aides exclues), comptes clients";
+const GEN_SRC = "Postgres : gen_events (une ligne par génération lancée, avec son canal web ou assistant ; ni les aides — indice, correction, entraînement, figure — ni la préparation d'un cours), comptes clients";
 const JOB_SRC = "Postgres : table jobs de chaque cours (tous les tenants), jobs terminés dans la période, comptes clients";
-const FAMILY: Record<ProductKind, { label: string; color: string }> = {
+const FAMILY_STYLE: Record<ProductKind, { label: string; color: string }> = {
   exam: { label: "Examens écrits", color: "var(--color-fam-exam)" },
   qcm: { label: "QCM", color: "var(--color-fam-qcm)" },
   exercise: { label: "Exercices et séries", color: "var(--color-fam-exercise)" },
-  drill: { label: "Entraînements", color: "var(--color-fam-drill)" },
-  check: { label: "Corrections", color: "var(--color-fam-check)" },
   other: { label: "Autres", color: "var(--color-ink-4)" },
 };
+const REPORT_LABEL: Record<string, string> = { qcm: "Questions de QCM", written: "Questions écrites" };
+const reportLabel = (k: ReportGroup) => REPORT_LABEL[k] ?? kindLabel(k);
+const adoptionLabel = (k: ProductKind | `aide:${string}`) => (k.startsWith("aide:") ? kindLabel(k) : FAMILY_STYLE[k as ProductKind].label);
 const minutes = (m: number | null) => (m === null ? "—" : m < 1 ? `${f.number(m * 60, 0)} s` : m < 90 ? `${f.number(m, m < 10 ? 1 : 0)} min` : `${f.number(m / 60, 1)} h`);
-const before = (prev: number | null) => (prev === null ? undefined : `${f.number(prev, 0)} la période précédente`);
+const previously = (prev: number | null) => (prev === null ? undefined : `${f.number(prev, 0)} la période précédente`);
 
 export default async function ProduitPage({ searchParams }: { searchParams: Promise<Params> }) {
   await requireAdminPage();
@@ -43,15 +44,14 @@ export default async function ProduitPage({ searchParams }: { searchParams: Prom
   const reportsDown = facts.unreadable.includes("signalements");
   const coursesDown = facts.unreadable.includes("cours créés");
   const jobsPartial = facts.jobsRead.skipped > 0 || facts.jobsRead.degraded > 0;
-  const last = period.buckets.at(-1);
-  const partialLast = last !== undefined && bucketEnd(last, period.bucket) > facts.now;
-  const per = period.bucket === "hour" ? "par heure" : period.bucket === "week" ? "par semaine" : "par jour";
+  const partialLast = lastBucketPartial(period, facts.now);
+  const per = perBucket(period.bucket);
 
-  // Familles présentes seulement : une légende de six cases vides n'apprend rien.
-  const kinds = r.kinds.filter((_, k) => r.byKind[k].some((v) => v > 0));
-  const series: StackSeries[] = kinds.map((k) => ({ key: k, label: FAMILY[k].label, color: FAMILY[k].color }));
+  // Familles présentes seulement : une légende de cases vides n'apprend rien.
+  const kinds = PRODUCT_KINDS.filter((_, k) => r.byKind[k].some((v) => v > 0));
+  const series: StackSeries[] = kinds.map((k) => ({ key: k, label: FAMILY_STYLE[k].label, color: FAMILY_STYLE[k].color }));
   const buckets: StackBucket[] = period.buckets.map((t, i) => {
-    const values = kinds.map((k) => r.byKind[r.kinds.indexOf(k)][i]);
+    const values = kinds.map((k) => r.byKind[PRODUCT_KINDS.indexOf(k)][i]);
     const total = values.reduce((a, b) => a + b, 0);
     return { ...bucketLabels(t, period.bucket), values, texts: values.map((v) => f.number(v, 0)), net: total, netText: f.number(total, 0) };
   });
@@ -83,12 +83,12 @@ export default async function ProduitPage({ searchParams }: { searchParams: Prom
       <FigureStrip
         label="Usage sur la période"
         figures={[
-          { key: "gens", label: "Générations", value: gensDown ? "—" : f.number(r.total, 0), muted: gensDown, detail: before(r.prevTotal), source: `${GEN_SRC}. Générations lancées dans la période.` },
+          { key: "gens", label: "Générations", value: gensDown ? "—" : f.number(r.total, 0), muted: gensDown, detail: previously(r.prevTotal), source: `${GEN_SRC}. Générations lancées dans la période.` },
           { key: "mcp", label: "Via un assistant", value: gensDown || r.mcpShare === null ? "—" : formatValue("rate", r.mcpShare), muted: gensDown || r.mcpShare === null, detail: r.prevMcpShare === null ? "part des générations" : `${formatValue("rate", r.prevMcpShare)} avant`, source: `${GEN_SRC}. Part des générations lancées depuis Claude, ChatGPT ou un autre assistant (connecteur MCP), parmi celles dont le canal est connu${r.channel.unknown ? ` (${r.channel.unknown} sans canal, d'avant l'enregistrement du canal)` : ""}.` },
           { key: "success", label: "Réussite des jobs", value: jobsDown || !finished ? "—" : formatValue("rate", (finished - failed) / finished), muted: jobsDown || !finished, detail: finished ? `${failed} échec${failed > 1 ? "s" : ""} sur ${finished}` : "aucun job terminé", source: `${JOB_SRC}. Jobs arrivés au bout (terminés ou en échec) ; les annulés et ceux en cours n'y entrent pas.` },
           { key: "exam", label: "Durée d'un examen", value: minutes(exam?.medianMinutes ?? null), muted: !exam?.medianMinutes, detail: exam?.p90Minutes ? `9 sur 10 sous ${minutes(exam.p90Minutes)}` : "médiane des réussis", source: `${JOB_SRC}. De la création du job à sa dernière mise à jour, pour les examens écrits réussis : médiane, et 90e centile (9 sur 10 en dessous).` },
-          { key: "reports", label: "Signalements", value: reportsDown ? "—" : f.number(reported, 0), muted: reportsDown, detail: r.total ? `${f.number((reported / r.total) * 100, 1)} pour 100 générations` : undefined, source: "Postgres : question_reports, signalements de questions par les étudiants dans la période, comptes clients." },
-          { key: "courses", label: "Cours créés", value: coursesDown ? "—" : f.number(r.courses, 0), muted: coursesDown, detail: before(r.prevCourses), source: "Postgres : courses, cours créés dans la période par des comptes clients." },
+          { key: "reports", label: "Signalements", value: reportsDown ? "—" : f.number(reported, 0), muted: reportsDown, detail: r.total && !gensDown ? `${f.number((reported / r.total) * 100, 1)} pour 100 générations` : undefined, source: `Postgres : question_reports, signalements de questions par les étudiants dans la période, comptes clients ; rapportés aux générations de la période (${GEN_SRC}).` },
+          { key: "courses", label: "Cours créés", value: coursesDown ? "—" : f.number(r.courses, 0), muted: coursesDown, detail: previously(r.prevCourses), source: "Postgres : courses, cours créés dans la période par des comptes clients." },
         ]}
       />
 
@@ -160,21 +160,21 @@ export default async function ProduitPage({ searchParams }: { searchParams: Prom
       </div>
 
       <div className="grid items-start gap-6 md:grid-cols-2">
-        <Panel id="adoption" title="Adoption" source={`${GEN_SRC}. Comptes distincts qui ont utilisé chaque famille dans la période, rapportés aux comptes actifs de la période (au moins une trace).`}>
+        <Panel id="adoption" title="Adoption" source="Postgres : gen_events, comptes clients. Comptes distincts qui ont utilisé chaque famille de génération, et chaque aide (indice, correction, entraînement, figure), dans la période, rapportés aux comptes actifs de la période (au moins une trace datée).">
           {gensDown ? <Unreadable source="générations" /> : (
             <BarList
-              label="Comptes par famille de génération"
-              empty="Aucune génération sur la période."
-              rows={r.adoption.filter((x) => x.users > 0).sort((a, b) => b.users - a.users).map((x) => ({ key: x.kind, label: FAMILY[x.kind].label, n: x.users, text: `${f.number(x.users, 0)} compte${x.users > 1 ? "s" : ""}`, detail: x.share === null ? undefined : `${formatValue("rate", x.share)} des actifs` }))}
+              label="Comptes par famille de génération et par aide"
+              empty="Aucune génération ni aide sur la période."
+              rows={r.adoption.filter((x) => x.users > 0).sort((a, b) => b.users - a.users).map((x) => ({ key: x.key, label: adoptionLabel(x.key), n: x.users, text: `${f.number(x.users, 0)} compte${x.users > 1 ? "s" : ""}`, detail: x.share === null ? undefined : `${formatValue("rate", x.share)} des actifs` }))}
             />
           )}
         </Panel>
-        <Panel id="signalements" title="Signalements" source="Postgres : question_reports de la période, par type de génération, rapportés aux générations du même type (gen_events).">
+        <Panel id="signalements" title="Signalements" source="Postgres : question_reports de la période, comptes clients. Questions de QCM rapportées aux QCM générés ; questions écrites (ouvertes, ou partie d'une question composée) rapportées aux examens écrits et exercices générés (gen_events).">
           {reportsDown ? <Unreadable source="signalements" /> : (
             <BarList
               label="Signalements par type"
               empty="Aucun signalement sur la période."
-              rows={r.reports.map((x) => ({ key: x.kind, label: kindLabel(x.kind), n: x.n, text: f.number(x.n, 0), detail: x.per100 === null ? undefined : `${f.number(x.per100, 1)} pour 100` }))}
+              rows={r.reports.map((x) => ({ key: x.kind, label: reportLabel(x.kind), n: x.n, text: f.number(x.n, 0), detail: x.per100 === null ? undefined : `${f.number(x.per100, 1)} pour 100` }))}
             />
           )}
         </Panel>

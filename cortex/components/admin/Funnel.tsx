@@ -1,14 +1,14 @@
 // i18n-allow-file: console interne du seul propriétaire (404 pour tout autre compte), en français
 import { f } from "@/lib/admin/present";
-import { cn } from "@/lib/ux/cn";
 
-export type FunnelRow = { key: string; label: string; n: number; prev: number | null; detail?: string; source?: "posthog" };
+export type FunnelRow = { key: string; label: string; n: number; prev: number | null; detail?: string };
 
 const pct = (n: number, base: number) => (base > 0 ? `${f.number((n / base) * 100, 0)} %` : "—");
 
 /**
  * Entonnoir en tableau : chaque étape garde son nombre, sa part de l'étape 1 et de la précédente
  * (la perte se lit sans calcul), la cohorte précédente en gris. La barre suit l'étape 1.
+ * Les étapes sont emboîtées (même population, une seule source) : aucune ne dépasse la première.
  */
 export function Funnel({ rows, caption, compare }: { rows: FunnelRow[]; caption: string; compare: boolean }) {
   const base = rows[0]?.n ?? 0;
@@ -36,7 +36,7 @@ export function Funnel({ rows, caption, compare }: { rows: FunnelRow[]; caption:
               <td className="py-2 text-right font-data text-ink-1">{f.number(r.n, 0)}</td>
               <td className="py-2 pl-4 max-sm:hidden" aria-hidden="true">
                 <span className="block h-2 rounded-full bg-surface-2">
-                  <span className={cn("block h-full rounded-full", r.source === "posthog" ? "bg-ink-4" : "bg-accent")} style={{ width: `${base > 0 ? Math.max(1, (r.n / base) * 100) : 0}%` }} />
+                  <span className="block h-full rounded-full bg-accent" style={{ width: `${base > 0 ? Math.min(100, Math.max(1, (r.n / base) * 100)) : 0}%` }} />
                 </span>
               </td>
               <td className="py-2 pl-3 text-right font-data text-ink-2">{i === 0 ? "" : pct(r.n, base)}</td>

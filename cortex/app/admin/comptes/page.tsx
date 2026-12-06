@@ -122,6 +122,7 @@ export default async function ComptesPage({ searchParams }: { searchParams: Prom
             <span className="rounded-full border border-accent/60 bg-accent/10 px-3 py-1 text-ink-1">
               Inscrits {q.from ? `du ${f.date(q.from, "short")}` : ""} {q.to ? `au ${f.date(q.to, "short")}` : ""}
             </span>
+            <span>comptes clients à la date d&apos;inscription réelle, comme la rétention</span>
             <Link href={`/admin/comptes?${accountQueryString({ ...q, from: null, to: null })}`.replace(/\?$/, "")} className="admin-link text-ink-3">Retirer la cohorte</Link>
           </p>
         )}

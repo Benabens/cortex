@@ -143,9 +143,19 @@ test("cohorte dans l'URL : inscrits du … au … (jours de Zurich, bornes compr
   const q = parseAccountQuery({ du: "2026-11-01", au: "2026-11-01" });
   assert.deepEqual([q.from, q.to], ["2026-11-01", "2026-11-01"]);
   assert.deepEqual([parseAccountQuery({ du: "2026-13-40", au: "x" }).from, parseAccountQuery({ du: "2026-13-40" }).to], [null, null], "date invalide ignorée");
-  const rows = accountRows(facts);
-  const kept = selectAccounts(rows, q).all.map((r) => r.id).sort();
-  assert.deepEqual(kept, rows.filter((r) => r.createdAt !== null && r.createdAt >= Date.parse("2026-10-31T23:00:00Z") && r.createdAt < Date.parse("2026-11-01T23:00:00Z")).map((r) => r.id).sort());
+  const base = accountRows(facts)[0];
+  const row = (id: string, at: string, extra: Partial<typeof base> = {}) => ({ ...base, id, createdAt: Date.parse(at), createdEstimated: false, internal: false, ...extra });
+  const rows = [
+    row("matin", "2026-11-01T10:00:00Z"),
+    row("minuit-passe", "2026-10-31T23:30:00Z"), // 00 h 30 à Zurich, le 1er
+    row("veille", "2026-10-31T22:30:00Z"), // 23 h 30 à Zurich, le 31
+    row("lendemain", "2026-11-01T23:30:00Z"),
+    row("interne", "2026-11-01T10:00:00Z", { internal: true }),
+    row("date-estimee", "2026-11-01T10:00:00Z", { createdEstimated: true }),
+  ];
+  assert.deepEqual(selectAccounts(rows, q).all.map((r) => r.id).sort(), ["matin", "minuit-passe"],
+    "même cohorte que la carte de chaleur : comptes clients à la date d'inscription réelle");
+  assert.equal(selectAccounts(rows, parseAccountQuery({})).all.length, 6, "sans cohorte, rien n'est retiré");
   assert.equal(accountQueryString(q), "du=2026-11-01&au=2026-11-01");
   assert.equal(cohortHref(Date.parse("2026-11-01T23:00:00Z"), Date.parse("2026-11-08T23:00:00Z")), "/admin/comptes?du=2026-11-02&au=2026-11-08");
 });

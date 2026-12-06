@@ -41,7 +41,7 @@ export function CohortHeatmap({ rows, prefix, caption, unit }: { rows: HeatRow[]
               <td className="py-1 pr-2 text-right font-data text-ink-2">{r.size}</td>
               {r.cells.map((c, k) => {
                 if (r.size === 0) return <td key={k} aria-label="aucun inscrit" />;
-                if (!c) return <td key={k} className="rounded-[3px] text-center text-ink-4" aria-label={`${prefix}${k} : pas encore close`}><span aria-hidden="true">·</span></td>;
+                if (!c) return <td key={k} className="rounded-[3px] text-center text-ink-4" aria-label={`${prefix}+${k} : pas encore close`}><span aria-hidden="true">·</span></td>;
                 const tip = `${c.active} sur ${r.size} actif${c.active > 1 ? "s" : ""} en ${prefix}+${k} (${unit} ${k + 1} après l'inscription)`;
                 return (
                   <td

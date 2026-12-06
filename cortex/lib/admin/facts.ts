@@ -8,7 +8,7 @@ import { log } from "@/lib/metrics";
 import { cached, cachedAt } from "./cache";
 import type { UsageRow } from "./economics";
 import { readAllJobs, type FactJob } from "./jobs";
-import { GENERATION_JOBS, type PlanKey, type SignupMethod } from "./metrics";
+import { isStudyGeneration, STUDY_JOBS, type PlanKey, type SignupMethod } from "./metrics";
 import { indexMrr, invoiceInterval, type CatalogPrice, type MrrInvoice, type MrrSubscription } from "./revenue";
 import { parseStamp } from "./snapshot";
 import type { CockpitInput, FactActivity, FactCost, FactPayment, FactUser } from "./types";
@@ -186,13 +186,13 @@ async function loadFacts(now = Date.now()): Promise<AdminFacts> {
     if (at === null) continue;
     generations.push({ userId: g.user_id, kind: g.bucket === "assist" ? `aide:${g.kind}` : g.kind, via, at });
     trace(g.user_id, at);
-    if (g.bucket === "gen") bump(firstGen, g.user_id, at, Math.min);
+    if (g.bucket === "gen" && isStudyGeneration(g.kind)) bump(firstGen, g.user_id, at, Math.min);
   }
   const jobs = jobsRead.jobs.map((j) => ({ ...j, via: j.via ?? (j.ref ? viaOfRef.get(j.ref) ?? null : null) }));
   for (const j of jobs) {
     trace(j.owner, j.created || null);
     bump(lastSeen, j.owner, j.alive || null, Math.max);
-    if (GENERATION_JOBS.has(j.type) && j.created) bump(firstGen, j.owner, j.created, Math.min);
+    if (STUDY_JOBS.has(j.type) && j.created) bump(firstGen, j.owner, j.created, Math.min);
   }
 
   const catalog: CatalogPrice[] = Object.values(prices)

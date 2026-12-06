@@ -24,6 +24,7 @@ import type { FactGeneration } from "./facts";
 import type { AuditEntry } from "./grant";
 import type { FactJob } from "./jobs";
 import { kindLabel, METHOD_LABELS } from "./labels";
+import { isStudyGeneration } from "./metrics";
 import { addDays, first, zurichDay } from "./period";
 import { formatValue } from "./present";
 import { round2 } from "./revenue";
@@ -69,7 +70,7 @@ export function accountRows(f: AccountFacts): AccountRow[] {
   const cost = new Map<string, number>();
   for (const r of f.usage) cost.set(r.userId, (cost.get(r.userId) ?? 0) + r.usd);
   const gens = new Map<string, number>();
-  for (const g of f.generations) if (!g.kind.startsWith("aide:")) gens.set(g.userId, (gens.get(g.userId) ?? 0) + 1);
+  for (const g of f.generations) if (isStudyGeneration(g.kind)) gens.set(g.userId, (gens.get(g.userId) ?? 0) + 1);
   return f.users.map((u) => {
     const c = collected.get(u.id) ?? 0;
     const k = round2(cost.get(u.id) ?? 0);
@@ -105,7 +106,7 @@ const dayStart = (iso: string) => zurichDay(Date.parse(`${iso}T12:00:00Z`));
 /** Jour (AAAA-MM-JJ) à Zurich d'un minuit de Zurich. */
 const dayOf = (midnight: number) => new Date(midnight + 12 * 3_600_000).toISOString().slice(0, 10);
 
-/** Comptes inscrits entre deux minuits de Zurich (fin exclue) : lien d'une cohorte vers la table. */
+/** Comptes clients inscrits entre deux minuits de Zurich (fin exclue) : lien d'une cohorte vers la table. */
 export const cohortHref = (start: number, endExclusive: number) => `/admin/comptes?du=${dayOf(start)}&au=${dayOf(addDays(endExclusive, -1))}`;
 
 export function parseAccountQuery(sp: Record<string, string | string[] | undefined>): AccountQuery {
@@ -159,9 +160,12 @@ export const ACCOUNT_FLAG_TEST: Record<AccountFlag, (r: AccountRow) => boolean> 
 export function selectAccounts(rows: AccountRow[], q: AccountQuery): { rows: AccountRow[]; total: number; pages: number; page: number; all: AccountRow[] } {
   const lo = q.from ? dayStart(q.from) : null;
   const hi = q.to ? addDays(dayStart(q.to), 1) : null;
+  // Une cohorte suit la définition de la rétention : comptes clients, date d'inscription réelle.
+  const cohort = lo !== null || hi !== null;
   const kept = rows.filter((r) =>
-    (lo === null || (r.createdAt !== null && r.createdAt >= lo)) &&
-    (hi === null || (r.createdAt !== null && r.createdAt < hi)) &&
+    (!cohort || (!r.internal && !r.createdEstimated && r.createdAt !== null)) &&
+    (lo === null || r.createdAt! >= lo) &&
+    (hi === null || r.createdAt! < hi) &&
     (!q.plan || r.plan === q.plan) &&
     (!q.flag || ACCOUNT_FLAG_TEST[q.flag](r)) &&
     (!q.q || `${r.email ?? ""} ${r.id} ${r.country ?? ""}`.toLowerCase().includes(q.q)));

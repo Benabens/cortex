@@ -11,9 +11,9 @@ import { readAdminFacts } from "@/lib/admin/facts";
 import { METHOD_LABELS } from "@/lib/admin/labels";
 import { adminTitle } from "@/lib/admin/nav";
 import { requireAdminPage } from "@/lib/admin/page-gate";
-import { bucketEnd, parsePeriod } from "@/lib/admin/period";
+import { parsePeriod } from "@/lib/admin/period";
 import { readPosthogFacts, type PosthogFacts } from "@/lib/admin/posthog-facts";
-import { bucketLabels, f, formatValue, niceTicks, rangeLabel } from "@/lib/admin/present";
+import { bucketLabels, f, formatValue, lastBucketPartial, niceTicks, perBucket, rangeLabel } from "@/lib/admin/present";
 import { cn } from "@/lib/ux/cn";
 import { Unreadable } from "../revenus/sections";
 
@@ -22,8 +22,9 @@ export const metadata = { title: adminTitle("/admin/acquisition") };
 
 type Params = Record<string, string | string[] | undefined>;
 
+const GEN_SRC = "générations gen_events et jobs (examen, QCM, exercice, série ; ni les aides, ni la préparation d'un cours)";
 const BASE_SRC = "Postgres : users (comptes clients, internes exclus ; date d'inscription réelle, pas celle estimée des anciens comptes)";
-const PH_SRC = "PostHog (API HogQL, gardée 10 minutes) : personnes distinctes ayant vu une page de la landing ou de l'app";
+const PH_SRC = "PostHog (API HogQL, gardée 10 minutes) : pages vues de la landing (événement landing_viewed). La landing ne garde aucun identifiant (ni cookie ni profil) : une visite = une page vue, et les visiteurs uniques ne sont pas mesurables. Les refus de suivi (Do Not Track) n'y sont pas";
 const STEP_LABEL: Record<FunnelStepKey, string> = { signup: "Inscription", course: "Un cours", generation: "Première génération", second: "Deuxième génération" };
 const STEP_HINT: Record<FunnelStepKey, string> = { signup: "", course: "créé, importé ou partagé", generation: "examen, QCM, exercice…", second: "il est revenu" };
 
@@ -38,7 +39,7 @@ function PosthogNotice({ ph }: { ph: Exclude<PosthogFacts, { status: "ok" }> }) 
       {ph.status === "unconfigured" ? (
         <span>
           PostHog n&apos;est pas branché en lecture ({ph.missing.join(", ")} absente{ph.missing.length > 1 ? "s" : ""}). Étape 6 de{" "}
-          <code className="font-mono text-[0.75rem]">cortex/scripts/setup-posthog.sh</code> : une clé personnelle au droit « query:read ». Avec elle s&apos;ajoutent ici la courbe des visiteurs, et plus bas leurs référents et les sources des inscriptions. Les chiffres de la base restent justes.
+          <code className="font-mono text-[0.75rem]">cortex/scripts/setup-posthog.sh</code> : une clé personnelle au droit « query:read ». Avec elle s&apos;ajoutent ici la courbe des visites de la landing, et plus bas leurs sources. Les chiffres de la base restent justes.
         </span>
       ) : (
         <span>{ph.error}. Les chiffres de la base restent justes ; nouvel essai à la prochaine actualisation.</span>
@@ -52,12 +53,16 @@ export default async function AcquisitionPage({ searchParams }: { searchParams: 
   const params = await searchParams;
   const facts = await readAdminFacts();
   const period = parsePeriod(params, facts.now, facts.firstDataAt);
-  const [a, ph] = [computeAcquisition(facts, period), await readPosthogFacts(period)];
-  const usersDown = facts.unreadable.includes("comptes");
+  const a = computeAcquisition(facts, period);
+  const ph = await readPosthogFacts(period);
+  const down = (...sources: string[]) => sources.some((s) => facts.unreadable.includes(s));
+  const usersDown = down("comptes");
+  // Une étape lue sur une source illisible serait un faux zéro : grisée, jamais montrée comme un chiffre.
+  const genDown = usersDown || down("générations", "jobs");
+  const paidDown = usersDown || down("paiements");
   const funnelGaps = ["cours créés", "générations", "paiements"].filter((s) => facts.unreadable.includes(s));
-  const last = period.buckets.at(-1);
-  const partialLast = last !== undefined && bucketEnd(last, period.bucket) > facts.now;
-  const per = period.bucket === "hour" ? "par heure" : period.bucket === "week" ? "par semaine" : "par jour";
+  const partialLast = lastBucketPartial(period, facts.now);
+  const per = perBucket(period.bucket);
   const prevLabel = "Période précédente";
 
   const points = (cur: number[], prev: number[]): ChartPoint[] =>
@@ -70,17 +75,14 @@ export default async function AcquisitionPage({ searchParams }: { searchParams: 
 
   const steps = a.funnel.steps;
   const gen = steps.find((s) => s.key === "generation")!;
-  const visitorsOk = ph.status === "ok";
-  const funnelRows: FunnelRow[] = [
-    ...(visitorsOk ? [{ key: "visit", label: "Visite", n: ph.visitorsTotal, prev: null, detail: "PostHog, personnes distinctes", source: "posthog" as const }] : []),
-    ...steps.map((s, i) => ({
-      key: s.key,
-      label: STEP_LABEL[s.key],
-      n: s.n,
-      prev: a.prevFunnel ? a.prevFunnel.steps[i].n : null,
-      detail: [STEP_HINT[s.key], s.medianHours !== null ? `médiane ${hours(s.medianHours)} après l'inscription` : ""].filter(Boolean).join(" · ") || undefined,
-    })),
-  ];
+  const visitsOk = ph.status === "ok";
+  const funnelRows: FunnelRow[] = steps.map((s, i) => ({
+    key: s.key,
+    label: STEP_LABEL[s.key],
+    n: s.n,
+    prev: a.prevFunnel ? a.prevFunnel.steps[i].n : null,
+    detail: [STEP_HINT[s.key], s.medianHours !== null ? `médiane ${hours(s.medianHours)} après l'inscription` : ""].filter(Boolean).join(" · ") || undefined,
+  }));
 
   const methodRows: BarRow[] = a.methods.map((m) => ({ key: m.key, label: METHOD_LABELS[m.key], n: m.n, text: f.number(m.n, 0), detail: share(m.n, a.total) }));
   const countryRows: BarRow[] = a.countries.map((c) => ({ key: c.key || "inconnu", label: c.key ? `${f.region(c.key)} (${c.key})` : "Inconnu", n: c.n, text: f.number(c.n, 0), detail: share(c.n, a.total) }));
@@ -91,7 +93,7 @@ export default async function AcquisitionPage({ searchParams }: { searchParams: 
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink-1">Acquisition</h1>
           <p className="mt-1 flex items-center gap-2 text-[0.8rem] text-ink-3">
-            Calculé à {f.time(facts.generatedAt)} depuis Postgres{visitorsOk ? " et PostHog" : ""} · comptes internes exclus
+            Calculé à {f.time(facts.generatedAt)} depuis Postgres{visitsOk ? " et PostHog" : ""} · comptes internes exclus
             <RefreshButton />
           </p>
         </div>
@@ -101,12 +103,12 @@ export default async function AcquisitionPage({ searchParams }: { searchParams: 
       <FigureStrip
         label="Acquisition sur la période"
         figures={[
-          { key: "visitors", label: "Visiteurs", value: visitorsOk ? f.number(ph.visitorsTotal, 0) : "—", muted: !visitorsOk, detail: visitorsOk ? "personnes distinctes" : ph.status === "unconfigured" ? "PostHog non branché" : "PostHog injoignable", source: `${PH_SRC}, sur toute la période (pas la somme des jours). Un visiteur revenu sur un autre appareil sans se connecter compte deux fois.` },
+          { key: "visits", label: "Visites landing", value: visitsOk ? f.number(ph.visitsTotal, 0) : "—", muted: !visitsOk, detail: visitsOk ? "pages vues" : ph.status === "unconfigured" ? "PostHog non branché" : "PostHog injoignable", source: `${PH_SRC}.` },
           { key: "signups", label: "Inscriptions", value: usersDown ? "—" : f.number(a.total, 0), muted: usersDown, detail: a.prevTotal === null ? "comptes clients" : `${f.number(a.prevTotal, 0)} la période précédente`, source: `${BASE_SRC}. Comptes créés dans la période.` },
-          { key: "conversion", label: "Visiteur → inscrit", value: visitorsOk && ph.visitorsTotal > 0 ? formatValue("rate", a.total / ph.visitorsTotal) : "—", muted: !visitorsOk, detail: "inscriptions ÷ visiteurs", source: `Inscriptions (Postgres) divisées par les visiteurs (PostHog) de la même période. Deux sources : un ordre de grandeur, pas un taux au compte près.` },
-          { key: "generated", label: "Ont généré", value: usersDown ? "—" : share(gen.n, a.total), muted: usersDown || a.total === 0, detail: `${f.number(gen.n, 0)} de la cohorte, à ce jour`, source: `${BASE_SRC} + gen_events. Part des inscrits de la période qui ont lancé au moins une génération, depuis leur inscription jusqu'à maintenant (le cockpit, lui, compte l'activation à 7 jours).` },
-          { key: "delay", label: "Délai 1re génération", value: hours(gen.medianHours) ?? "—", muted: gen.medianHours === null, detail: "médiane de la cohorte", source: `${BASE_SRC} + gen_events. Temps médian entre l'inscription et la première génération, parmi les inscrits de la période qui ont généré.` },
-          { key: "paid", label: "Ont payé", value: usersDown ? "—" : share(a.funnel.paid, a.total), muted: usersDown || a.total === 0, detail: `${f.number(a.funnel.paid, 0)} de la cohorte, à ce jour`, source: `${BASE_SRC} + stripe_payments. Inscrits de la période avec au moins un paiement non remboursé en entier, pack ou abonnement.` },
+          { key: "conversion", label: "Inscrits / visites", value: visitsOk && !usersDown && ph.visitsTotal > 0 ? formatValue("rate", a.total / ph.visitsTotal) : "—", muted: !visitsOk || usersDown, detail: "inscriptions ÷ pages vues", source: `Inscriptions (Postgres) divisées par les pages vues de la landing (PostHog) sur la même période. Une personne qui lit trois pages compte trois visites : c'est un plancher du taux de conversion, et deux sources, donc un ordre de grandeur.` },
+          { key: "generated", label: "Ont généré", value: genDown ? "—" : share(gen.n, a.total), muted: genDown || a.total === 0, detail: genDown ? "lecture impossible" : `${f.number(gen.n, 0)} de la cohorte, à ce jour`, source: `${BASE_SRC} + ${GEN_SRC}. Part des inscrits de la période qui ont lancé au moins une génération, depuis leur inscription jusqu'à maintenant (le cockpit, lui, compte l'activation à 7 jours).` },
+          { key: "delay", label: "Délai 1re génération", value: genDown ? "—" : hours(gen.medianHours) ?? "—", muted: genDown || gen.medianHours === null, detail: "médiane de la cohorte", source: `${BASE_SRC} + ${GEN_SRC}. Temps médian entre l'inscription et la première génération, parmi les inscrits de la période qui ont généré.` },
+          { key: "paid", label: "Ont payé", value: paidDown ? "—" : share(a.funnel.paid, a.total), muted: paidDown || a.total === 0, detail: paidDown ? "lecture impossible" : `${f.number(a.funnel.paid, 0)} de la cohorte, à ce jour`, source: `${BASE_SRC} + stripe_payments. Inscrits de la période avec au moins un paiement non remboursé en entier, pack ou abonnement.` },
         ]}
       />
 
@@ -116,9 +118,9 @@ export default async function AcquisitionPage({ searchParams }: { searchParams: 
             <TimeChart title={`Inscriptions ${per}`} points={points(a.signups, a.prevSignups)} ticks={ticksOf([...a.signups, ...a.prevSignups])} mode="bar" compare={period.compare} partialLast={partialLast} seriesLabel="Inscriptions" prevLabel={prevLabel} height={240} />
           )}
         </Panel>
-        <Panel id="visiteurs" title="Visiteurs" source={`${PH_SRC}, ${per}, heure de Zurich. Une personne venue deux jours compte une fois par jour.`}>
+        <Panel id="visites" title="Visites de la landing" source={`${PH_SRC} ; ${per}, heure de Zurich.`}>
           {ph.status !== "ok" ? <PosthogNotice ph={ph} /> : (
-            <TimeChart title={`Visiteurs ${per}`} points={points(ph.visitors, ph.prevVisitors)} ticks={ticksOf([...ph.visitors, ...ph.prevVisitors])} mode="line" compare={period.compare} partialLast={partialLast} seriesLabel="Visiteurs" prevLabel={prevLabel} height={240} />
+            <TimeChart title={`Visites de la landing ${per}`} points={points(ph.visits, ph.prevVisits)} ticks={ticksOf([...ph.visits, ...ph.prevVisits])} mode="line" compare={period.compare} partialLast={partialLast} seriesLabel="Pages vues" prevLabel={prevLabel} height={240} />
           )}
         </Panel>
       </div>
@@ -126,7 +128,7 @@ export default async function AcquisitionPage({ searchParams }: { searchParams: 
       <Panel
         id="entonnoir"
         title="Entonnoir de la cohorte"
-        source={`Inscrits de la période (${BASE_SRC}), suivis jusqu'à maintenant : cours (courses, ou une génération sur un cours partagé), générations (gen_events, aides exclues). Étapes emboîtées : un compte compté à une étape l'est aux précédentes. « Avant » = la cohorte de la période précédente, qui a eu plus de temps pour avancer.${visitorsOk ? " La visite vient de PostHog (personnes distinctes) : une autre source, en gris." : ""}`}
+        source={`Inscrits de la période (${BASE_SRC}), suivis jusqu'à maintenant : cours (courses, ou une génération sur un cours partagé), puis ${GEN_SRC}. Étapes emboîtées : un compte compté à une étape l'est aux précédentes. « Avant » = la cohorte de la période précédente, qui a eu plus de temps pour avancer. Les visites (PostHog) n'y sont pas : sans identifiant, on ne sait pas quelle visite est devenue quel compte.`}
       >
         {usersDown ? <Unreadable source="comptes" /> : a.total === 0 ? (
           <p className="py-6 text-center text-[0.85rem] text-ink-3">Aucune inscription sur la période.</p>
@@ -138,16 +140,11 @@ export default async function AcquisitionPage({ searchParams }: { searchParams: 
         )}
       </Panel>
 
-      <div className={cn("grid gap-6 md:grid-cols-2", visitorsOk && "xl:grid-cols-4")}>
+      <div className={cn("grid gap-6 md:grid-cols-2", visitsOk && "xl:grid-cols-3")}>
         {ph.status === "ok" && (
-          <>
-            <Panel id="referents" title="D'où viennent les visiteurs" source={`${PH_SRC}, regroupées par domaine référent ($referring_domain). « Direct » : lien tapé, favori, application.`}>
-              <BarList label="Visiteurs par domaine référent" empty="Aucune visite sur la période." rows={ph.referrers.map((r) => ({ key: r.key, label: sourceLabel(r.key), n: r.n, text: f.number(r.n, 0) }))} />
-            </Panel>
-            <Panel id="sources" title="Inscriptions par source" source="PostHog : événement « signup » de la période, rangé par la source d'arrivée de la personne (utm_source, sinon domaine référent de sa première visite). Un inscrit dont la visite n'a pas été mesurée (refus, bloqueur) n'y figure pas.">
-              <BarList label="Inscriptions par source d'arrivée" empty="Aucune inscription mesurée par PostHog sur la période." rows={ph.signupSources.map((r) => ({ key: r.key, label: sourceLabel(r.key), n: r.n, text: f.number(r.n, 0) }))} />
-            </Panel>
-          </>
+          <Panel id="sources" title="D'où viennent les visites" source={`${PH_SRC} ; regroupées par utm_source, sinon par domaine référent ($referring_domain). « Direct » : lien tapé, favori, application, ou référent masqué par le navigateur.`}>
+            <BarList label="Visites de la landing par source" empty="Aucune visite sur la période." rows={ph.sources.map((r) => ({ key: r.key, label: sourceLabel(r.key), n: r.n, text: f.number(r.n, 0), detail: share(r.n, ph.visitsTotal) }))} />
+          </Panel>
         )}
         <Panel id="methodes" title="Méthode de connexion" source={`${BASE_SRC} : signup_method, à l'inscription.`}>
           {usersDown ? <Unreadable source="comptes" /> : <BarList label="Inscriptions par méthode" empty="Aucune inscription sur la période." rows={methodRows} />}

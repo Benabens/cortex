@@ -5,7 +5,7 @@ import type { PlanBucket } from "./economics";
 
 export const KIND_LABELS: Record<string, string> = {
   exam: "Examen écrit", qcm: "QCM", exercise: "Exercice", "lab-exercise": "Exercice de TP", series: "Série", drill: "Entraînement",
-  check: "Correction", prepare: "Préparation", figure: "Figure", ingest: "Import", blueprint: "Plan", format: "Format", autre: "Autre",
+  check: "Correction", hint: "Indice", prepare: "Préparation", figure: "Figure", ingest: "Import", blueprint: "Plan", format: "Format", autre: "Autre",
 };
 export const kindLabel = (k: string) => (k.startsWith("aide:") ? `Aide (${KIND_LABELS[k.slice(5)] ?? k.slice(5)})` : KIND_LABELS[k] ?? k);
 

@@ -44,3 +44,13 @@ test("DAU / WAU / MAU, stickiness et actifs par tranche", () => {
   assert.equal(r.series.reduce((x, y) => x + y, 0), 3, "a aujourd'hui, a et b il y a 3 jours (coût = activité)");
   assert.equal(r.stickiness, (1 + 2 + 1) / 30 / 2, "moyenne des actifs par jour sur 30 jours ÷ MAU");
 });
+
+test("cohorte du mois en cours : vide tant que le mois n'est pas fini, même un 31 (mois plus long que la fenêtre de 30 jours)", () => {
+  const dec31 = t("2026-12-31T12:00:00Z");
+  const users = [user("a", "2026-12-01T00:30:00Z"), user("o", "2026-10-01T09:00:00Z")];
+  const r = computeRetention({ users, activity: [{ userId: "a", at: t("2026-12-02T09:00:00Z") }], costs: [] }, parsePeriod({ p: "30d" }, dec31), dec31);
+  const current = r.monthly.at(-1)!;
+  assert.equal(current.size, 1);
+  assert.deepEqual(current.cells, current.cells.map(() => null), "d'autres comptes peuvent encore s'inscrire aujourd'hui");
+  assert.notEqual(r.monthly.find((c) => c.size === 1 && c.start < t("2026-11-01T00:00:00Z"))?.cells[0], null, "un mois fini se remplit");
+});

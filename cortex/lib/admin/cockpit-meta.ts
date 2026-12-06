@@ -54,7 +54,7 @@ export const COCKPIT_META: Record<CockpitKey, MetricMeta> = {
     kind: "rate",
     mode: "line",
     source:
-      "Postgres : parmi les inscrits dont les 7 jours suivant l'inscription se sont écoulés dans la période (élargie à 7 jours au moins), part qui a lancé une première génération (gen_events, jobs) dans ces 7 jours. Les inscrits plus récents pas encore actifs sont « en attente », hors du taux.",
+      "Postgres : parmi les inscrits dont les 7 jours suivant l'inscription se sont écoulés dans la période (élargie à 7 jours au moins), part qui a lancé une première génération (gen_events, jobs : examen, QCM, exercice, série ; ni les aides ni la préparation d'un cours) dans ces 7 jours. Les inscrits plus récents pas encore actifs sont « en attente », hors du taux.",
     detail: (m) => {
       const base = m.detail?.base ?? 0;
       if (!base) return "aucun inscrit sur la période";

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parsePeriod } from "../lib/admin/period";
-import { computeProduct } from "../lib/admin/product";
+import { computeProduct, PRODUCT_KINDS } from "../lib/admin/product";
 import type { FactUser } from "../lib/admin/types";
 
 const t = (s: string) => Date.parse(s);
@@ -21,28 +21,37 @@ const facts = {
   users: [user("a"), user("b"), user("z", { internal: true })],
   generations: [
     gen("a", "exam", "web", "2026-12-02T09:00:00Z"), gen("a", "qcm", "mcp", "2026-12-03T09:00:00Z"), gen("b", "series", "mcp", "2026-12-04T09:00:00Z"),
-    gen("b", "figure", null, "2026-12-04T10:00:00Z"), gen("z", "exam", "web", "2026-12-04T09:00:00Z"), gen("a", "exam", "web", "2026-11-25T09:00:00Z"),
+    gen("b", "aide:figure", null, "2026-12-04T10:00:00Z"), gen("z", "exam", "web", "2026-12-04T09:00:00Z"), gen("a", "exam", "web", "2026-11-25T09:00:00Z"),
+    // Ce que facts.ts écrit vraiment : aides préfixées « aide: » (bucket assist), préparation à part.
+    gen("a", "aide:hint", "web", "2026-12-03T10:00:00Z"), gen("a", "aide:hint", "web", "2026-12-03T11:00:00Z"), gen("b", "aide:drill", "mcp", "2026-12-04T12:00:00Z"),
+    gen("b", "prepare", "web", "2026-12-01T09:00:00Z"), gen("b", "brand-new", "web", "2026-12-05T09:00:00Z"),
   ],
   jobs: [
     job("a", "exam", "done", "2026-12-02T09:00:00Z", 10), job("a", "exam", "done", "2026-12-03T09:00:00Z", 30), job("b", "exam", "error", "2026-12-04T09:00:00Z", 5, "llm_timeout"),
     job("b", "qcm", "error", "2026-12-04T11:00:00Z", 2, "llm_timeout"), job("b", "prepare", "error", "2026-12-05T09:00:00Z", 1, null), job("a", "qcm", "running", "2026-12-06T09:00:00Z", 1),
     job("z", "exam", "error", "2026-12-04T09:00:00Z", 1, "boom"),
   ],
-  reports: [{ userId: "a", at: t("2026-12-03T10:00:00Z"), kind: "qcm" }, { userId: "z", at: t("2026-12-03T10:00:00Z"), kind: "qcm" }],
+  reports: [
+    { userId: "a", at: t("2026-12-03T10:00:00Z"), kind: "qcm" }, { userId: "z", at: t("2026-12-03T10:00:00Z"), kind: "qcm" },
+    { userId: "a", at: t("2026-12-03T10:00:00Z"), kind: "open" }, { userId: "b", at: t("2026-12-04T10:00:00Z"), kind: "part" },
+  ],
   courses: [{ userId: "a", at: t("2026-12-01T10:00:00Z") }, { userId: "b", at: t("2026-11-20T10:00:00Z") }],
   activity: [{ userId: "a", at: t("2026-12-02T09:00:00Z") }, { userId: "b", at: t("2026-12-04T09:00:00Z") }],
   costs: [],
 };
 
-test("générations de la période par famille, canal et adoption ; comptes internes exclus", () => {
+test("générations de la période par famille, canal et adoption ; ni aides ni préparation ; comptes internes exclus", () => {
   const r = computeProduct(facts, period);
-  assert.equal(r.total, 4);
+  assert.equal(r.total, 4, "examen, QCM, série, et un type inconnu ; pas les aides ni la préparation");
   assert.equal(r.prevTotal, 1);
-  const tot = (k: string) => r.byKind[r.kinds.indexOf(k as never)].reduce((x, y) => x + y, 0);
-  assert.deepEqual(["exam", "qcm", "exercise", "other"].map(tot), [1, 1, 1, 1], "série = exercices, figure = autres");
-  assert.deepEqual([r.channel.web.reduce((x, y) => x + y), r.channel.mcp.reduce((x, y) => x + y), r.channel.unknown], [1, 2, 1]);
-  assert.equal(r.mcpShare, 2 / 3, "part de l'assistant parmi les générations au canal connu");
-  assert.deepEqual(r.adoption.find((x) => x.kind === "exam"), { kind: "exam", users: 1, share: 0.5 });
+  const tot = (k: string) => r.byKind[PRODUCT_KINDS.indexOf(k as never)].reduce((x, y) => x + y, 0);
+  assert.deepEqual(["exam", "qcm", "exercise", "other"].map(tot), [1, 1, 1, 1], "série = exercices, type inconnu = autres");
+  assert.deepEqual([r.channel.web.reduce((x, y) => x + y), r.channel.mcp.reduce((x, y) => x + y), r.channel.unknown], [2, 2, 0]);
+  assert.equal(r.mcpShare, 0.5, "part de l'assistant parmi les générations au canal connu");
+  assert.deepEqual(r.adoption.find((x) => x.key === "exam"), { key: "exam", users: 1, share: 0.5 });
+  assert.deepEqual(r.adoption.find((x) => x.key === "aide:hint"), { key: "aide:hint", users: 1, share: 0.5 }, "deux indices, un seul compte");
+  assert.deepEqual(r.adoption.filter((x) => x.key.startsWith("aide:")).map((x) => x.key), ["aide:drill", "aide:figure", "aide:hint"], "aides vues sur la période seulement");
+  assert.ok(!r.adoption.some((x) => (x.key as string) === "prepare"), "la préparation d'un cours n'est pas une adoption");
   assert.equal(r.courses, 1);
 });
 
@@ -52,5 +61,6 @@ test("jobs terminés dans la période : réussite, durées, causes d'échec ; si
   assert.deepEqual([exam.finished, exam.failed, exam.successRate, exam.medianMinutes], [3, 1, 2 / 3, 20], "durée médiane des réussis");
   assert.equal(r.jobs.find((j) => j.type === "qcm")!.finished, 1, "un job en cours n'est pas terminé");
   assert.deepEqual(r.failures.map((x) => [x.code, x.n, x.types]), [["llm_timeout", 2, ["exam", "qcm"]], [null, 1, ["prepare"]]]);
-  assert.deepEqual(r.reports, [{ kind: "qcm", n: 1, per100: 100 }]);
+  assert.deepEqual(r.reports, [{ kind: "written", n: 2, per100: 100 }, { kind: "qcm", n: 1, per100: 100 }],
+    "question ouverte et partie de question composée = écrit (examens et exercices), rapportées aux générations écrites");
 });

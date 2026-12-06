@@ -26,7 +26,11 @@ const facts = {
     user("f", "2026-12-05T08:00:00Z", { createdEstimated: true }),
   ],
   courses: [{ userId: "a", at: a + H }, { userId: "b", at: t("2026-12-03T13:00:00Z") }, { userId: "e", at: t("2026-11-27T09:00:00Z") }, { userId: "d", at: a }],
-  generations: [gen("a", a + 2 * H), gen("a", a + 26 * H), gen("c", t("2026-12-04T09:00:00Z")), gen("d", a)],
+  generations: [
+    gen("a", a + 2 * H), gen("a", a + 26 * H), gen("c", t("2026-12-04T09:00:00Z")), gen("d", a),
+    // Préparer un cours puis demander un indice n'est pas « revenir générer ».
+    { ...gen("c", t("2026-12-04T08:30:00Z")), kind: "prepare" }, { ...gen("c", t("2026-12-04T10:00:00Z")), kind: "aide:hint" },
+  ],
   payments: [pay("a", a + 30 * H, 9), pay("b", a + 40 * H, 0)],
 };
 
