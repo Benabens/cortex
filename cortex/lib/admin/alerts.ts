@@ -23,7 +23,7 @@
 import type { RuleKey, Thresholds as AllThresholds } from "./alert-settings";
 import { collectedByUser } from "./economics";
 import type { FactJob } from "./jobs";
-import { GENERATION_JOBS } from "./metrics";
+import { failureCheck, isStuck } from "./job-rules";
 import type { CatalogPrice } from "./revenue";
 import type { FactCost, FactPayment } from "./types";
 
@@ -61,7 +61,6 @@ export type AlertInput = {
   fx: { configured: boolean; foreign: number };
 };
 
-const WORKING = new Set(["running", "verifying", "compiling"]);
 const ORDER: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
 
 export function evaluateAlerts(f: AlertInput, t: Thresholds, muted: readonly RuleKey[] = []): Alert[] {
@@ -83,14 +82,12 @@ export function evaluateAlerts(f: AlertInput, t: Thresholds, muted: readonly Rul
     else if (share >= t.capWarn) out.push({ key: "cap", severity: "warning", value: share });
   }
 
-  const since = f.now - 86_400_000;
-  const finished = f.jobs.filter((j) => GENERATION_JOBS.has(j.type) && (j.status === "done" || j.status === "error") && j.updated >= since);
-  const failed = finished.filter((j) => j.status === "error").length;
-  if (finished.length >= t.failMinJobs && failed / finished.length > t.failRate) {
-    out.push({ key: "fail_rate", severity: "warning", count: failed, base: finished.length, value: failed / finished.length });
+  const fails = failureCheck(f.jobs, f.now, t);
+  if (fails.breach) {
+    out.push({ key: "fail_rate", severity: "warning", count: fails.failed.length, base: fails.base.length, value: fails.failed.length / fails.base.length });
   }
 
-  const stuck = f.jobs.filter((j) => WORKING.has(j.status) && j.alive > 0 && f.now - j.alive > t.stuckMinutes * 60_000);
+  const stuck = f.jobs.filter((j) => isStuck(j, f.now, t.stuckMinutes));
   if (stuck.length) out.push({ key: "stuck", severity: "warning", count: stuck.length, users: [...new Set(stuck.map((j) => j.owner))] });
 
   if (f.stripe.configured && !f.stripe.prices.length) out.push({ key: "stripe_prices", severity: "warning" });

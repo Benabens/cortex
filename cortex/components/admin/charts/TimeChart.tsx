@@ -178,7 +178,7 @@ export function TimeChart({ title, points, ticks, mode, compare, partialLast, se
           >
             <p className="text-ink-2">
               {hovered.full}
-              {isPartial(idx) && <span className="ml-1.5 text-ink-4">· en cours</span>}
+              {isPartial(idx) && <span className="ml-1.5 text-ink-3">· en cours</span>}
             </p>
             <p className="mt-1 flex items-center gap-2">
               <span aria-hidden="true" className={bars ? cn("size-2 rounded-[2px]", (hovered.v ?? 0) < 0 ? "bg-danger" : "bg-accent") : "h-0.5 w-3 rounded-full bg-accent"} />
@@ -188,7 +188,7 @@ export function TimeChart({ title, points, ticks, mode, compare, partialLast, se
               <p className="mt-0.5 flex items-center gap-2 text-ink-3">
                 <span aria-hidden="true" className={bars ? "h-0.5 w-2 rounded-full bg-ink-2" : "h-0 w-3 border-t border-dashed border-ink-4"} />
                 <span className="font-data">{hovered.pText}</span>
-                <span className="text-ink-4">{hovered.pFull}</span>
+                <span className="text-ink-3">{hovered.pFull}</span>
               </p>
             )}
           </div>

@@ -156,3 +156,48 @@ test("le propriétaire lit le fil d'activité, du plus récent au plus ancien, e
   const times = body.events.map((e: { at: number }) => e.at);
   assert.deepEqual(times, [...times].sort((a: number, b: number) => b - a));
 });
+
+// ── page « Données » : la requête SQL passe par la porte d'écriture (même origine, JSON) ───────
+
+async function sqlCall(user: string | null, body: unknown, init: { method?: string; origin?: string; type?: string } = {}) {
+  const headers = new Headers({ "accept-language": "fr", origin: init.origin ?? "http://cortex.test", "content-type": init.type ?? "application/json" });
+  if (user) headers.set("x-cortex-user", user);
+  const method = init.method ?? "POST";
+  const req = new NextRequest("http://cortex.test/api/admin/sql", { headers, method, body: method === "POST" ? JSON.stringify(body) : undefined });
+  const route = await import("../app/api/admin/sql/route");
+  return method === "POST" ? route.POST(req) : route.GET(req);
+}
+
+test("requête SQL : 404 pour un autre compte, un anonyme et toute autre méthode, sans rien lire", async () => {
+  for (const user of [OTHER, null]) {
+    const res = await sqlCall(user, { sql: "SELECT email FROM users" });
+    assert.equal(res.status, 404, user ?? "anonyme");
+    assert.equal((await res.json()).result, undefined);
+  }
+  assert.equal((await sqlCall(OWNER, null, { method: "GET" })).status, 404);
+});
+
+test("requête SQL : autre origine refusée (403), corps non JSON refusé (415), champ absent (400)", async () => {
+  assert.equal((await sqlCall(OWNER, { sql: "SELECT 1" }, { origin: "https://ailleurs.test" })).status, 403);
+  assert.equal((await sqlCall(OWNER, { sql: "SELECT 1" }, { type: "text/plain" })).status, 415);
+  assert.equal((await sqlCall(OWNER, { requete: "SELECT 1" })).status, 400);
+});
+
+test("requête SQL : le propriétaire lit, une écriture est refusée en 422, chaque requête est notée au journal", async () => {
+  const ok = await sqlCall(OWNER, { sql: "SELECT email FROM users WHERE id = 'usr_admin_other'" });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("cache-control"), "no-store");
+  const read = await ok.json();
+  assert.deepEqual(read.result.rows, [["alice@example.com"]]);
+
+  const refused = await sqlCall(OWNER, { sql: "WITH x AS (DELETE FROM users RETURNING id) SELECT * FROM x" });
+  assert.equal(refused.status, 422);
+  assert.equal((await refused.json()).stage, "guard");
+  const { authAll } = await import("../db/auth-store");
+  assert.equal((await authAll(`SELECT id FROM users WHERE id = ?`, OTHER)).length, 1, "rien n'a été effacé");
+
+  const audit = await authAll<{ actor_id: string; detail_json: string }>(`SELECT actor_id, detail_json FROM admin_audit WHERE action = 'sql_query' ORDER BY id`);
+  assert.equal(audit.length, 2);
+  assert.ok(audit.every((a) => a.actor_id === OWNER));
+  assert.equal(JSON.parse(audit[1].detail_json).ok, false);
+});

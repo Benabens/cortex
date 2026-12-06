@@ -132,7 +132,7 @@ export function StackedBars({ title, series, buckets, ticks, partialLast, netLab
           >
             <p className="text-ink-2">
               {hovered.full}
-              {isPartial(idx) && <span className="ml-1.5 text-ink-4">· en cours</span>}
+              {isPartial(idx) && <span className="ml-1.5 text-ink-3">· en cours</span>}
             </p>
             {hovered.values.every((v) => v === 0) ? (
               <p className="mt-1 text-ink-3">Aucun mouvement</p>

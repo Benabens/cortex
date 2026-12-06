@@ -143,6 +143,7 @@
     "admin_account_not_found": "Account not found.",
     "admin_alerts_field": "Setting refused: “{field}” is out of bounds or unreadable. Nothing was saved.",
     "admin_alerts_test_wait": "Wait a minute between two test e-mails.",
+    "admin_sql_missing": "Missing or oversized query: send an “sql” field starting with SELECT or WITH.",
     "withdrawal_purchase_and_confirmation_required": "Choose a purchase and explicitly confirm your request.",
     "withdrawal_request_failed": "The request couldn’t be completed.",
     "topic_and_score_required": "Provide topicId and a score from 0 to 10.",
