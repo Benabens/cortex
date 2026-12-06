@@ -3,11 +3,11 @@ import { runWithCourse } from "@/db/client";
 import { runWithUser } from "@/db/context";
 import { dbDriverName, q } from "@/db/q";
 import { createHash } from "node:crypto";
-import { RULE_LABELS, RULES, type AlertSettings, type RuleKey, type Thresholds } from "@/lib/admin/alert-settings";
+import { RULE_LABELS, RULES, watchedRules, type AlertSettings, type RuleKey, type Thresholds } from "@/lib/admin/alert-settings";
 import { GENERATION_JOBS } from "@/lib/admin/metrics";
 import { DELTA_CENTI } from "@/lib/billing/credits";
 import { GENERATION_DEBIT_SQL } from "@/lib/billing/usage";
-import { claimOnce, forgetClaims, peekClaim, releaseClaim, settleClaim } from "@/lib/claim-once";
+import { claimOnce, forgetClaims, releaseClaim, settleClaim } from "@/lib/claim-once";
 import { ensureCoursesLoaded, listCourses } from "@/lib/courses";
 import { JOB_TYPES } from "@/lib/jobs";
 import { log } from "@/lib/metrics";
@@ -128,7 +128,7 @@ export function shortfallCause(json: string | null): string | null {
  * schéma par (compte, cours), nommé par public.tenants (lecture qualifiée, comme le rapport de
  * coût) ; SQLite : une base par cours. Relu aussi par la console admin (lib/admin/snapshot).
  */
-export async function readJobs(since: Date): Promise<JobRow[]> {
+export async function readJobs(since: Date, report?: { skipped: number }): Promise<JobRow[]> {
   const where = `WHERE updated_at >= ? OR status IN ('queued', 'running', 'verifying', 'compiling')`;
   const out: JobRow[] = [];
   const push = (owner: string, rows: RawJob[]) => {
@@ -156,6 +156,7 @@ export async function readJobs(since: Date): Promise<JobRow[]> {
       }
     }
     if (skipped) log("warn", "ops_digest.tenants_skipped", { skipped, total: tenants.length });
+    if (report) report.skipped = skipped;
     return out;
   }
   await ensureCoursesLoaded();
@@ -250,7 +251,11 @@ const median = (xs: number[]) => {
 };
 
 const usd = (x: number) => `${x < 0 ? "−" : ""}${Math.abs(x).toFixed(2).replace(".", ",")} $`;
-const pct = (x: number) => `${Math.round(x * 100)} %`;
+/** Sous 10 %, une décimale : un taux de 5,4 % qui franchit un seuil de 5 % ne s'affiche pas « 5 % ». */
+const pct = (x: number) => {
+  const v = x * 100;
+  return `${String(v < 10 ? Math.round(v * 10) / 10 : Math.round(v)).replace(".", ",")} %`;
+};
 const credits = (centi: number) => {
   const c = centi / 100;
   return `${Number.isInteger(c) ? c : c.toFixed(1).replace(".", ",")} crédit${Math.abs(c) >= 2 ? "s" : ""}`;
@@ -271,12 +276,22 @@ type Facts = {
   costs: Map<string, number>;
   netPerCredit: number;
   capPerCredit: number | null;
+  /** Cours dont la table jobs n'a pas pu être lue : les règles sur les jobs ne sont vérifiées qu'en partie. */
+  skippedTenants: number;
 };
 
+/** Règle qui n'a pas pu être évaluée, et pourquoi. `unreadable` : une lecture a échoué (dit dans le mail) ; sinon, rien n'est réglé pour la mesurer. */
+export type Unmeasured = { rule: RuleKey; why: string; unreadable?: boolean };
+/** Ce que disent les règles maintenant : allumées, sources illisibles, règles non évaluées. */
+export type RuleReading = { alerts: RuleAlert[]; unreadable: string[]; unmeasured: Unmeasured[] };
+
+const JOB_RULES: RuleKey[] = ["fail_rate", "incomplete", "slow", "job_cost", "stuck"];
+
 /** Alertes des dernières 24 h (et de l'instant pour bloqués, volume, base) : une ligne par seuil franchi. */
-async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<RuleAlert[]> {
+async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alerts: RuleAlert[]; unmeasured: Unmeasured[] }> {
   const since = now.getTime() - 86_400_000;
   const alerts: RuleAlert[] = [];
+  const unmeasured: Unmeasured[] = [];
   const recent = f.jobs.filter((j) => TERMINAL.has(j.status) && j.updated >= since);
 
   // Mêmes générations que la console /admin (séries comprises) : une seule définition du taux d'échec.
@@ -327,7 +342,7 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<RuleAle
     over.sort((a, b) => b.cost / b.cap - a.cost / a.cap);
     for (const o of over.slice(0, 3)) alerts.push({ key: "job_cost", text: `Coût : ${o.type} : ${usd(o.cost)} pour un plafond de ${usd(o.cap)} (${pct(o.cost / o.cap)}).` });
     if (over.length > 3) alerts.push({ key: "job_cost", text: `Coût : ${over.length - 3} autres jobs au-delà de ${pct(t.costCapRatio)} de leur plafond.` });
-  }
+  } else unmeasured.push({ rule: "job_cost", why: "pas de plafond par job (JOB_SPEND_CAP_USD_PER_CREDIT)" });
 
   // Sans aucun horodatage (alive à 0), on ne sait pas : pas « bloqué » par défaut (même garde que la console).
   const stuck = f.jobs.filter((j) => WORKING.has(j.status) && j.alive > 0 && now.getTime() - j.alive > t.stuckMinutes * 60_000);
@@ -339,19 +354,32 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<RuleAle
   const free = await volumeFree();
   const { storageMinFreeRatio } = await import("@/lib/storage-quota");
   // Même seuil que l'alerte Sentry du volume (lib/storage-quota) : le double de la marge des envois.
-  if (free !== null && free < 2 * storageMinFreeRatio()) alerts.push({ key: "volume", text: `Volume : ${pct(free)} libres (envois refusés sous ${pct(storageMinFreeRatio())}).` });
+  if (free === null) unmeasured.push({ rule: "volume", why: "place libre du volume illisible" });
+  else if (free < 2 * storageMinFreeRatio()) alerts.push({ key: "volume", text: `Volume : ${pct(free)} libres (envois refusés sous ${pct(storageMinFreeRatio())}).` });
 
   const db = await databaseMb();
-  if (db !== null && t.dbLimitMb > 0 && db > t.dbRatio * t.dbLimitMb) alerts.push({ key: "db", text: `Base : ${Math.round(db)} Mo sur ${t.dbLimitMb} Mo (${pct(db / t.dbLimitMb)}).` });
+  if (t.dbLimitMb <= 0) unmeasured.push({ rule: "db", why: "limite de la base non déclarée (0 Mo)" });
+  else if (db === null) unmeasured.push({ rule: "db", why: "taille de la base illisible" });
+  else if (db > t.dbRatio * t.dbLimitMb) alerts.push({ key: "db", text: `Base : ${Math.round(db)} Mo sur ${t.dbLimitMb} Mo (${pct(db / t.dbLimitMb)}).` });
 
-  return alerts;
+  // Cours illisibles : une règle muette sur les jobs n'est vérifiée qu'en partie (une allumée l'est quand même).
+  if (f.skippedTenants) {
+    for (const rule of JOB_RULES) {
+      if (!alerts.some((a) => a.key === rule) && !unmeasured.some((u) => u.rule === rule)) {
+        unmeasured.push({ rule, why: `${plural(f.skippedTenants, "cours illisible", "cours illisibles")}, lecture partielle`, unreadable: true });
+      }
+    }
+  }
+  return { alerts, unmeasured };
 }
 
 /**
  * Compte payant à perte et plafond IA du mois : les règles du bandeau du cockpit, sur ses faits
  * (lib/admin/facts, gardés 20 s). Une lecture ratée est dite, jamais prise pour « rien à signaler ».
  */
-async function cockpitAlerts(now: Date, t: Thresholds): Promise<{ alerts: RuleAlert[]; unreadable: string[] }> {
+async function cockpitAlerts(now: Date, t: Thresholds): Promise<RuleReading> {
+  const silent = (why: string, unreadable: boolean, alerts: RuleAlert[]): Unmeasured[] =>
+    (["paying_loss", "cap"] as const).filter((r) => !alerts.some((a) => a.key === r)).map((rule) => ({ rule, why, unreadable }));
   try {
     const { readAdminFacts } = await import("@/lib/admin/facts");
     const { evaluateAlerts } = await import("@/lib/admin/alerts");
@@ -361,23 +389,27 @@ async function cockpitAlerts(now: Date, t: Thresholds): Promise<{ alerts: RuleAl
       if (a.key === "paying_loss") alerts.push({ key: "paying_loss", text: `Compte à perte : ${plural(a.count ?? 0, "compte payant a", "comptes payants ont")} coûté plus en modèle que l'encaissé net.` });
       if (a.key === "cap") alerts.push({ key: "cap", text: `Plafond IA : ${pct(a.value ?? 0)} de SPEND_CAP_USD dépensés ce mois${a.severity === "critical" ? ", plafond atteint" : ""}.` });
     }
-    return { alerts, unreadable: facts.unreadable };
+    const unmeasured = facts.unreadable.length ? silent(`lecture impossible : ${facts.unreadable.join(", ")}`, true, alerts) : [];
+    if (!(facts.spend.capUsd && facts.spend.capUsd > 0) && !unmeasured.some((u) => u.rule === "cap")) unmeasured.push({ rule: "cap", why: "SPEND_CAP_USD non posé" });
+    return { alerts, unreadable: facts.unreadable, unmeasured };
   } catch (e) {
     log("error", "ops_digest.cockpit_unreadable", { message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
-    return { alerts: [], unreadable: ["faits de la console"] };
+    return { alerts: [], unreadable: ["faits de la console"], unmeasured: silent("faits de la console illisibles", true, []) };
   }
 }
 
-/** Toutes les règles allumées, coupées comprises ; `unreadable` : ce qui n'a pas pu être vérifié. */
-async function allRuleAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alerts: RuleAlert[]; unreadable: string[] }> {
+/** Toutes les règles allumées, coupées comprises, avec ce qui n'a pas pu être vérifié. */
+async function allRuleAlerts(f: Facts, now: Date, t: Thresholds): Promise<RuleReading> {
   const cockpit = await cockpitAlerts(now, t);
-  return { alerts: [...cockpit.alerts, ...(await digestAlerts(f, now, t))], unreadable: cockpit.unreadable };
+  const digest = await digestAlerts(f, now, t);
+  const unreadable = [...cockpit.unreadable, ...(f.skippedTenants ? [plural(f.skippedTenants, "cours (jobs)", "cours (jobs)")] : [])];
+  return { alerts: [...cockpit.alerts, ...digest.alerts], unreadable, unmeasured: [...cockpit.unmeasured, ...digest.unmeasured] };
 }
 
 /** Celles qui préviennent : les coupées restent muettes. */
-async function ruleAlerts(f: Facts, now: Date, s: AlertSettings): Promise<{ alerts: RuleAlert[]; unreadable: string[] }> {
+async function ruleAlerts(f: Facts, now: Date, s: AlertSettings): Promise<RuleReading> {
   const r = await allRuleAlerts(f, now, s.thresholds);
-  return { alerts: r.alerts.filter((a) => !s.muted.includes(a.key)), unreadable: r.unreadable };
+  return { ...r, alerts: r.alerts.filter((a) => !s.muted.includes(a.key)), unmeasured: r.unmeasured.filter((u) => !s.muted.includes(u.rule)) };
 }
 
 /** Faits des 7 derniers jours : jobs, registre, coûts du modèle, prix d'un crédit. */
@@ -385,21 +417,28 @@ async function readFacts(now: Date): Promise<Facts> {
   const weekStart = new Date(now.getTime() - 7 * 86_400_000);
   const { creditNetUsd } = await import("@/lib/billing/cost-report");
   const { spendCapUsdPerCredit } = await import("@/lib/billing/usage");
+  const report = { skipped: 0 };
   return {
-    jobs: await readJobs(weekStart),
+    jobs: await readJobs(weekStart, report),
     ledger: await readLedger(weekStart),
     costs: await readCosts(weekStart),
     netPerCredit: creditNetUsd(),
     capPerCredit: spendCapUsdPerCredit(),
+    skippedTenants: report.skipped,
   };
 }
 
 /** État de chaque règle maintenant, pour /admin/alertes (coupées comprises, la page les montre comme telles). */
-export async function currentRuleAlerts(t: Thresholds, now = new Date()): Promise<{ alerts: RuleAlert[]; unreadable: string[] }> {
+export async function currentRuleAlerts(t: Thresholds, now = new Date()): Promise<RuleReading> {
   return allRuleAlerts(await readFacts(now), now, t);
 }
 
-const unreadableLine = (u: string[]) => `Non vérifié (lecture impossible : ${u.join(", ")}) : compte payant à perte, plafond IA.`;
+/** Ligne du mail pour ce qu'une lecture ratée a laissé sans vérifier ; null s'il n'y a rien à dire. */
+function unreadableLine(r: RuleReading): string | null {
+  const rules = RULES.filter((rule) => r.unmeasured.some((u) => u.rule === rule && u.unreadable));
+  if (!r.unreadable.length || !rules.length) return null;
+  return `Non vérifié (lecture impossible : ${r.unreadable.join(", ")}) : ${rules.map((rule) => RULE_LABELS[rule].charAt(0).toLowerCase() + RULE_LABELS[rule].slice(1)).join(", ")}.`;
+}
 
 type TypeStats = {
   type: string; jobs: number; delivered: number; failed: number;
@@ -526,11 +565,11 @@ async function links(): Promise<{ text: string; html: string; settings: string }
   const railway = process.env.OPS_RAILWAY_URL?.trim() || "https://railway.com/dashboard";
   const { publicOrigin } = await import("@/lib/public-url");
   const origin = publicOrigin();
-  const console = origin ? `${origin}/admin/alertes` : "/admin/alertes";
+  const alertsPage = origin ? `${origin}/admin/alertes` : "/admin/alertes";
   return {
-    text: `Sentry : ${sentry}\nRailway : ${railway}\nRéglages des alertes : ${console}`,
-    html: `<a href="${esc(sentry)}">Sentry</a> · <a href="${esc(railway)}">Railway</a> · <a href="${esc(console)}">Réglages des alertes</a>`,
-    settings: console,
+    text: `Sentry : ${sentry}\nRailway : ${railway}\nRéglages des alertes : ${alertsPage}`,
+    html: `<a href="${esc(sentry)}">Sentry</a> · <a href="${esc(railway)}">Railway</a> · <a href="${esc(alertsPage)}">Réglages des alertes</a>`,
+    settings: alertsPage,
   };
 }
 
@@ -573,11 +612,12 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
   try {
     const weekStart = now.getTime() - 7 * 86_400_000;
     const facts = await readFacts(now);
-    const { alerts: fired, unreadable } = await ruleAlerts(facts, now, settings);
-    const alerts = fired.map((a) => a.text);
+    const reading = await ruleAlerts(facts, now, settings);
+    const alerts = reading.alerts.map((a) => a.text);
+    const blind = unreadableLine(reading);
     const monday = z.weekday === 1;
     const daily = settings.mail.digest === "daily";
-    if (!alerts.length && !unreadable.length && !monday && !daily && !manual) {
+    if (!alerts.length && !blind && !monday && !daily && !manual) {
       await settleClaim(key, token!, "sent quiet");
       return { status: "quiet", alerts };
     }
@@ -598,7 +638,7 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
     const l = await links();
     const head = [
       alerts.length ? `Alertes (dernières 24 h) :\n${alerts.map((a) => `- ${a}`).join("\n")}` : "Aucune alerte sur les dernières 24 h.",
-      ...(unreadable.length ? [unreadableLine(unreadable)] : []),
+      ...(blind ? [blind] : []),
     ];
     const text = [
       ...head,
@@ -611,7 +651,7 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
     ].join("\n");
     const mail: OpsMail = {
       to, subject, text,
-      html: html(base, unreadable.length ? [...alerts, unreadableLine(unreadable)] : alerts, body?.rows ?? [], w ? [`Remboursements : ${w.refunds}`, incompleteLine(w), `Étudiants touchés par une erreur : ${w.touched}`, ...ideas] : [], l.html),
+      html: html(base, blind ? [...alerts, blind] : alerts, body?.rows ?? [], w ? [`Remboursements : ${w.refunds}`, incompleteLine(w), `Étudiants touchés par une erreur : ${w.touched}`, ...ideas] : [], l.html),
       // La chaîne, pas le jeton : une reprise après un envoi incertain garde la même clé chez Resend.
       idempotencyKey: chain ? `${key}:${chain}` : undefined,
     };
@@ -642,60 +682,86 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
 
 // ── mail immédiat ────────────────────────────────────────────────────────────────────────
 
-export type InstantStatus = "disabled" | "none" | "no_recipient" | "quiet" | "sent" | "failed";
+export type InstantStatus = "disabled" | "none" | "no_recipient" | "quiet" | "sent" | "absorbed" | "failed";
 export type InstantResult = { status: InstantStatus; rules?: RuleKey[]; subject?: string; reason?: string };
 
 const INSTANT_PREFIX = "ops_instant:";
 const HOUR_MS = 3_600_000;
 
 /**
- * Règles « mail immédiat » allumées en ce moment : un seul mail pour toutes celles qui n'ont pas
- * encore prévenu dans la fenêtre de silence. Une clé par règle et par tranche de la fenêtre
- * (lib/claim-once) : deux process n'envoient qu'une fois ; la tranche d'avant est relue, pour
- * qu'une alerte partie à 5 h 50 ne reparte pas à 6 h 10 parce que la tranche a changé.
+ * Dernier envoi de chaque règle, lu dans ses clés `ops_instant:<règle>:<heure>` : « sent <date> »
+ * = parti ; un jeton jamais conclu (envoi incertain ou en cours) compte comme parti à sa date,
+ * pour ne pas doubler un mail peut-être arrivé ; « sent <date> refused <code> » = refusé, ne compte
+ * pas. Le silence se mesure à l'heure réelle, pas à un numéro de tranche : changer la fenêtre ne
+ * fait pas repartir une alerte.
  */
-export async function runInstantAlerts(deps: Deps = {}): Promise<InstantResult> {
+async function lastInstantSends(rules: RuleKey[]): Promise<Map<RuleKey, number>> {
+  const rows = await authAll<{ key: string; value: string }>(
+    `SELECT key, value FROM app_meta WHERE substr(key, 1, ?) = ?`, INSTANT_PREFIX.length, INSTANT_PREFIX,
+  );
+  const last = new Map<RuleKey, number>();
+  for (const r of rows) {
+    const rule = r.key.slice(INSTANT_PREFIX.length).split(":")[0] as RuleKey;
+    if (!rules.includes(rule)) continue;
+    const sent = /^sent (\S+)$/.exec(r.value);
+    const at = sent ? Date.parse(sent[1]) : r.value.startsWith("sent") ? NaN : Date.parse(r.value.split(" ")[0]);
+    if (Number.isFinite(at) && at > (last.get(rule) ?? 0)) last.set(rule, at);
+  }
+  return last;
+}
+
+/**
+ * Règles « mail immédiat » allumées en ce moment : un seul mail pour toutes celles qui n'ont pas
+ * prévenu depuis la fenêtre de silence. Une clé par règle et par heure (lib/claim-once) : deux
+ * process n'envoient qu'une fois, un refus durable ne réessaie qu'à l'heure suivante.
+ * `absorb` : le bilan vient de partir avec ces alertes ; on note l'envoi sans second mail.
+ */
+export async function runInstantAlerts(deps: Deps & { absorb?: boolean } = {}): Promise<InstantResult> {
   const now = deps.now ?? new Date();
   const settings = await settingsOf(deps);
   if (!settings.mail.enabled) return { status: "disabled" };
-  const watched = new Set(settings.instant.filter((r) => !settings.muted.includes(r)));
-  if (!watched.size) return { status: "none" };
+  const watched = watchedRules(settings);
+  if (!watched.length) return { status: "none" };
   const to = await opsRecipient(settings);
   if (!to) return { status: "no_recipient" };
 
-  const firing = (await ruleAlerts(await readFacts(now), now, settings)).alerts.filter((a) => watched.has(a.key));
+  const firing = (await ruleAlerts(await readFacts(now), now, settings)).alerts.filter((a) => watched.includes(a.key));
   const window = settings.silenceHours * HOUR_MS;
-  const slot = Math.floor(now.getTime() / window);
+  const last = await lastInstantSends(watched);
+  const due = RULES.filter((r) => firing.some((a) => a.key === r) && !(now.getTime() - (last.get(r) ?? 0) < window));
+  if (!due.length) return { status: "quiet" };
+  const lines = firing.filter((a) => due.includes(a.key)).map((a) => a.text);
+  const subject = `Cortex — alerte : ${due.map((r) => RULE_LABELS[r]).join(", ")}`;
+  // Essai à blanc : rien n'est réclamé, rien n'est écrit.
+  if (deps.dryRun) return { status: "sent", rules: due, subject, reason: lines.join("\n") };
+
+  const hour = Math.floor(now.getTime() / HOUR_MS);
   const won: Array<{ key: string; rule: RuleKey; token: string; chain: string }> = [];
-  for (const rule of [...new Set(firing.map((a) => a.key))]) {
-    const prev = await peekClaim(`${INSTANT_PREFIX}${rule}:${slot - 1}`);
-    if (prev?.state === "sent" && (prev.at === null || now.getTime() - prev.at < window)) continue;
-    const key = `${INSTANT_PREFIX}${rule}:${slot}`;
+  for (const rule of due) {
+    const key = `${INSTANT_PREFIX}${rule}:${hour}`;
     const claim = await claimOnce(key);
     if (claim.state === "won") won.push({ key, rule, token: claim.token, chain: claim.chain });
   }
   if (!won.length) return { status: "quiet" };
-
-  // Dans l'ordre de la table des règles : le même objet de mail pour la même situation.
   const rules = RULES.filter((r) => won.some((w) => w.rule === r));
-  const lines = firing.filter((a) => rules.includes(a.key)).map((a) => a.text);
-  const subject = `Cortex — alerte : ${rules.map((r) => RULE_LABELS[r]).join(", ")}`;
+  const stamp = `sent ${now.toISOString()}`;
+  if (deps.absorb) {
+    for (const w of won) await settleClaim(w.key, w.token, stamp);
+    return { status: "absorbed", rules };
+  }
+
+  const text = firing.filter((a) => rules.includes(a.key)).map((a) => a.text);
+  const mailSubject = `Cortex — alerte : ${rules.map((r) => RULE_LABELS[r]).join(", ")}`;
   const l = await links();
-  const text = [
-    "Allumé maintenant :",
-    ...lines.map((t) => `- ${t}`),
-    "",
-    `Pas d'autre mail pour ${rules.length > 1 ? "ces règles" : "cette règle"} avant ${settings.silenceHours} h. Le bilan du matin redonne l'état complet.`,
-    "",
-    l.text,
-  ].join("\n");
+  const after = `Pas d'autre mail pour ${rules.length > 1 ? "ces règles" : "cette règle"} avant ${settings.silenceHours} h. Le bilan du matin redonne l'état complet.`;
   const mail: OpsMail = {
-    to, subject, text,
-    html: html(subject, lines, [], [`Pas d'autre mail pour ${rules.length > 1 ? "ces règles" : "cette règle"} avant ${settings.silenceHours} h.`], l.html),
+    to,
+    subject: mailSubject,
+    text: ["Allumé maintenant :", ...text.map((t) => `- ${t}`), "", after, "", l.text].join("\n"),
+    html: html(mailSubject, text, [], [after], l.html),
     // Une reprise après un envoi incertain retombe sur les mêmes chaînes, donc la même clé chez Resend.
     idempotencyKey: `${INSTANT_PREFIX}${createHash("sha256").update(won.map((w) => `${w.key}:${w.chain}`).join("|")).digest("hex").slice(0, 40)}`,
   };
-  if (deps.dryRun) return { status: "sent", rules, subject, reason: text };
   const send = deps.send ?? (await import("@/lib/email")).sendEmail;
   let out: EmailOutcome;
   try {
@@ -703,22 +769,23 @@ export async function runInstantAlerts(deps: Deps = {}): Promise<InstantResult> 
   } catch (e) {
     for (const w of won) await releaseClaim(w.key, w.token).catch(() => {});
     log("error", "ops_instant.failed", { message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
-    return { status: "failed", rules, subject, reason: e instanceof Error ? e.message : String(e) };
+    return { status: "failed", rules, subject: mailSubject, reason: e instanceof Error ? e.message : String(e) };
   }
   if (!out.ok) {
-    // Même politique que le bilan : incertain → la réclamation reste ; refus durable → la tranche est
-    // close ; refus passager → rendue, le passage suivant réessaie.
+    // Même politique que le bilan : incertain → la réclamation reste (et compte comme un envoi pour
+    // le silence) ; refus durable → l'heure est close, avec sa date pour être oubliée au bout de
+    // 7 jours ; refus passager → rendue, le passage suivant réessaie.
     const lasting = !out.uncertain && out.status !== undefined && out.status >= 400 && out.status < 500 && out.status !== 429;
     for (const w of won) {
-      if (lasting) await settleClaim(w.key, w.token, `sent refused ${out.status}`);
+      if (lasting) await settleClaim(w.key, w.token, `${stamp} refused ${out.status}`);
       else if (!out.uncertain) await releaseClaim(w.key, w.token);
     }
     log("error", "ops_instant.send_failed", { reason: out.reason.slice(0, 200), uncertain: !!out.uncertain, status: out.status });
-    return { status: "failed", rules, subject, reason: out.reason };
+    return { status: "failed", rules, subject: mailSubject, reason: out.reason };
   }
   // L'heure du passage (celle de la fenêtre de silence), pas une autre horloge.
-  for (const w of won) await settleClaim(w.key, w.token, `sent ${now.toISOString()}`);
-  return { status: "sent", rules, subject };
+  for (const w of won) await settleClaim(w.key, w.token, stamp);
+  return { status: "sent", rules, subject: mailSubject };
 }
 
 const TICK_MS = 10 * 60_000;
@@ -732,15 +799,20 @@ const TICK_MS = 10 * 60_000;
 export function startOpsDigestScheduler(): NodeJS.Timeout {
   const g = globalThis as { __cortexOpsDigestTimer?: NodeJS.Timeout };
   if (g.__cortexOpsDigestTimer) clearInterval(g.__cortexOpsDigestTimer);
+  let forgotAt = 0;
   const tick = async () => {
     try {
       const r = await runOpsDigest();
       if (r.status === "sent" || r.status === "failed" || r.status === "no_recipient") log(r.status === "sent" ? "info" : "error", `ops_digest.${r.status}`, { subject: r.subject });
-      const i = await runInstantAlerts();
+      // Bilan parti à l'instant : ses alertes y sont déjà, le mail immédiat note l'envoi sans doubler.
+      const i = await runInstantAlerts({ absorb: r.status === "sent" });
       if (i.status === "sent" || i.status === "failed") log(i.status === "sent" ? "info" : "error", `ops_instant.${i.status}`, { reason: i.reason?.slice(0, 200) });
-      await forgetClaims(INSTANT_PREFIX, 7 * 86_400_000);
+      if (Date.now() - forgotAt > HOUR_MS) {
+        await forgetClaims(INSTANT_PREFIX, 7 * 86_400_000);
+        forgotAt = Date.now();
+      }
     } catch (e) {
-      log("error", "ops_instant.failed", { message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
+      log("error", "ops_digest.tick_failed", { message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
     }
   };
   // Premier passage différé : laisser la base et les jobs démarrer.

@@ -560,3 +560,62 @@ test("mail immédiat : refus passager rendu (le passage suivant renvoie) ; rien 
   assert.equal((await instant(TUESDAY)).status, "disabled");
 });
 
+
+const instantKeys = async () => {
+  const { authAll } = await import("../db/auth-store");
+  return authAll<{ key: string; value: string }>(`SELECT key, value FROM app_meta WHERE key LIKE 'ops_instant:%'`);
+};
+
+test("mail immédiat : raccourcir la fenêtre ne relance pas une alerte tout juste partie ; refus durable : réessai à l'heure suivante, oublié après 7 jours", async () => {
+  await settle({ silenceHours: 6 });
+  await stuckJob();
+  assert.equal((await instant(TUESDAY)).status, "sent");
+  // Le silence se mesure à l'heure du mail, pas au numéro d'une tranche de la fenêtre réglée.
+  await settle({ silenceHours: 2 });
+  assert.equal((await instant(new Date(TUESDAY.getTime() + 60 * 60_000))).status, "quiet", "1 h après, fenêtre de 2 h");
+  assert.equal((await instant(new Date(TUESDAY.getTime() + 2 * 3600_000 + 60_000))).status, "sent");
+
+  await wipe();
+  sent.length = 0;
+  await stuckJob();
+  const refused = async () => ({ ok: false as const, reason: "HTTP 422", status: 422 });
+  assert.equal((await instant(TUESDAY, refused)).status, "failed");
+  assert.equal((await instant(new Date(TUESDAY.getTime() + 10 * 60_000))).status, "quiet", "même heure : close");
+  assert.equal(sent.length, 0);
+  // 9 h 10 UTC : heure suivante ; un refus ne compte pas comme un envoi pour le silence.
+  assert.equal((await instant(new Date(TUESDAY.getTime() + 40 * 60_000))).status, "sent");
+  assert.ok((await instantKeys()).some((r) => / refused 422$/.test(r.value)), "le refus porte sa date");
+  const { forgetClaims } = await import("../lib/claim-once");
+  await forgetClaims("ops_instant:", 7 * 86_400_000);
+  assert.deepEqual(await instantKeys(), [], "refus et envois de plus de 7 jours oubliés");
+});
+
+test("mail immédiat : après le bilan, noté sans second mail ; essai à blanc sans écriture ; envoi incertain compté comme parti", async () => {
+  const { runInstantAlerts } = await import("../lib/ops-digest");
+  await stuckJob();
+  const dry = await runInstantAlerts({ now: TUESDAY, send, dryRun: true });
+  assert.equal(dry.status, "sent");
+  assert.deepEqual(await instantKeys(), [], "essai à blanc : rien de réclamé");
+  assert.equal((await runInstantAlerts({ now: TUESDAY, send, absorb: true })).status, "absorbed");
+  assert.equal(sent.length, 0);
+  assert.equal((await instant(new Date(TUESDAY.getTime() + 10 * 60_000))).status, "quiet", "le bilan a déjà prévenu");
+
+  await wipe();
+  await stuckJob();
+  assert.equal((await instant(TUESDAY, async () => ({ ok: false, reason: "délai dépassé", uncertain: true }))).status, "failed");
+  // Peut-être arrivé : pas de second mail sous une autre clé pendant la fenêtre.
+  assert.equal((await instant(new Date(TUESDAY.getTime() + 2 * 3600_000))).status, "quiet");
+  assert.equal(sent.length, 0);
+});
+
+test("état des règles pour la console : une règle sans mesure est dite « non mesurée », une allumée ne l'est jamais", async () => {
+  const { currentRuleAlerts } = await import("../lib/ops-digest");
+  const { envThresholds } = await import("../lib/admin/alert-settings");
+  await stuckJob();
+  const r = await currentRuleAlerts(envThresholds({}), TUESDAY);
+  assert.ok(r.alerts.some((a) => a.key === "stuck"));
+  assert.ok(!r.unmeasured.some((u) => u.rule === "stuck"));
+  assert.deepEqual(r.unmeasured.find((u) => u.rule === "db"), { rule: "db", why: "limite de la base non déclarée (0 Mo)" });
+  const declared = await currentRuleAlerts({ ...envThresholds({}), dbLimitMb: 500 }, TUESDAY);
+  assert.ok(!declared.unmeasured.some((u) => u.rule === "db" && /non déclarée/.test(u.why)));
+});

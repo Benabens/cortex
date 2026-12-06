@@ -9,7 +9,7 @@
 import { BellOff, BellRing } from "lucide-react";
 import { RefreshButton } from "@/components/admin/RefreshButton";
 import { SourceTip } from "@/components/admin/SourceTip";
-import { RULE_LABELS, RULES, resolveSettings, type RuleKey } from "@/lib/admin/alert-settings";
+import { RULE_LABELS, RULES, resolveSettings, watchedRules, type RuleKey } from "@/lib/admin/alert-settings";
 import { readAlertAudit, readAlertSettings, readMailLog, type AlertAuditRow, type DigestLog } from "@/lib/admin/alert-store";
 import { cached, cachedAt } from "@/lib/admin/cache";
 import { adminTitle } from "@/lib/admin/nav";
@@ -56,7 +56,8 @@ export default async function AlertsPage() {
   const state = live
     ? (Object.fromEntries(RULES.map((r) => {
         const hits = live.alerts.filter((a) => a.key === r);
-        return [r, { firing: hits.length > 0, text: hits.map((a) => a.text).join(" ") || null }];
+        const u = live.unmeasured.find((x) => x.rule === r);
+        return [r, { firing: hits.length > 0, text: hits.map((a) => a.text).join(" ") || null, unmeasured: u ? { why: u.why, unreadable: !!u.unreadable } : null }];
       })) as Record<RuleKey, RuleState>)
     : null;
   const firing = live ? RULES.filter((r) => state![r].firing && !settings.muted.includes(r)) : [];
@@ -69,7 +70,7 @@ export default async function AlertsPage() {
   const resend = !!process.env.RESEND_API_KEY?.trim();
 
   const summary = settings.mail.enabled
-    ? `E-mails allumés · bilan ${settings.mail.digest === "daily" ? "tous les jours" : "les jours d'alerte"} à ${settings.mail.hour} h · ${settings.instant.filter((r) => !settings.muted.includes(r)).length} règles en mail immédiat`
+    ? `E-mails allumés · bilan ${settings.mail.digest === "daily" ? "tous les jours" : "les jours d'alerte"} à ${settings.mail.hour} h · ${watchedRules(settings).length} règles en mail immédiat`
     : "E-mails coupés : rien ne part";
   const StateIcon = settings.mail.enabled ? BellRing : BellOff;
 
@@ -145,7 +146,12 @@ export default async function AlertsPage() {
         settings={settings}
         defaults={defaults}
         state={state}
-        unreadable={live?.unreadable ?? []}
+        stateSource={
+          <SourceTip
+            label="Source : état des règles"
+            text="Calculé par les mêmes lectures que le bilan e-mail : jobs des 7 derniers jours de tous les cours, registre des crédits, coûts du modèle, place libre du volume, taille de la base, et faits de la console pour le compte à perte et le plafond. Gardé 30 s, oublié à l'enregistrement. « Non mesuré » : rien n'est réglé pour l'évaluer ; « Non vérifié » : une lecture a échoué."
+          />
+        }
         fallbackTo={fallbackTo}
         fallbackSource={fallbackSource}
         aside={aside}

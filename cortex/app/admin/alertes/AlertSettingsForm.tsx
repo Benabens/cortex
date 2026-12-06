@@ -12,12 +12,13 @@ import { Button } from "@/components/ui/Button";
 import { Segmented } from "@/components/ui/Segmented";
 import { Toggle } from "@/components/ui/Toggle";
 import {
-  BOUNDS, DEFAULT_INSTANT, HOUR_BOUNDS, RULE_LABELS, RULES, SILENCE_BOUNDS,
+  BOUNDS, capInverted, DEFAULT_INSTANT, HOUR_BOUNDS, inBounds, isEmail, RULE_LABELS, RULES, SILENCE_BOUNDS,
   type AlertSettings, type Digest, type RuleKey, type StoredSettings, type Thresholds,
 } from "@/lib/admin/alert-settings";
 import { cn } from "@/lib/ux/cn";
 
-export type RuleState = { firing: boolean; text: string | null };
+/** État d'une règle maintenant ; `unmeasured` : pourquoi elle n'a pas pu être évaluée (lecture ratée ou rien de réglé). */
+export type RuleState = { firing: boolean; text: string | null; unmeasured: { why: string; unreadable: boolean } | null };
 
 type Unit = "pct" | "min" | "jobs" | "x" | "mb" | "count";
 type Field = { key: keyof Thresholds; unit: Unit; label: string };
@@ -40,16 +41,18 @@ const SUFFIX: Record<Unit, string> = { pct: "%", min: "min", jobs: "jobs", x: "�
 const THRESHOLD_KEYS = Object.keys(BOUNDS) as Array<keyof Thresholds>;
 const PCT = new Set<keyof Thresholds>(["capWarn", "capCritical", "failRate", "incompleteRate", "costCapRatio", "dbRatio"]);
 const round = (n: number, d: number) => Math.round(n * 10 ** d) / 10 ** d;
+// Valeur d'un champ de saisie, pas un chiffre affiché : virgule décimale, jamais de séparateur de
+// milliers (fmt en mettrait un, que l'analyse ci-dessous ne relirait pas).
 const shown = (k: keyof Thresholds, v: number) => String(PCT.has(k) ? round(v * 100, 2) : v).replace(".", ",");
 const parsed = (k: keyof Thresholds, s: string) => {
   const n = s.trim() ? Number(s.trim().replace(",", ".")) : NaN;
   return Number.isFinite(n) ? (PCT.has(k) ? round(n / 100, 4) : n) : NaN;
 };
-const inBounds = (v: number, b: { min: number; max: number; int?: boolean }) => Number.isFinite(v) && v >= b.min && v <= b.max && (!b.int || Number.isInteger(v));
 const sameSet = (a: RuleKey[], b: RuleKey[]) => a.length === b.length && a.every((r) => b.includes(r));
 
 /** Libellés des champs refusés par le serveur, pour le message. */
-const FIELD_LABEL: Record<string, string> = {
+type FieldKey = keyof Thresholds | "to" | "hour" | "silenceHours" | "muted" | "instant";
+const FIELD_LABEL: Record<FieldKey, string> = {
   to: "destinataire", hour: "heure du bilan", silenceHours: "fenêtre de silence", muted: "règles coupées", instant: "mail immédiat",
   capWarn: "plafond, attention", capCritical: "plafond, critique (jamais sous l'attention)", failRate: "taux d'échec", failMinJobs: "minimum de jobs (échecs)",
   stuckMinutes: "jobs bloqués", incompleteRate: "examens incomplets", incompleteMinJobs: "minimum d'examens", refundsMin: "remboursements",
@@ -68,21 +71,23 @@ const draftOf = (s: AlertSettings): Draft => ({
 });
 
 /** Ce qui sera gardé : seulement les écarts aux variables. `bad` : premier champ hors bornes. */
-function bodyOf(d: Draft, defaults: AlertSettings): { body: StoredSettings; bad: string | null } {
+function bodyOf(d: Draft, defaults: AlertSettings): { body: StoredSettings; bad: FieldKey | null } {
   const thresholds: Partial<Thresholds> = {};
   for (const k of THRESHOLD_KEYS) {
+    // Champ resté tel qu'affiché : il suit la variable, même si elle a plus de décimales que le champ.
+    if (d.values[k] === shown(k, defaults.thresholds[k])) continue;
     const v = parsed(k, d.values[k]);
     if (v === defaults.thresholds[k]) continue;
     if (!inBounds(v, BOUNDS[k])) return { body: {}, bad: k };
     thresholds[k] = v;
   }
-  if ((thresholds.capCritical ?? defaults.thresholds.capCritical) < (thresholds.capWarn ?? defaults.thresholds.capWarn)) return { body: {}, bad: "capCritical" };
+  if (capInverted({ capWarn: defaults.thresholds.capWarn, capCritical: defaults.thresholds.capCritical, ...thresholds })) return { body: {}, bad: "capCritical" };
   const hour = Number(d.hour);
   const silence = Number(d.silence);
   if (!inBounds(hour, HOUR_BOUNDS)) return { body: {}, bad: "hour" };
   if (!inBounds(silence, SILENCE_BOUNDS)) return { body: {}, bad: "silenceHours" };
   const to = d.to.trim().toLowerCase();
-  if (to && !/^[^\s@<>"]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(to)) return { body: {}, bad: "to" };
+  if (to && !isEmail(to)) return { body: {}, bad: "to" };
   const mail: NonNullable<StoredSettings["mail"]> = {};
   if (d.enabled !== defaults.mail.enabled) mail.enabled = d.enabled;
   if (to) mail.to = to;
@@ -102,12 +107,13 @@ const RULE_GRID = "lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.8fr)_minmax(0,2fr)_
 
 const inputCls = "h-8 rounded-md border border-line bg-bg px-2 font-data text-[0.82rem] text-ink-1 focus:border-accent focus:outline-none aria-[invalid=true]:border-danger";
 
-export function AlertSettingsForm({ settings, defaults, state, unreadable, fallbackTo, fallbackSource, aside }: {
+export function AlertSettingsForm({ settings, defaults, state, stateSource, fallbackTo, fallbackSource, aside }: {
   settings: AlertSettings;
   defaults: AlertSettings;
   /** État de chaque règle maintenant ; null : lecture impossible. */
   state: Record<RuleKey, RuleState> | null;
-  unreadable: string[];
+  /** Infobulle de la colonne « Maintenant » : d'où vient l'état. */
+  stateSource: React.ReactNode;
   fallbackTo: string | null;
   fallbackSource: string | null;
   aside: React.ReactNode;
@@ -117,7 +123,7 @@ export function AlertSettingsForm({ settings, defaults, state, unreadable, fallb
   const [baseline, setBaseline] = useState(() => JSON.stringify(bodyOf(draftOf(settings), defaults).body));
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-  const [invalid, setInvalid] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState<FieldKey | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
   const { body, bad } = useMemo(() => bodyOf(draft, defaults), [draft, defaults]);
@@ -137,8 +143,9 @@ export function AlertSettingsForm({ settings, defaults, state, unreadable, fallb
       const res = await fetch("/api/admin/alerts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const out = (await res.json().catch(() => ({}))) as { error?: string; field?: string };
       if (!res.ok) {
-        setInvalid(out.field ?? null);
-        setStatus({ tone: "error", text: out.error ?? `Refusé (${res.status}).` });
+        const field = out.field && out.field in FIELD_LABEL ? (out.field as FieldKey) : null;
+        setInvalid(field);
+        setStatus({ tone: "error", text: field ? `« ${FIELD_LABEL[field]} » refusé par le serveur : rien n'a été enregistré.` : out.error ?? `Refusé (${res.status}).` });
         return;
       }
       after();
@@ -154,7 +161,7 @@ export function AlertSettingsForm({ settings, defaults, state, unreadable, fallb
   const save = () => {
     if (bad) {
       setInvalid(bad);
-      setStatus({ tone: "error", text: `« ${FIELD_LABEL[bad] ?? bad} » est hors des bornes : rien n'a été enregistré.` });
+      setStatus({ tone: "error", text: `« ${FIELD_LABEL[bad]} » est hors des bornes : rien n'a été enregistré.` });
       return;
     }
     void post(body, () => setBaseline(JSON.stringify(body)));
@@ -304,7 +311,10 @@ export function AlertSettingsForm({ settings, defaults, state, unreadable, fallb
 
       <section aria-labelledby="rules-title" className="min-w-0 rounded-md border border-line bg-surface-1 px-5 pt-4 pb-2">
         <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 id="rules-title" className="text-[0.9rem] font-semibold text-ink-1">Règles</h2>
+          <div className="flex items-center gap-1.5">
+            <h2 id="rules-title" className="text-[0.9rem] font-semibold text-ink-1">Règles</h2>
+            {stateSource}
+          </div>
           <p className="text-[0.75rem] text-ink-3">Mêmes seuils pour le bandeau du cockpit, la page santé, le bilan et le mail immédiat.</p>
         </div>
         {state === null && <p role="note" className="mb-2 text-[0.78rem] text-warning">État en direct illisible pour l&apos;instant : les réglages restent modifiables.</p>}
@@ -321,8 +331,6 @@ export function AlertSettingsForm({ settings, defaults, state, unreadable, fallb
             const spec = RULE_SPEC[rule];
             const muted = draft.muted.includes(rule);
             const live = state?.[rule];
-            const cockpitRule = rule === "paying_loss" || rule === "cap";
-            const unknown = state === null || (cockpitRule && unreadable.length > 0 && !live?.firing);
             return (
               // scroll-mb : une ligne amenée au clavier ne se cache pas sous la barre d'enregistrement.
               <li key={rule} className={cn("grid scroll-mb-24 grid-cols-2 gap-x-4 gap-y-2 py-3 lg:items-center", RULE_GRID)}>
@@ -332,15 +340,20 @@ export function AlertSettingsForm({ settings, defaults, state, unreadable, fallb
                   <p className="text-[0.75rem] text-ink-3">{spec.what}</p>
                 </div>
                 <div className={cn("col-span-2 min-w-0 text-[0.78rem] lg:col-span-1", muted && "opacity-55")}>
-                  {unknown ? (
+                  {!live ? (
                     <span className="text-ink-3">Non vérifié</span>
-                  ) : live?.firing ? (
+                  ) : live.unmeasured && !live.firing ? (
+                    <span className="flex flex-col">
+                      <span className={live.unmeasured.unreadable ? "text-warning" : "text-ink-3"}>{live.unmeasured.unreadable ? "Non vérifié" : "Non mesuré"}</span>
+                      <span className="text-ink-3">{live.unmeasured.why}</span>
+                    </span>
+                  ) : live.firing ? (
                     <span className="flex flex-col">
                       <span className="inline-flex items-center gap-1.5 font-medium text-warning">
                         <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
                         {muted ? "Allumée, mais coupée" : "Allumée"}
                       </span>
-                      {live.text && <span className="truncate text-ink-3" title={live.text}>{live.text}</span>}
+                      {live.text && <span className="line-clamp-2 text-ink-3" title={live.text}>{live.text}</span>}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 text-ink-3">

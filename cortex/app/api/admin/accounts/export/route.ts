@@ -1,6 +1,6 @@
 import { ACCOUNTS_EXPORT_MAX, accountRows, accountsCsv, accountsDown, parseAccountQuery, selectAccounts } from "@/lib/admin/accounts";
 import { readAdminFacts } from "@/lib/admin/facts";
-import { adminGate } from "@/lib/admin/guard";
+import { adminGate, adminNoSuchMethod } from "@/lib/admin/guard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,3 +23,10 @@ export async function GET(req: Request) {
     },
   });
 }
+
+// Toute autre méthode : 404 comme une adresse inconnue (lib/admin/guard).
+export const POST = adminNoSuchMethod;
+export const PUT = adminNoSuchMethod;
+export const PATCH = adminNoSuchMethod;
+export const DELETE = adminNoSuchMethod;
+export const OPTIONS = adminNoSuchMethod;

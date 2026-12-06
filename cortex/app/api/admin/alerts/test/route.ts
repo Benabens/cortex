@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auditAlertTest, readAlertSettings } from "@/lib/admin/alert-store";
-import { adminWriteGate } from "@/lib/admin/guard";
+import { adminWriteGate, adminNoSuchMethod } from "@/lib/admin/guard";
 import { apiError } from "@/lib/i18n/api-error";
 import { runOpsDigest } from "@/lib/ops-digest";
 import { withBodyLimit } from "@/lib/upload-limit";
@@ -27,3 +27,10 @@ export const POST = withBodyLimit(async function POST(req: Request) {
   if (r.status !== "sent") lastTestAt = 0;
   return NextResponse.json({ status: r.status, subject: r.subject ?? null, reason: r.status === "sent" ? null : r.reason ?? null }, { headers: { "cache-control": "no-store" } });
 });
+
+// Toute autre méthode : 404 comme une adresse inconnue (lib/admin/guard).
+export const GET = adminNoSuchMethod;
+export const PUT = adminNoSuchMethod;
+export const PATCH = adminNoSuchMethod;
+export const DELETE = adminNoSuchMethod;
+export const OPTIONS = adminNoSuchMethod;

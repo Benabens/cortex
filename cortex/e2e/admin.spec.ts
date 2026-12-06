@@ -233,6 +233,9 @@ test("un autre compte reçoit un 404 sur chaque page et chaque API", async ({ pa
   expect(grant.status(), "offrir des crédits : 404 pour un autre compte").toBe(404);
   expect((await page.request.post("/api/admin/alerts", { data: { muted: ["stuck"] } })).status(), "réglages des alertes").toBe(404);
   expect((await page.request.post("/api/admin/alerts/test", { data: {} })).status(), "mail de test").toBe(404);
+  // Une méthode que la route n'a pas : 404 aussi, pas 405 (qui dirait que la route existe).
+  expect((await page.request.get("/api/admin/alerts")).status(), "GET sur une route POST").toBe(404);
+  expect((await page.request.fetch("/api/admin/refresh", { method: "OPTIONS" })).status(), "OPTIONS").toBe(404);
 });
 
 test("un visiteur anonyme reçoit aussi un 404 (ni redirection vers /login, ni 401)", async ({ page }) => {

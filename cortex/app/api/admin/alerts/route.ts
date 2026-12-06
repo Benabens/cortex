@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { validateInput } from "@/lib/admin/alert-settings";
 import { readAlertSettings, saveAlertSettings } from "@/lib/admin/alert-store";
-import { adminWriteGate } from "@/lib/admin/guard";
+import { adminWriteGate, adminNoSuchMethod } from "@/lib/admin/guard";
 import { apiError } from "@/lib/i18n/api-error";
 import { readJson, withBodyLimit } from "@/lib/upload-limit";
 
@@ -21,3 +21,10 @@ export const POST = withBodyLimit(async function POST(req: Request) {
   (await import("@/lib/admin/cache")).clearAdminCache();
   return NextResponse.json({ ok: true, settings: await readAlertSettings() }, { headers: { "cache-control": "no-store" } });
 });
+
+// Toute autre méthode : 404 comme une adresse inconnue (lib/admin/guard).
+export const GET = adminNoSuchMethod;
+export const PUT = adminNoSuchMethod;
+export const PATCH = adminNoSuchMethod;
+export const DELETE = adminNoSuchMethod;
+export const OPTIONS = adminNoSuchMethod;

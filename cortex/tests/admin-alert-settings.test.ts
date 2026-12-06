@@ -50,6 +50,8 @@ test("saisie de la console : refusée en nommant le champ, jamais corrigée en s
   assert.deepEqual(validateInput({ thresholds: { stuckMinutes: 2 } }), { ok: false, field: "stuckMinutes" });
   assert.deepEqual(validateInput({ thresholds: { capWarn: 0.9, capCritical: 0.8 } }), { ok: false, field: "capCritical" });
   assert.deepEqual(validateInput({ thresholds: { capCritical: 0.7 } }), { ok: false, field: "capCritical" }, "sous l'attention par défaut (80 %)");
+  // SPEND_CAP_USD coupe à 100 % : une alerte critique au-delà ne sonnerait jamais.
+  assert.deepEqual(validateInput({ thresholds: { capCritical: 1.2 } }), { ok: false, field: "capCritical" });
   assert.deepEqual(validateInput({ muted: ["inconnue"] }), { ok: false, field: "muted" });
   assert.deepEqual(validateInput({ mail: { to: "x@" } }), { ok: false, field: "to" });
   assert.deepEqual(validateInput({ mail: { to: "" } }), { ok: true, stored: { mail: {} } }, "adresse vide : retour au destinataire par défaut");

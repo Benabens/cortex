@@ -6,8 +6,10 @@
  * Deux couches : les variables OPS_ALERT_* (DEPLOY.md), prises telles quelles comme avant (0 coupe une
  * alerte, une valeur illisible retombe sur le défaut documenté) ; par-dessus, ce que le propriétaire
  * règle dans /admin/alertes, gardé dans app_meta (`admin_alert_settings`, JSON). Une console jamais
- * réglée se comporte exactement comme le bilan d'avant. Les saisies de la console sont bornées : une
- * faute de frappe ne fait ni taire une alerte (0 %, 10 000 min) ni sonner sans arrêt.
+ * réglée garde les seuils des variables et l'interrupteur OPS_DIGEST_ENABLED ; ses défauts à elle
+ * (bilan tous les jours, mail immédiat pour cinq règles, silence 6 h) valent dès que les e-mails sont
+ * allumés. Les saisies de la console sont bornées : une faute de frappe ne fait ni taire une alerte
+ * (0 %, 10 000 min) ni sonner sans arrêt.
  */
 
 /** Règles réglables : celles du cockpit (compte à perte, plafond) et celles du bilan e-mail. */
@@ -88,7 +90,8 @@ export const SETTINGS_KEY = "admin_alert_settings";
 type Bound = { min: number; max: number; int?: boolean };
 export const BOUNDS: Record<keyof Thresholds, Bound> = {
   capWarn: { min: 0.1, max: 1 },
-  capCritical: { min: 0.5, max: 2 },
+  // SPEND_CAP_USD est un fusible dur (lib/billing/usage) : au-delà de 100 %, l'alerte ne sonnerait jamais.
+  capCritical: { min: 0.5, max: 1 },
   failRate: { min: 0.01, max: 0.9 },
   failMinJobs: { min: 1, max: 1000, int: true },
   stuckMinutes: { min: 5, max: 1440, int: true },
@@ -104,13 +107,18 @@ export const BOUNDS: Record<keyof Thresholds, Bound> = {
 export const SILENCE_BOUNDS: Bound = { min: 1, max: 72, int: true };
 export const HOUR_BOUNDS: Bound = { min: 0, max: 23, int: true };
 export const DEFAULT_INSTANT: RuleKey[] = ["paying_loss", "cap", "stuck", "volume", "db"];
+
+/** Règles qui envoient un mail immédiat : cochées « immédiat » et pas coupées, dans l'ordre de RULES. */
+export const watchedRules = (s: Pick<AlertSettings, "instant" | "muted">): RuleKey[] => RULES.filter((r) => s.instant.includes(r) && !s.muted.includes(r));
 /** Le plafond n'a pas de variable : attention à 80 %, critique à 100 %, sauf réglage de la console. */
 const CAP_WARN = 0.8;
 const CAP_CRITICAL = 1;
 /** Le seuil critique ne passe jamais sous celui d'attention, l'un des deux pouvant rester au défaut. */
-const capInverted = (t: Partial<Thresholds>) => (t.capCritical ?? CAP_CRITICAL) < (t.capWarn ?? CAP_WARN);
+export const capInverted = (t: Partial<Thresholds>) => (t.capCritical ?? CAP_CRITICAL) < (t.capWarn ?? CAP_WARN);
 const DEFAULT_SILENCE_HOURS = 6;
 const EMAIL = /^[^\s@<>"]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+/** Adresse acceptée par la console (déjà en minuscules) : la même vérification côté page et côté serveur. */
+export const isEmail = (to: string) => to.length <= 254 && EMAIL.test(to);
 
 type Env = Partial<Record<string, string>>;
 
@@ -162,7 +170,7 @@ export function resolveSettings(stored: StoredSettings, env: Env = process.env):
   };
 }
 
-const inBounds = (v: unknown, b: Bound): v is number => typeof v === "number" && Number.isFinite(v) && v >= b.min && v <= b.max && (!b.int || Number.isInteger(v));
+export const inBounds = (v: unknown, b: Bound): v is number => typeof v === "number" && Number.isFinite(v) && v >= b.min && v <= b.max && (!b.int || Number.isInteger(v));
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const ruleList = (v: unknown): RuleKey[] | null =>
   Array.isArray(v) && v.every((r) => (RULES as readonly unknown[]).includes(r)) ? RULES.filter((r) => v.includes(r)) : null;
@@ -208,7 +216,7 @@ export function validateInput(body: unknown): Check {
     if (m.to !== undefined) {
       if (typeof m.to !== "string") return { ok: false, field: "to" };
       const to = m.to.trim().toLowerCase();
-      if (to && (to.length > 254 || !EMAIL.test(to))) return { ok: false, field: "to" };
+      if (to && !isEmail(to)) return { ok: false, field: "to" };
       if (to) mail.to = to;
     }
     if (m.digest !== undefined) {
@@ -251,7 +259,7 @@ export function parseStored(json: string | null | undefined): StoredSettings {
     const m = o.mail;
     const mail: NonNullable<StoredSettings["mail"]> = {};
     if (typeof m.enabled === "boolean") mail.enabled = m.enabled;
-    if (typeof m.to === "string" && m.to.length <= 254 && EMAIL.test(m.to)) mail.to = m.to;
+    if (typeof m.to === "string" && isEmail(m.to)) mail.to = m.to;
     if (m.digest === "daily" || m.digest === "alerts") mail.digest = m.digest;
     if (inBounds(m.hour, HOUR_BOUNDS)) mail.hour = m.hour;
     if (Object.keys(mail).length) out.mail = mail;
