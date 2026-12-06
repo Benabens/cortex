@@ -6,7 +6,7 @@ import { expectNoHorizontalScroll, loginPersona } from "./helpers";
  * dans playwright.config) la lit ; tout autre compte reçoit un 404, pages comme API.
  */
 const PAGES = ["/admin", "/admin/revenus", "/admin/retention", "/admin/produit", "/admin/comptes"];
-const APIS = ["/api/admin", "/api/admin/activity"];
+const APIS = ["/api/admin", "/api/admin/activity", "/api/admin/accounts/export"];
 
 test("le propriétaire lit le cockpit et ses pages, sans défilement de côté sur mobile", async ({ page }) => {
   await loginPersona(page, "owner");
@@ -58,11 +58,75 @@ test("la page Revenus et coûts : abonnements, mouvements du MRR, économie unit
   await expectNoHorizontalScroll(page);
 });
 
+test("la page Comptes : filtres dans l'URL, tri, export CSV, fiche du compte, crédits offerts avec confirmation", async ({ page }) => {
+  const target = `admin-grant-${Date.now()}`;
+  await loginPersona(page, target); // le compte doit exister avant d'être cherché
+  await loginPersona(page, "owner");
+  // Les faits sont gardés 20 s : un compte tout juste créé apparaît après « Actualiser ».
+  expect((await page.request.post("/api/admin/refresh")).status()).toBe(200);
+
+  expect((await page.goto("/admin/comptes"))?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: "Comptes" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Source/ })).toHaveCount(10); // 5 chiffres + 5 colonnes chiffrées
+  await page.getByRole("searchbox", { name: /Chercher un compte/ }).fill(target);
+  await expect(page).toHaveURL(new RegExp(`q=${target}`));
+  const table = page.getByRole("table");
+  await expect(table.getByRole("row")).toHaveCount(2); // en-tête + le compte
+  await table.getByRole("link", { name: "Marge" }).click();
+  await expect(page).toHaveURL(/sort=margin/);
+  await expect(page).toHaveURL(new RegExp(`q=${target}`));
+
+  const csv = await page.request.get(`/api/admin/accounts/export?q=${target}`);
+  expect(csv.status()).toBe(200);
+  expect(csv.headers()["content-type"]).toContain("text/csv");
+  const body = await csv.text();
+  expect(body.split("\r\n").filter(Boolean)).toHaveLength(2);
+  expect(body).toContain(`${target}@e2e.cortex.test`);
+
+  await table.getByRole("link", { name: `${target}@e2e.cortex.test` }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `${target}@e2e.cortex.test` })).toBeVisible();
+  for (const name of ["Encaissé et coût cumulés", "Crédits", "Frise", "Journal de la console"]) {
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+  }
+  await expect(page.getByText("Aucun geste de la console sur ce compte.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Offrir des crédits" }).click();
+  const dialog = page.getByRole("dialog", { name: "Offrir des crédits" });
+  await dialog.getByLabel(/^Crédits/).fill("2");
+  await dialog.getByLabel(/^Motif/).fill("geste e2e");
+  await dialog.getByRole("button", { name: "Vérifier" }).click();
+  const confirm = page.getByRole("dialog", { name: "Confirmer" });
+  await expect(confirm.getByRole("heading", { name: "Confirmer" })).toBeFocused(); // le focus ne tombe pas sur <body>
+  await expect(confirm.getByText("geste e2e", { exact: false })).toBeVisible();
+  await confirm.getByRole("button", { name: "Offrir 2 crédits" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "2 crédits offerts" })).toBeVisible();
+  await expect(page.getByText("« geste e2e »")).toBeVisible();
+  await expect(page.getByText("Crédits offerts", { exact: true }).first()).toBeVisible(); // ligne du ledger, libellé client
+  await expect(page.getByText("2 crédits offerts (console)")).toBeVisible(); // et dans la frise
+
+  // La route qui écrit : même origine et JSON exigés, même pour le propriétaire.
+  const accountId = decodeURIComponent(new URL(page.url()).pathname.split("/").pop()!);
+  const grantUrl = `/api/admin/accounts/${encodeURIComponent(accountId)}/grant`;
+  const data = { credits: 1, reason: "essai interdit", nonce: `csrf-${Date.now()}` };
+  const crossSite = await page.request.post(grantUrl, { headers: { origin: "https://evil.example" }, data });
+  expect(crossSite.status()).toBe(403);
+  const notJson = await page.request.post(grantUrl, { headers: { origin: new URL(page.url()).origin, "content-type": "text/plain" }, data: JSON.stringify(data) });
+  expect(notJson.status()).toBe(415);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalScroll(page);
+  await page.goto("/admin/comptes");
+  await expectNoHorizontalScroll(page);
+});
+
 test("un autre compte reçoit un 404 sur chaque page et chaque API", async ({ page }) => {
   await loginPersona(page, `admin-other-${Date.now()}`);
   for (const path of PAGES) expect((await page.goto(path))?.status(), path).toBe(404);
   for (const path of APIS) expect((await page.request.get(path)).status(), path).toBe(404);
   expect((await page.request.post("/api/admin/refresh")).status()).toBe(404);
+  expect((await page.goto("/admin/comptes/owner"))?.status()).toBe(404);
+  const grant = await page.request.post("/api/admin/accounts/owner/grant", { data: { credits: 5, reason: "essai", nonce: "nonce-e2e-404" } });
+  expect(grant.status(), "offrir des crédits : 404 pour un autre compte").toBe(404);
 });
 
 test("un visiteur anonyme reçoit aussi un 404 (ni redirection vers /login, ni 401)", async ({ page }) => {

@@ -20,7 +20,11 @@ test("écart : points pour un taux, pourcentage sinon, « nouveau » depuis zér
 
 test("valeurs : tiret quand rien n'est mesurable", () => {
   assert.equal(formatValue("rate", null), "—");
-  assert.equal(sp(formatValue("money", 63.5)), "63,5 $");
+  // Montant au centime, toujours deux décimales : les colonnes s'alignent (« 63,50 $ » sous « 0,00 $ »).
+  assert.equal(sp(formatValue("money", 63.5)), "63,50 $");
+  assert.equal(sp(formatValue("money", 0)), "0,00 $");
+  assert.equal(sp(formatValue("money", 1234, true)), "1 234 $", "graduation d'axe : compacte, sans centimes");
+  assert.equal(sp(formatValue("money", 2.5, true)), "2,50 $");
   assert.equal(formatValue("rate", 0.5), "50 %".replace(" ", " "));
 });
 

@@ -27,6 +27,8 @@ type Props = {
   seriesLabel: string;
   prevLabel: string;
   height?: number;
+  /** Seconde série à lire autant que la première (coût face à l'encaissé), pas un fantôme de période passée. */
+  prevStrong?: boolean;
 };
 
 const M = CHART_M;
@@ -36,7 +38,7 @@ const M = CHART_M;
  * courbe, trait fantôme en barres). Réticule et bulle au survol ET au clavier (flèches, Début, Fin,
  * Échap) ; tableau des valeurs dessous. Les chaînes arrivent formatées du serveur.
  */
-export function TimeChart({ title, points, ticks, mode, compare, partialLast, seriesLabel, prevLabel, height = 280 }: Props) {
+export function TimeChart({ title, points, ticks, mode, compare, partialLast, seriesLabel, prevLabel, height = 280, prevStrong = false }: Props) {
   const { ref: box, width } = useWidth<HTMLDivElement>();
   const [idx, setIdx] = useState<number | null>(null);
   const uid = useId();
@@ -152,7 +154,7 @@ export function TimeChart({ title, points, ticks, mode, compare, partialLast, se
             ) : (
               <>
                 {!allEmpty && <path d={area} fill={`url(#${uid}-fill)`} />}
-                {compare && <path d={path((p) => p.p)} fill="none" stroke="var(--color-ink-4)" strokeWidth={1.5} strokeDasharray="4 4" strokeLinejoin="round" />}
+                {compare && <path d={path((p) => p.p)} fill="none" stroke={prevStrong ? "var(--color-ink-2)" : "var(--color-ink-4)"} strokeWidth={prevStrong ? 2 : 1.5} strokeDasharray="4 4" strokeLinejoin="round" />}
                 <path d={path((p) => p.v, 0, solidTo)} fill="none" stroke="var(--color-accent)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
                 {solidTo < n - 1 && <path d={path((p) => p.v, solidTo, n - 1)} fill="none" stroke="var(--color-accent)" strokeWidth={2} strokeDasharray="3 3" strokeLinecap="round" />}
                 {idx !== null && (
@@ -192,7 +194,7 @@ export function TimeChart({ title, points, ticks, mode, compare, partialLast, se
           </div>
         )}
         <p className="sr-only" aria-live="polite">
-          {hovered ? `${hovered.full} : ${hovered.vText}${compare && hovered.pText ? `, période précédente ${hovered.pText}` : ""}` : ""}
+          {hovered ? `${hovered.full} : ${hovered.vText}${compare && hovered.pText ? `, ${prevLabel.toLowerCase()} ${hovered.pText}` : ""}` : ""}
         </p>
       </div>
       <details className="group mt-3">
@@ -203,7 +205,7 @@ export function TimeChart({ title, points, ticks, mode, compare, partialLast, se
                 <span aria-hidden="true" className={bars ? "size-2.5 rounded-[2px] bg-accent" : "h-0.5 w-4 rounded-full bg-accent"} />{seriesLabel}
               </span>
               <span className="inline-flex items-center gap-2">
-                <span aria-hidden="true" className={bars ? "h-0.5 w-3 rounded-full bg-ink-2" : "h-0 w-4 border-t border-dashed border-ink-4"} />{prevLabel}
+                <span aria-hidden="true" className={bars ? "h-0.5 w-3 rounded-full bg-ink-2" : cn("h-0 w-4 border-t-2 border-dashed", prevStrong ? "border-ink-2" : "border-ink-4")} />{prevLabel}
               </span>
             </>
           )}

@@ -7,6 +7,7 @@
  *   export/profil.json     — ligne users, acceptations CGV, abonnement
  *   export/cours.json      — fiches des cours possédés
  *   export/credits.json    — ledger (centièmes), achats, factures, usage agrégé
+ *   export/gestes-console.json — crédits offerts depuis la console : nombre, motif, date
  *   export/cours/<id>/<table>.json — chaque table du tenant, écrite par pages
  *   fichiers/              — data/u/<slug>/ (annales importées, artefacts)
  *
@@ -200,6 +201,17 @@ export async function writeAccountExport(userId: string, dir: string, budget: Bu
 
   const reports = await authAll(`SELECT course, exam_id, kind, item_id, reason, comment, stem, status, refunded_centi, created_at FROM question_reports WHERE user_id = ? ORDER BY id`, userId).catch(() => []);
   write("signalements.json", reports);
+
+  // Gestes de la console sur ce compte (crédits offerts) : le motif est une donnée sur la
+  // personne ; qui l'a écrit (identifiant, e-mail du propriétaire) reste hors de l'export.
+  const audit = await authAll<{ action: string; detail_json: string; created_at: string }>(
+    `SELECT action, detail_json, created_at FROM admin_audit WHERE target_user_id = ? ORDER BY id`, userId,
+  ).catch(() => []);
+  write("gestes-console.json", audit.map((a) => {
+    let d: { credits?: unknown; reason?: unknown } = {};
+    try { d = JSON.parse(a.detail_json) ?? {}; } catch { /* détail illisible : l'action et la date restent */ }
+    return { action: a.action, credits: typeof d.credits === "number" ? d.credits : null, reason: typeof d.reason === "string" ? d.reason : null, created_at: a.created_at };
+  }));
 
   const readers = await tenantReaders(userId);
   const courseIds = readers.map((r) => r.course);

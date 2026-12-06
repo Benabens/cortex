@@ -32,7 +32,8 @@ const HOUR = 3_600_000;
 const TZ = "Europe/Zurich";
 
 type Params = Record<string, string | string[] | undefined>;
-const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+/** Première valeur d'un paramètre d'URL (Next le donne en tableau s'il est répété). */
+export const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 export function periodKeyOf(v: string | string[] | undefined): PeriodKey {
   const k = first(v);

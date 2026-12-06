@@ -27,7 +27,8 @@ export function fmt(locale: Locale) {
   };
   return {
     tag,
-    number: (n: number, maxFraction = 2) => new Intl.NumberFormat(tag, { maximumFractionDigits: maxFraction }).format(n),
+    number: (n: number, maxFraction = 2, minFraction = 0) =>
+      new Intl.NumberFormat(tag, { minimumFractionDigits: Math.min(minFraction, maxFraction), maximumFractionDigits: maxFraction }).format(n),
     /** « 14,90 € », « 119 € » : pas de décimales inutiles. */
     price: (amount: number, currency: string) => {
       const cents = Math.round(amount * 100) % 100 !== 0;

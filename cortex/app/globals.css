@@ -117,6 +117,20 @@
   --color-mv-churn: #cc323e;
 }
 
+/* Lien dans un tableau ou une liste de la console : la couleur du texte autour, souligné au
+   survol et au focus seulement (un tableau entier souligné se lit mal). */
+.admin-link {
+  text-decoration-line: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 150ms ease, color 150ms ease;
+}
+.admin-link:hover,
+.admin-link:focus-visible {
+  color: var(--color-ink-1);
+  text-decoration-color: currentColor;
+}
+
 /* — Jetons hors palette Tailwind (reflets, dégradés, ombres de pastille) : redéfinis par
      le thème clair en bas de fichier. — */
 :root {
@@ -845,6 +859,38 @@ h4 {
   }
   .drawer-dialog[open] .drawer-panel {
     transform: translateX(-100%);
+  }
+}
+
+/* Dialogue de confirmation de la console (offrir des crédits) : centré, entre en fondu avec un
+   léger zoom depuis 0,97 ; sans mouvement si l'utilisateur le demande. */
+.admin-dialog,
+.admin-dialog::backdrop {
+  transition: display 200ms allow-discrete, overlay 200ms allow-discrete, opacity 200ms var(--ease-out-quint), transform 200ms var(--ease-out-quint);
+}
+.admin-dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+.admin-dialog:not([open]),
+.admin-dialog:not([open])::backdrop {
+  opacity: 0;
+}
+.admin-dialog:not([open]) {
+  transform: scale(0.97);
+}
+@starting-style {
+  .admin-dialog[open],
+  .admin-dialog[open]::backdrop {
+    opacity: 0;
+  }
+  .admin-dialog[open] {
+    transform: scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-dialog,
+  .admin-dialog:not([open]) {
+    transform: none;
   }
 }
 

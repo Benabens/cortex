@@ -7,7 +7,10 @@
  */
 
 type Entry<T> = { at: number; value: Promise<T> };
-const store = new Map<string, Entry<unknown>>();
+// Sur globalThis, pas en variable de module : Next charge ce module une fois par couche (pages,
+// routes API). Le bouton « actualiser » (route) viderait sinon une copie que les pages ne lisent pas.
+const shared = globalThis as typeof globalThis & { __cortexAdminCache?: Map<string, Entry<unknown>> };
+const store = (shared.__cortexAdminCache ??= new Map<string, Entry<unknown>>());
 
 export async function cached<T>(key: string, ttlMs: number, read: () => Promise<T>, now = Date.now()): Promise<T> {
   const hit = store.get(key) as Entry<T> | undefined;

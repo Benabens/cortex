@@ -16,7 +16,7 @@ import { bucketEnd, parsePeriod } from "@/lib/admin/period";
 import { bucketLabels, f, formatDelta, formatValue, niceTicks, rangeLabel } from "@/lib/admin/present";
 import { mrrAtIndexed } from "@/lib/admin/revenue";
 import { CHURN_MIN_BASE, forecast, movementSeries, revenueBreakdown, subscriptionSummary } from "@/lib/admin/revenue-report";
-import { AccountsTable, Bridge, CapGauge, CostBars, ForecastTable, GrossToNet, KindSplit, MOVEMENT_SERIES, PlanTable, Unreadable, money, planTotal, signed } from "./sections";
+import { AccountsTable, accountHref, Bridge, CapGauge, CostBars, ForecastTable, GrossToNet, KindSplit, MOVEMENT_SERIES, PlanTable, Unreadable, money, planTotal, signed } from "./sections";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: adminTitle("/admin/revenus") };
@@ -186,7 +186,7 @@ export default async function RevenusPage({ searchParams }: { searchParams: Prom
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <Panel id="par-compte" title="Coût par compte" source={`${USAGE_SRC} de chaque compte client, ${costDays}. Les huit plus gros consommateurs ; le reste est sommé dessous.`}>
-          {usageDown ? <Unreadable source="coûts du modèle" /> : <CostBars rows={costs.byAccount} total={costs.total} label={(id) => emailOf.get(id) ?? id} />}
+          {usageDown ? <Unreadable source="coûts du modèle" /> : <CostBars rows={costs.byAccount} total={costs.total} label={(id) => emailOf.get(id) ?? id} href={(id) => (emailOf.has(id) ? accountHref(id) : null)} />}
         </Panel>
         <Panel id="comptes" title="Comptes les moins rentables" source={`${PAYMENTS_SRC} ; ${USAGE_SRC}. Depuis l'inscription : encaissé net total moins coût total du modèle, par compte client. « En perte » = a payé et coûte plus que son encaissé net (la règle : un compte reste en bénéfice) ; ceux-là passent en tête. Un gratuit qui consomme son offre n'est pas en perte : son coût relève du plafond de l'offre gratuite.`}>
           {paymentsDown || usageDown ? <Unreadable source={paymentsDown ? "paiements" : "coûts du modèle"} /> : <AccountsTable accounts={accounts} now={facts.now} />}

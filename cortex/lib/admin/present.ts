@@ -12,7 +12,8 @@ export type ValueKind = "money" | "count" | "rate";
 export function formatValue(kind: ValueKind, v: number | null, compact = false): string {
   if (v === null || !Number.isFinite(v)) return "—";
   if (kind === "rate") return `${f.number(v * 100, compact || v === 0 || v === 1 ? 0 : 1)} %`;
-  if (kind === "money") return `${f.number(v, compact && Math.abs(v) >= 1000 ? 0 : 2)} $`;
+  // Au centime près, deux décimales fixes (colonnes alignées) ; compact (graduations) : arrondi.
+  if (kind === "money") return compact && Math.abs(v) >= 1000 ? `${f.number(v, 0)} $` : `${f.number(v, 2, 2)} $`;
   return f.number(v, 0);
 }
 

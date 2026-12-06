@@ -51,6 +51,9 @@ before(async () => {
   await authRun(`INSERT INTO purchase_consents (stripe_session_id, user_id, purchase_type, terms_version, consented_at) VALUES (?,?,?,?,?)`, "cs_export", "alice", "pack", "2026-10", "2026-10-01 10:01:00");
   await authRun(`INSERT INTO withdrawal_requests (id, user_id, email, purchase_type, purchase_id, requested_at, status) VALUES (?,?,?,?,?,?,?)`, "wr_export", "alice", "alice@example.com", "pack", "cs_export", "2026-10-02 10:00:00", "reçue");
   await credits.addTransaction("bob", 500, "achat", "test:bob");
+  // Gestes de la console : le motif écrit sur un compte est une donnée sur cette personne.
+  await authRun(`INSERT INTO admin_audit (actor_id, action, target_user_id, detail_json, created_at) VALUES (?,?,?,?,?)`, "owner", "grant_credits", "alice", JSON.stringify({ credits: 3, reason: "panne du 04/12", ref: "admin_grant:abcdefgh", actorEmail: "owner@example.com" }), "2026-12-04 10:00:00");
+  await authRun(`INSERT INTO admin_audit (actor_id, action, target_user_id, detail_json, created_at) VALUES (?,?,?,?,?)`, "owner", "grant_credits", "bob", JSON.stringify({ credits: 2, reason: "geste pour bob", ref: "admin_grant:bbbbbbbb", actorEmail: "owner@example.com" }), "2026-12-04 10:00:00");
   for (const [u, c] of [["alice", "reseaux"], ["bob", "bobcours"]]) {
     const dir = path.join(tmp, "u", userSlug(u), c, "refs");
     fs.mkdirSync(dir, { recursive: true });
@@ -78,6 +81,8 @@ test("writeAccountExport : profil, cours, crédits, tables du tenant en JSON —
   const credits = JSON.parse(fs.readFileSync(path.join(out, "export", "credits.json"), "utf8"));
   assert.equal(credits.transactions.length, 1);
   assert.equal(credits.transactions[0].delta_centi, 1000);
+  const gestes = JSON.parse(fs.readFileSync(path.join(out, "export", "gestes-console.json"), "utf8"));
+  assert.deepEqual(gestes, [{ action: "grant_credits", credits: 3, reason: "panne du 04/12", created_at: "2026-12-04 10:00:00" }], "le motif, sans l'identité ni l'e-mail de qui l'a écrit");
   const weak = JSON.parse(fs.readFileSync(path.join(out, "export", "cours", "reseaux", "weaknesses.json"), "utf8"));
   assert.equal(weak.length, 1);
   assert.equal(weak[0].topic, "sous-réseaux alice");
