@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Info, OctagonAlert, TriangleAlert } from "lucide-react";
 import type { Alert } from "@/lib/admin/alerts";
-import { counted, f, formatValue } from "@/lib/admin/present";
+import { counted, f, formatValue, isPlural } from "@/lib/admin/present";
 import { cn } from "@/lib/ux/cn";
 
 type Line = { text: string; href?: string; external?: boolean };
@@ -12,7 +12,7 @@ function line(a: Alert, emails: Map<string, string | null>, spend: { monthUsd: n
   const who = (a.users ?? []).slice(0, 3).map((id) => emails.get(id) ?? id).join(", ");
   const others = (a.users?.length ?? 0) - 3;
   const more = others > 0 ? ` et ${counted(others, "autre", "autres")}` : "";
-  const many = (a.count ?? 0) >= 2;
+  const many = isPlural(a.count ?? 0); // accord des verbes, même seuil que counted()
   switch (a.key) {
     case "sources_unreadable":
       return { text: `Lecture impossible : ${(a.sources ?? []).join(", ")}. Les chiffres qui en dépendent sont incomplets (détail dans les journaux, admin.read_failed).` };

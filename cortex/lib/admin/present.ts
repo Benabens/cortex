@@ -19,7 +19,8 @@ export function formatValue(kind: ValueKind, v: number | null, compact = false):
 }
 
 /** « 1 génération », « 10 générations » : singulier jusqu'à 1 (règle française), jamais « génération(s) ». */
-export const counted = (n: number, one: string, many: string) => `${f.number(n, 0)} ${n >= 2 ? many : one}`;
+export const isPlural = (n: number) => n >= 2;
+export const counted = (n: number, one: string, many: string) => `${f.number(n, 0)} ${isPlural(n) ? many : one}`;
 
 export type Delta = { text: string; tone: "up" | "down" | "flat" | "new"; aria: string };
 
