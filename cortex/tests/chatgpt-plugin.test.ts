@@ -44,14 +44,14 @@ test("plugin.json : aucun TODO, vidéo de démo renseignée", () => {
   assert.deepEqual(todos, []);
 });
 
-test("plugin.json : aucun coût chiffré (le coût exact vient du premier appel)", () => {
+test("plugin.json : aucune mention de prix, crédit ou abonnement (exigence OpenAI)", () => {
   for (const [at, s] of strings(plugin)) {
-    assert.doesNotMatch(s, /\d+(?:[.,]\d+)?\s*credits?\b|\bby default\b/i, at);
+    assert.doesNotMatch(s, /\d+(?:[.,]\d+)?\s*credits?\b|\bby default\b|\bcredits?\b|\bcost\b|\bpay\b|\bpric(?:e|ing)\b|\bpro plan\b|\bsubscription\b/i, at);
   }
   const drill = plugin.extensions["com.openai"].review.test_cases.positive.find(
     (c: { tools_triggered: string }) => c.tools_triggered.includes("generate_drill"),
   );
-  assert.match(drill.expected_behavior, /the exact cost quoted by the first call/);
+  assert.match(drill.expected_behavior, /asks the student to confirm/);
 });
 
 test("archive : plugin.json, mcp.json et le logo à la racine, identique d'une construction à l'autre", { skip: !hasZip && "zip absent" }, () => {
