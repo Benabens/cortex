@@ -1,0 +1,172 @@
+/**
+ * LES VUES DE LA MÉTHODE DANS L'APP (phase 4, couche F : B24-B25) — par la route réelle, PGlite, sans modèle.
+ *
+ * Verrouillé : la vue du dossier liste les notes clés d'abord (ordre du dossier B5), écarte les copies de
+ * conflit, date la dernière synchro depuis l'ordinateur (même sans changement ; une note écrite par Cortex
+ * n'en est pas une, et une copie d'avant le journal des synchros retombe sur la dernière note reçue), rend
+ * une note en blocs (jamais de HTML brut) et le journal avec ses règles classées ; un chemin hors du dossier
+ * ne rend rien ; un autre compte reçoit 404 ; la réponse n'est jamais mise en cache. La prochaine action
+ * d'une matière suit l'ordre de B18 : examen imminent, cours absent, aucune feuille, feuille suivante,
+ * exercices ratés, annales.
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { NextRequest } from "next/server";
+import { nextAction, type CourseOverview } from "../lib/method/overview";
+import { typeForPath } from "../lib/method/note-format";
+import type { FolderView } from "../lib/method/folder-view";
+
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-views-"));
+const ENV: Record<string, string> = {
+  CORTEX_DATA_DIR: DATA_DIR, DB_DRIVER: "postgres", DATABASE_URL: "pglite://memory", AUTH_ENABLED: "1",
+  LLM_BASE_URL: "http://127.0.0.1:9/v1", MAX_GLOBAL_ASSIST_JOBS: "0", MAX_GLOBAL_JOBS: "0",
+};
+Object.assign(process.env, ENV);
+
+const ALICE = "usr_alice_views";
+const BOB = "usr_bob_views";
+let COURSE = "";
+let BOB_COURSE = "";
+const FILES: Record<string, string> = {
+  "cours/cours-s09.md": "# Semaine 9\nLa loi $\\mathcal{B}(n,p)$.",
+  "fiches/loi-binomiale.md": "# Box\n1. Reconnaître",
+  "notes/journal-erreurs.md": [
+    "# Journal d'erreurs",
+    "- 2026-11-20 · Serie 3, ex. 2 — ✗ Var = np · ✓ np(1-p) · ⇒ Variance binomiale : $np(1-p)$ (×1)",
+    "- 2026-11-22 · Serie 4, ex. 1 — ✗ P(A∩B) = P(A)P(B) · ✓ dépendants · ⇒ Vérifier l'indépendance (×3)",
+  ].join("\n"),
+  "notes/avancement.md": "# Avancement\n- Semaine 9 faite\n\n<script>alert(1)</script>",
+};
+
+const note = (p: string, body: string) => `---\nmatiere: PROB-1\ntype: ${typeForPath(p)}\nsemaine: ${p.startsWith("cours/") ? "9" : "-"}\nmaj: 2026-12-01\n---\n\n${body}\n`;
+
+before(async () => {
+  delete process.env.CORTEX_USER;
+  const { ensureCoursesLoaded, reloadCourses } = await import("../lib/courses");
+  await ensureCoursesLoaded();
+  const { authRun } = await import("../db/auth-store");
+  await authRun(`INSERT INTO users (id, email, name) VALUES (?,?,?)`, ALICE, "alice@example.com", "Alice");
+  await authRun(`INSERT INTO users (id, email, name) VALUES (?,?,?)`, BOB, "bob@example.com", "Bob");
+  const { buildCourseRow } = await import("../lib/course-create");
+  const { insertCourse } = await import("../db/courses-store");
+  const row = buildCourseRow({ name: "Probabilités", code: "PROB-1", language: "fr" }, ALICE);
+  await insertCourse(row);
+  const other = buildCourseRow({ name: "Algèbre", code: "ALG-1", language: "fr" }, BOB);
+  await insertCourse(other);
+  await reloadCourses();
+  COURSE = row.id;
+  BOB_COURSE = other.id;
+
+  const { inCourseOf } = await import("../lib/mcp/courses");
+  const { syncNotes, writeNote } = await import("../lib/method/notes");
+  const { q } = await import("../db/q");
+  await inCourseOf(ALICE, "PROB-1", async () => {
+    // Synchro de l'ordinateur à t0, puis une note écrite par Cortex (téléphone, web) plus tard : la synchro reste t0.
+    const r = await syncNotes(Object.entries(FILES).map(([p, body]) => ({ path: p, content: note(p, body) })));
+    assert.equal(r.rejected.length, 0, JSON.stringify(r.rejected));
+    await q.run(`UPDATE course_notes SET updated_at = '2026-12-01 08:00:00'`);
+    await q.run(`UPDATE notes_syncs SET at = '2026-12-01 08:00:00'`);
+    await writeNote("notes/a-revoir.md", note("notes/a-revoir.md", "# À revoir\n- Série 4, ex. 1"));
+    await q.run(`UPDATE course_notes SET updated_at = '2026-12-01 20:00:00' WHERE path = 'notes/a-revoir.md'`);
+    await q.run(
+      `INSERT INTO course_notes (path, content, type, matiere, semaine, maj, hash, bytes, updated_at, mtime, origin)
+       VALUES ('notes/avancement.conflit-2026-12-01.md', 'ancienne version', 'conflit', 'PROB-1', NULL, '2026-12-01', 'x', 16, '2026-12-01 09:00:00', NULL, 'local')`,
+    );
+  });
+});
+
+after(async () => {
+  const { closePostgres } = await import("../db/driver-postgres");
+  await closePostgres();
+  for (const k of Object.keys(ENV)) delete process.env[k];
+  fs.rmSync(DATA_DIR, { recursive: true, force: true });
+});
+
+async function view(user: string, course: string, p?: string): Promise<Response> {
+  const { GET } = await import("../app/api/notes/route");
+  const qs = new URLSearchParams({ course, ...(p ? { path: p } : {}) });
+  return GET(new NextRequest(`http://cortex.test/api/notes?${qs}`, { headers: { "x-cortex-user": user } }));
+}
+
+test("dossier : notes clés d'abord dans l'ordre du dossier, sans copie de conflit, synchro = dernier envoi de l'ordinateur", async () => {
+  const r = await view(ALICE, COURSE);
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get("cache-control") ?? "", /no-store/);
+  const v = (await r.json()) as FolderView;
+  assert.deepEqual(v.notes.map((n) => n.path), [
+    "notes/avancement.md", "notes/a-revoir.md", "notes/journal-erreurs.md", "cours/cours-s09.md", "fiches/loi-binomiale.md",
+  ]);
+  assert.deepEqual(v.notes.map((n) => n.key), [true, true, true, false, false]);
+  assert.equal(v.notes[3].semaine, 9);
+  assert.equal(v.last_sync, "2026-12-01 08:00:00", "la note écrite par Cortex à 20 h n'est pas une synchro");
+});
+
+test("dossier : une synchro sans changement date la synchro ; sans journal des synchros, la dernière note reçue", async () => {
+  const { inCourseOf } = await import("../lib/mcp/courses");
+  const { syncNotes } = await import("../lib/method/notes");
+  const { q } = await import("../db/q");
+  const before = Date.now() - 2000;
+  await inCourseOf(ALICE, "PROB-1", async () => {
+    const r = await syncNotes(Object.entries(FILES).map(([p, body]) => ({ path: p, content: note(p, body) })));
+    assert.equal(r.unchanged.length, Object.keys(FILES).length);
+  });
+  const synced = ((await (await view(ALICE, COURSE)).json()) as FolderView).last_sync ?? "";
+  assert.ok(new Date(`${synced.replace(" ", "T")}Z`).getTime() >= before, `synchro du moment, pas ${synced}`);
+
+  await inCourseOf(ALICE, "PROB-1", () => q.run(`DELETE FROM notes_syncs`));
+  assert.equal(((await (await view(ALICE, COURSE)).json()) as FolderView).last_sync, "2026-12-01 08:00:00");
+});
+
+test("dossier : la première note est rendue en blocs, le HTML reste du texte", async () => {
+  const v = (await (await view(ALICE, COURSE)).json()) as FolderView;
+  assert.equal(v.file?.path, "notes/avancement.md");
+  assert.equal(v.file?.rules, null);
+  assert.equal(v.file?.blocks[0].t, "heading");
+  const raw = JSON.stringify(v.file?.blocks);
+  assert.ok(raw.includes("<script>alert(1)</script>"), "le HTML est gardé comme texte");
+  assert.ok(!v.file?.blocks.some((b) => !["heading", "para", "list", "code", "math", "quote", "table", "hr"].includes(b.t)));
+});
+
+test("dossier : le journal arrive avec ses règles classées par coût ; la copie de Cortex est marquée", async () => {
+  const j = (await (await view(ALICE, COURSE, "notes/journal-erreurs.md")).json()) as FolderView;
+  assert.deepEqual(j.file?.rules?.map((r) => [r.count, r.where]), [[3, "Serie 4, ex. 1"], [1, "Serie 3, ex. 2"]]);
+  assert.equal(j.file?.origin, "local");
+  const a = (await (await view(ALICE, COURSE, "notes/a-revoir.md")).json()) as FolderView;
+  assert.equal(a.file?.origin, "cortex", "écrite par Cortex : à rapatrier");
+});
+
+test("dossier : un chemin hors du dossier (conflit, traversée, inconnu) ne rend aucune note", async () => {
+  for (const p of ["notes/avancement.conflit-2026-12-01.md", "../../etc/passwd", "notes/absente.md", "x".repeat(400)]) {
+    const v = (await (await view(ALICE, COURSE, p)).json()) as FolderView;
+    if (p.length > 160) assert.equal(v.file?.path, "notes/avancement.md", "chemin trop long : ignoré");
+    else assert.equal(v.file, null, p);
+  }
+});
+
+test("dossier : le cours d'un autre compte reste invisible", async () => {
+  assert.equal((await view(BOB, COURSE)).status, 404);
+  const empty = (await (await view(BOB, BOB_COURSE)).json()) as FolderView;
+  assert.deepEqual([empty.notes, empty.last_sync, empty.file], [[], null, null]);
+});
+
+const course = (over: Partial<CourseOverview>): CourseOverview => ({
+  course: { cortex_id: "c", profile_id: "c", name: "C", code: null },
+  exam: { date: "2027-01-20", days_left: 30 },
+  sheets: { total: 4, worked: 2, missed_exercises: 0, next_sheet: { id: 3, title: "Série 3" } },
+  last_exercise: null, weeks: { current: 10, covered: 9, behind: 1 }, hours_needed: 6,
+  risk: "low", points_per_hour: null, credits: null, grade_goal: null,
+  ...over,
+} as CourseOverview);
+
+test("prochaine action : l'ordre de B18, de l'examen imminent aux annales", () => {
+  const sheets = (s: Partial<NonNullable<CourseOverview["sheets"]>>) => ({ total: 4, worked: 4, missed_exercises: 0, next_sheet: null, ...s });
+  assert.deepEqual(nextAction(course({ exam: { date: "2026-12-05", days_left: 3 }, sheets: null })), { kind: "exam_soon", days: 3 });
+  assert.deepEqual(nextAction(course({ exam: { date: "2026-12-06", days_left: 4 }, sheets: null })), { kind: "not_on_cortex" });
+  assert.deepEqual(nextAction(course({ sheets: sheets({ total: 0, worked: 0 }) })), { kind: "no_sheets" });
+  assert.deepEqual(nextAction(course({ sheets: sheets({ missed_exercises: 2, next_sheet: { id: 3, title: "Série 3" } }) })), { kind: "next_sheet", sheet: { id: 3, title: "Série 3" } });
+  assert.deepEqual(nextAction(course({ sheets: sheets({ missed_exercises: 2 }) })), { kind: "redo_missed", missed: 2 });
+  assert.deepEqual(nextAction(course({ exam: { date: null, days_left: null }, sheets: sheets({}) })), { kind: "past_exams" });
+});
