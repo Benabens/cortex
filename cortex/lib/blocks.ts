@@ -7,7 +7,7 @@ import { COURSE_MATTER_RULE, COURSE_TERMS_RULE, evidencePassages, excerptMention
 import { assignChapters, spreadOverChapters } from "@/lib/coverage";
 import type { StepCb } from "@/lib/exam";
 import { BLOCK_PART_KINDS, examLanguageFor, type BlockFormat, type BlockPartKind, type PartShape } from "@/lib/exam-format";
-import { HARD_STOP_CODES, hardTaskEffort, completeJson, llmErrorCode, llmFailureReason } from "@/lib/llm";
+import { BAD_OUTPUT_CODES, HARD_STOP_CODES, hardTaskEffort, completeJson, llmErrorCode, llmFailureReason } from "@/lib/llm";
 import { languageName } from "@/lib/profiles/generic-directives";
 import { untypesetChars } from "@/lib/tex-escape";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
@@ -23,6 +23,7 @@ import { findOverlaps, type Overlap } from "@/lib/block-overlap";
 import { dominantCause, shortfallCauseOf, type ShortfallCause } from "@/lib/shortfall-cause";
 import path from "node:path";
 import { storage } from "@/lib/storage";
+import { genLightEnabled } from "@/lib/verif-switches";
 
 /**
  * QUESTIONS COMPOSÉES — le format d'examen le plus courant à l'EPFL (mid-term de CS-290) :
@@ -162,6 +163,8 @@ const VERDICT_SCHEMA = {
 
 const LETTER = "ABCDEFGH".split("");
 const ATTEMPTS = 3;
+/** Versions d'une question composée en génération seule : la première, et une si l'exécution du code la rejette. */
+const LIGHT_ATTEMPTS = 2;
 
 /** Blocs construits en même temps (BLOCK_CONCURRENCY, défaut 3). */
 function blockConcurrency(): number {
@@ -578,11 +581,16 @@ async function buildBlock(slot: BlockSlot, i: number, n: number, plan: BlockPlan
   // Ce qui a fait tomber la dernière version : le code de l'erreur du modèle, ou les contrôles.
   let cause: ShortfallCause = "unknown";
   // Une version finie compte une unité ; en décider une de plus en AJOUTE une (le temps restant remonte alors).
+  // Génération seule (lib/verif-switches) : aucun juge, et une seule version de plus (exécution du code
+  // qui la rejette, panne passagère du fournisseur) ; une réponse illisible a déjà eu sa nouvelle
+  // tentative (completeJson), elle ne relance pas de version.
+  const light = genLightEnabled();
+  const attempts = light ? LIGHT_ATTEMPTS : ATTEMPTS;
   const retry = (attempt: number) => {
     work.done(BLOCKS_PHASE);
-    if (attempt < ATTEMPTS) work.add(BLOCKS_PHASE);
+    if (attempt < attempts) work.add(BLOCKS_PHASE);
   };
-  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     step(`Question composée ${i + 1}/${n}${attempt > 1 ? ` (version ${attempt})` : ""} : ${slot.section ?? slot.theme.slice(0, 60)}…`, 0);
     let b: ExamBlock;
     try {
@@ -592,7 +600,7 @@ async function buildBlock(slot: BlockSlot, i: number, n: number, plan: BlockPlan
       cause = shortfallCauseOf(e);
       // Quota, clé, plafond de dépense : inutile d'insister. Une réponse restée illisible : version suivante.
       const code = llmErrorCode(e);
-      if (code && HARD_STOP_CODES.has(code)) {
+      if (code && (HARD_STOP_CODES.has(code) || (light && BAD_OUTPUT_CODES.has(code)))) {
         work.done(BLOCKS_PHASE);
         step(`Question composée ${i + 1} ignorée : ${why.slice(0, 140)}`, 0);
         return { block: null, why, cause };
@@ -602,7 +610,7 @@ async function buildBlock(slot: BlockSlot, i: number, n: number, plan: BlockPlan
       continue;
     }
     const issues = [...await runCodeParts(b, plan.codeLanguage)];
-    const judged = await judgeBlock(b, passages, plan.codeLanguage);
+    const judged = light ? null : await judgeBlock(b, passages, plan.codeLanguage);
     if (judged) issues.push(...judged);
     if (!issues.length) {
       work.done(BLOCKS_PHASE);
@@ -659,7 +667,7 @@ async function separateBlocks(built: Map<number, ExamBlock>, slotAt: Map<number,
     const r = await buildBlock(slotAt.get(i)!, i, n, plan, { ...ctx, others }, step, work, `elle reprenait le sujet d'une autre question de l'examen (« ${other.slice(0, 120)} ») : prends un autre sujet de ce thème.`);
     const still = r.block ? findOverlaps(order.map((j) => (j === i ? r.block! : built.get(j)!))).some((v) => v.block === x || v.other === x) : true;
     if (r.block && !still) built.set(i, r.block);
-    else step(`⚠ Question composée ${x + 1} gardée telle quelle : sa nouvelle version ${r.block ? "recouvre encore une autre question" : "n'a pas passé la vérification"}`, 0);
+    else step(`⚠ Question composée ${x + 1} gardée telle quelle : sa nouvelle version ${r.block ? "recouvre encore une autre question" : genLightEnabled() ? "n'a pas pu être rédigée" : "n'a pas passé la vérification"}`, 0);
   }
 }
 
@@ -771,8 +779,8 @@ export async function generateBlockExam(
   }
   await separateBlocks(built, slotAt, n, plan, ctx, step, work);
   const blocks = fitToTotal([...built.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => b), plan.totalPoints);
-  if (!blocks.length) throw new Error(`Aucune question composée n'a passé la vérification${failed[0]?.why ? ` (${failed[0].why.slice(0, 200)})` : ""}.`);
-  if (blocks.length < n) step(`⚠ ${blocks.length}/${n} questions composées livrées : ${n - blocks.length} rejetée(s) après ${ATTEMPTS} versions.`, 0);
+  if (!blocks.length) throw new Error(`Aucune question composée ${genLightEnabled() ? "n'a pu être rédigée" : "n'a passé la vérification"}${failed[0]?.why ? ` (${failed[0].why.slice(0, 200)})` : ""}.`);
+  if (blocks.length < n) step(`⚠ ${blocks.length}/${n} questions composées livrées : ${n - blocks.length} rejetée(s) après ${genLightEnabled() ? LIGHT_ATTEMPTS : ATTEMPTS} versions.`, 0);
   step(phaseLine(BLOCKS_PHASE, Date.now() - tBlocks), 0);
 
   const lost = failed.filter((f) => !built.has(f.i)).sort((a, b) => a.i - b.i);
@@ -797,6 +805,8 @@ export async function generateBlockExam(
 /** « 4/4 questions composées vérifiées à l'aveugle », ou, quand une question manque, « 4 questions composées sur 5 demandées, … ». */
 export function blocksSummary(count: number, requested: number, verified: number): string {
   const qs = (n: number) => `${n} question${n > 1 ? "s" : ""} composée${n > 1 ? "s" : ""}`;
+  // Génération seule : aucun libellé de vérification (décision de Ben du 06/12/2026).
+  if (genLightEnabled()) return count >= requested ? qs(count) : `${qs(count)} sur ${requested} demandées`;
   if (count >= requested) return `${verified}/${count} questions composées vérifiées à l'aveugle`;
   return `${qs(count)} sur ${requested} demandées, ${verified} vérifiée${verified > 1 ? "s" : ""} à l'aveugle`;
 }

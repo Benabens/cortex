@@ -4,11 +4,11 @@ import { completeText, extractJson } from "@/lib/llm";
 import { coursePaths } from "@/lib/courses";
 import { liveSourceHref, sourceHref } from "@/lib/deeplink";
 import { renderExamPages } from "@/lib/exam-index";
-import { generateQcmBatch, shownExplanation, verifyQcmBatch } from "@/lib/qcm";
+import { generateQcmBatch, qcmDeterministicChecks, shownExplanation, verifyQcmBatch, type QcmItem } from "@/lib/qcm";
 import path from "node:path";
 import { storage } from "@/lib/storage";
 import { listExamSourceRows } from "@/lib/sources";
-import { verifyLabelsHidden } from "@/lib/verif-switches";
+import { genLightEnabled, verifyLabelsHidden } from "@/lib/verif-switches";
 
 /**
  * RÉVISION (générique, additif) — banque EXHAUSTIVE de toutes les vraies questions des finals
@@ -204,6 +204,20 @@ export async function bankQuestions(kind?: Kind): Promise<BankQuestion[]> {
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
 /**
+ * Génération seule (lib/verif-switches) : les QCM du parcours ne repassent pas à la vérification à
+ * l'aveugle (ses contrôles sans modèle restent), les ouvertes ne passent pas l'audit de l'architecte, et la ligne porte la marque
+ * « light » (aucun libellé de vérification). Sinon, la chaîne d'avant.
+ */
+const vetQcm = async (items: QcmItem[]): Promise<QcmItem[]> => {
+  if (!genLightEnabled()) return verifyQcmBatch(items, () => {}).catch(() => items);
+  qcmDeterministicChecks(items, () => {});
+  return items;
+};
+const qcmMark = (it: QcmItem): [number | null, string | null] => (genLightEnabled() ? [null, "light"] : [it.verified ?? null, it.verified === 1 ? "qcm-blind-verify" : null]);
+const openMark = (): [number | null, string] => (genLightEnabled() ? [null, "light"] : [1, "architect"]);
+const auditRounds = () => (genLightEnabled() ? 0 : 1);
+
+/**
  * Génère un PARCOURS de questions NEUVES couvrant TOUT le programme (chaque sujet ≥ 1 QCM) à la
  * proportion réelle des finals (sujet fréquent → plus de questions). Réutilise l'architecte QCM
  * (distracteurs = idées fausses, vérif à l'aveugle) + l'architecte ouvert. Persiste dans revision_plan.
@@ -246,7 +260,7 @@ export async function buildParcours(opts: { budgetQcm?: number; budgetOpen?: num
     try {
       const topicsArg = chunk.map((t) => ({ label: t, method: null }));
       let items = await generateQcmBatch(topicsArg, chunk.length, () => {});
-      try { items = await verifyQcmBatch(items, () => {}); } catch {}
+      items = await vetQcm(items);
       const kept = items.slice(0, chunk.length);
       for (let j = 0; j < kept.length; j++) {
         const it = kept[j];
@@ -255,7 +269,7 @@ export async function buildParcours(opts: { budgetQcm?: number; budgetOpen?: num
         const tp = chunk[j] ?? it.topic;
         const optStr = (it.options ?? []).map((o, k) => `${LETTERS[k]}) ${o}`).join("\n");
         const correct = (it.correct ?? []).map((c) => LETTERS[c] ?? "?").join(", ");
-        await q.run(`INSERT INTO revision_plan (kind, topic, lecture_rank, statement, options, correct, misconceptions, explanation, verified, verify_method) VALUES ('qcm',?,?,?,?,?,?,?,?,?)`, tp, rank.get(tp) ?? null, it.stem, optStr, correct, JSON.stringify(it.misconceptions ?? []), it.explanation ?? null, it.verified ?? null, it.verified === 1 ? "qcm-blind-verify" : null);
+        await q.run(`INSERT INTO revision_plan (kind, topic, lecture_rank, statement, options, correct, misconceptions, explanation, verified, verify_method) VALUES ('qcm',?,?,?,?,?,?,?,?,?)`, tp, rank.get(tp) ?? null, it.stem, optStr, correct, JSON.stringify(it.misconceptions ?? []), it.explanation ?? null, ...qcmMark(it));
         nq++;
       }
     } catch (e) { step(`Lot QCM ignoré (${(e as Error).message.slice(0, 40)})`, prog); }
@@ -274,8 +288,8 @@ export async function buildParcours(opts: { budgetQcm?: number; budgetOpen?: num
     step(`Parcours ouvertes : ${tp} (${i + 1}/${openTarget.length})`, 62 + Math.round((i / Math.max(1, openTarget.length)) * 35));
     try {
       const a = archs[i % archs.length];
-      const r = await architectQuestion(a, tp, 15, { maxRounds: 1 });
-      await q.run(`INSERT INTO revision_plan (kind, topic, lecture_rank, statement, solution, verified, verify_method) VALUES ('open',?,?,?,?,?,?)`, tp, rank.get(tp) ?? null, r.q.statement_tex, r.q.solution_tex, 1, "architect");
+      const r = await architectQuestion(a, tp, 15, { maxRounds: auditRounds() });
+      await q.run(`INSERT INTO revision_plan (kind, topic, lecture_rank, statement, solution, verified, verify_method) VALUES ('open',?,?,?,?,?,?)`, tp, rank.get(tp) ?? null, r.q.statement_tex, r.q.solution_tex, ...openMark());
       no++;
     } catch (e) { step(`Ouverte ${tp} ignorée (${(e as Error).message.slice(0, 40)})`, 70); }
   }
@@ -440,7 +454,7 @@ export async function extendParcours(opts: {
       try {
         const guidance = guidanceFor(t, covered);
         let items = await generateQcmBatch([{ label: t.label, method: null }], batch, () => {}, t.label, guidance);
-        try { items = await verifyQcmBatch(items, () => {}); } catch {}
+        items = await vetQcm(items);
         let inserted = 0;
         for (const it of items) {
           if (!it.stem || !(it.options ?? []).length || it.rejected) continue;
@@ -448,7 +462,7 @@ export async function extendParcours(opts: {
           if (coveredSets.some((c) => jaccard(c, st) > 0.72)) continue; // quasi-doublon → skip
           const optStr = (it.options ?? []).map((o, k) => `${LETTERS[k]}) ${o}`).join("\n");
           const correct = (it.correct ?? []).map((c) => LETTERS[c] ?? "?").join(", ");
-          await q.run(`INSERT INTO revision_plan (kind, topic, lecture_rank, statement, options, correct, misconceptions, explanation, verified, verify_method) VALUES ('qcm',?,?,?,?,?,?,?,?,?)`, t.label, t.rank, it.stem, optStr, correct, JSON.stringify(it.misconceptions ?? []), it.explanation ?? null, it.verified ?? null, it.verified === 1 ? "qcm-blind-verify" : null);
+          await q.run(`INSERT INTO revision_plan (kind, topic, lecture_rank, statement, options, correct, misconceptions, explanation, verified, verify_method) VALUES ('qcm',?,?,?,?,?,?,?,?,?)`, t.label, t.rank, it.stem, optStr, correct, JSON.stringify(it.misconceptions ?? []), it.explanation ?? null, ...qcmMark(it));
           covered.push(it.stem); coveredSets.push(st);
           inserted++; qThis++; qcmAdded++; need--;
           if (need <= 0) break;
@@ -463,10 +477,10 @@ export async function extendParcours(opts: {
       try {
         const a = archs[(ti + k) % archs.length];
         const focus = t.weak ? `${t.label} — insiste sur : ${t.weak.slice(0, 240)}` : t.label;
-        const r = await architectQuestion(a, focus, 15, { maxRounds: 1 });
+        const r = await architectQuestion(a, focus, 15, { maxRounds: auditRounds() });
         const st = tokens(r.q.statement_tex ?? "");
         if (coveredSets.some((c) => jaccard(c, st) > 0.72)) continue;
-        await q.run(`INSERT INTO revision_plan (kind, topic, lecture_rank, statement, solution, verified, verify_method) VALUES ('open',?,?,?,?,?,?)`, t.label, t.rank, r.q.statement_tex, r.q.solution_tex, 1, "architect");
+        await q.run(`INSERT INTO revision_plan (kind, topic, lecture_rank, statement, solution, verified, verify_method) VALUES ('open',?,?,?,?,?,?)`, t.label, t.rank, r.q.statement_tex, r.q.solution_tex, ...openMark());
         coveredSets.push(st); oThis++; openAdded++;
       } catch (e) { step(`  ${t.label} : ouverte ignorée (${(e as Error).message.slice(0, 40)})`, baseProg); }
     }

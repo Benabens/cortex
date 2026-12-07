@@ -4,7 +4,7 @@
  * remplace partout (support@… le jour où le domaine reçoit du courrier). Les
  * pages légales de la vitrine portent la leur.
  */
-const DEFAULT_CONTACT_EMAIL = "abensur.benjamin@gmail.com";
+const DEFAULT_CONTACT_EMAIL = "support@cortexexam.com";
 
 /** Adresse simple, sans rien qui puisse déborder d'un lien `mailto:`. */
 const PLAIN_EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;

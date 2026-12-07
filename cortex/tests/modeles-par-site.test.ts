@@ -10,6 +10,8 @@
  *    « une aide ne part jamais sur Opus » a coûté deux corrigés faux le 22/11 ;
  *  - les sites mécaniques demandent « sonnet », les sites difficiles « opus » ;
  *  - la grille de prix connaît Opus 5.5 et Sonnet 5.5 (sinon : tarif le plus cher, surcompté).
+ *  - génération seule (CORTEX_GEN_MODE=light, 07/12) : ce que l'étudiant reçoit (indice du tuteur, fiche
+ *    de préparation d'une série) passe sur Opus ; un appel « sonnet » sans effort part à l'effort bas.
  *
  * Seam : lib/llm complete() sur le provider anthropic, faux /v1/messages en SSE. Aucun appel réel.
  */
@@ -149,7 +151,7 @@ test("une aide mécanique (analyse d'un point faible) reste sur Sonnet, même si
 const MECHANICAL = [
   "lib/qcm-facts.ts", "lib/intake.ts", "lib/course-plan.ts", "lib/exam-dna.ts", "lib/exam-index.ts",
   "lib/program.ts", "lib/conversation-mining.ts", "app/api/weaknesses/analyze/route.ts",
-  "lib/format.ts", "lib/revision.ts",
+  "lib/format.ts", "lib/revision.ts", "lib/method/figure.ts",
 ];
 /** Sites DIFFICILES : rédaction, correction, vérification. */
 const HARD = ["lib/drill.ts", "lib/check-solution.ts", "lib/qcm.ts", "lib/verify.ts", "lib/blocks.ts", "lib/labs.ts", "lib/exam.ts"];
@@ -165,6 +167,14 @@ test("classement des sites : le mécanique demande sonnet, le difficile opus", (
   // architect : P1-P3 difficiles, l'identification d'une image mécanique ; qcm-evidence : le second
   // regard hors cours est un classement, la réécriture des explications une rédaction ; light-review
   // (génération seule) : le signalement d'ambiguïté est léger, la réécriture de l'énoncé une rédaction.
+  // Génération seule : l'indice et la fiche de préparation sont du contenu rendu, écrits par Opus ;
+  // sans l'interrupteur, Sonnet comme avant.
+  for (const f of ["lib/method/tutor.ts", "lib/method/series-prep.ts"]) {
+    const src = fs.readFileSync(path.join(root, f), "utf8");
+    assert.match(src, /genLightEnabled\(\)/, `${f} suit CORTEX_GEN_MODE`);
+    assert.match(src, /"opus"/, `${f} : Opus en génération seule`);
+    assert.match(src, /"sonnet"/, `${f} : Sonnet sans l'interrupteur`);
+  }
   for (const f of ["lib/architect.ts", "lib/qcm-evidence.ts", "lib/light-review.ts"]) {
     const src = fs.readFileSync(path.join(root, f), "utf8");
     assert.match(src, /model: "opus"/);
@@ -217,4 +227,22 @@ test("effort par étape : LLM_EFFORT_BY_SITE règle un seul site et passe avant 
     if (prev.by === undefined) delete process.env.LLM_EFFORT_BY_SITE; else process.env.LLM_EFFORT_BY_SITE = prev.by;
     if (prev.hard === undefined) delete process.env.LLM_HARD_EFFORT; else process.env.LLM_HARD_EFFORT = prev.hard;
   }
+});
+
+test("génération seule : un appel « sonnet » sans effort part à l'effort bas ; un effort demandé est gardé ; Opus n'est pas touché", async () => {
+  reply = "ok";
+  const { complete } = await import("../lib/llm");
+  const { runWithCourse } = await import("../db/client");
+  process.env.CORTEX_GEN_MODE = "light";
+  try {
+    await runWithCourse("cs-202", async () => {
+      await complete({ prompt: "Classe ce document", model: "sonnet" });
+      await complete({ prompt: "Classe ce document", model: "sonnet", effort: "medium" });
+      await complete({ prompt: "Énoncé", model: "opus" });
+    });
+  } finally { delete process.env.CORTEX_GEN_MODE; }
+  assert.deepEqual(bodies.map((b) => [b.model, b.output_config?.effort]), [["claude-sonnet-5-5", "low"], ["claude-sonnet-5-5", "medium"], ["claude-sonnet-5", undefined]]);
+  bodies.length = 0;
+  await runWithCourse("cs-202", () => complete({ prompt: "Classe ce document", model: "sonnet" }));
+  assert.equal(bodies[0].output_config?.effort, undefined, "sans l'interrupteur, rien ne change");
 });

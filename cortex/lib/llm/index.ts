@@ -15,6 +15,7 @@ import { LlmError, type CompleteRequest, type CompleteResult, type LlmProvider }
 import { assertLlmAuthorized, currentLlmProof } from "./authorization";
 import { OWN_LLM_CODES } from "./errors";
 import { reportFailure } from "@/lib/failure-report";
+import { genLightEnabled } from "@/lib/verif-switches";
 
 /**
  * Point d'entrée UNIQUE des appels LLM de l'app.
@@ -95,6 +96,9 @@ async function completeWith(provider: LlmProvider, req: CompleteRequest): Promis
   if (req.assist && isPaidProvider(provider.name)) {
     req = { ...req, model: req.model === "opus" || req.model === "haiku" ? req.model : "sonnet", maxTokens: Math.min(req.maxTokens ?? assistMaxTokens(), ASSIST_MAX_TOKENS_CAP) };
   }
+  // Génération seule (lib/verif-switches) : un appel mécanique (Sonnet) sans effort demandé part à
+  // l'effort bas, pas au défaut du modèle (« high » sur Sonnet 5.5).
+  if (genLightEnabled() && req.model === "sonnet" && !req.effort) req = { ...req, effort: "low" };
   const model = req.model ?? "opus";
   const labels = { provider: provider.name, model };
   await assertLlmAuthorized();
@@ -219,6 +223,8 @@ export async function completeText(req: CompleteRequest): Promise<string> {
 
 /** Nombre d'essais par défaut de completeJson (le premier compris). */
 export const JSON_ATTEMPTS = 3;
+/** Essais d'un appel JSON en génération seule (CORTEX_GEN_MODE=light) : le premier et UNE nouvelle tentative. */
+export const LIGHT_JSON_ATTEMPTS = 2;
 
 /** Motif de rejet d'une réponse, ou null si elle n'est pas en cause (erreur du fournisseur). */
 function rejection(e: unknown): { reason: string; truncated: boolean } | null {
@@ -252,7 +258,8 @@ export async function completeJson<T = unknown>(
     onTruncated?: (req: CompleteRequest) => CompleteRequest | null;
   } = {},
 ): Promise<T> {
-  const attempts = Math.max(1, opts.attempts ?? JSON_ATTEMPTS);
+  // Génération seule : une sortie illisible n'est redemandée qu'une fois (deux essais en tout).
+  const attempts = Math.max(1, Math.min(opts.attempts ?? JSON_ATTEMPTS, genLightEnabled() ? LIGHT_JSON_ATTEMPTS : Infinity));
   let cur = req;
   let shrunk = false;
   let last = "";

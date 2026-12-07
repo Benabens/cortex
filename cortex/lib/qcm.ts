@@ -2854,6 +2854,8 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
    * imparfaite, vérifiée, vaut mieux qu'une place remboursée.
    */
   const repairResidue = async () => {
+    // Génération seule : aucune seconde rédaction ; les options répétées passent au contrôle final (sans modèle).
+    if (light) return;
     const over = overTrivialBudget(all);
     const flagged = all.filter((it) => duplicateOptionIndices(it.options, it.correct).length || (over && !!it.trivialDistractors?.length));
     if (!flagged.length) return;
@@ -2872,7 +2874,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
       all[all.indexOf(it)] = r;
       fixed++;
     });
-    step(`Contrôle final : ${flagged.length} QCM à distracteurs encore éliminables ou options répétées → ${fixed} corrigé(s)${light ? "" : ", revérifiés à l'aveugle"}`, 81);
+    step(`Contrôle final : ${flagged.length} QCM à distracteurs encore éliminables ou options répétées → ${fixed} corrigé(s), revérifiés à l'aveugle`, 81);
   };
   /** Le fait de `it` est-il déjà testé par une question de l'examen ? */
   const factTaken = (it: QcmItem) => !!it.factId && all.some((x) => x !== it && x.factId === it.factId);
@@ -2976,8 +2978,10 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     // texte — une raison par distracteur réel, aucune orpheline ; les seules cases vides (option
     // remplacée sans raison rendue, raison effacée par le filet) sont écrites en UN appel groupé.
     // L'explication est ensuite réassemblée depuis les options réelles : rien d'autre n'y entre.
+    // Génération seule : aucun appel ici ; une justification incomplète garde ses raisons écrites, une
+    // explication hors options est réduite à la justification de la clé (sans modèle).
     const gaps = finalPhaseExhausted() ? [] : all.filter((it) => !!it.rationale && !rationaleCheck(it.rationale, it.options.length, it.correct).ok);
-    const filling = gaps.length
+    const filling = gaps.length && !light
       ? coursePassages([...new Set(gaps.map((it) => it.topic).filter(Boolean))]).catch(() => []).then((passages) => writeJustifications(gaps.map((it): JustificationTarget => {
         const c = rationaleCheck(it.rationale, it.options.length, it.correct);
         return { ...it, key: it.rationale!.key, wrong: it.rationale!.wrong, want: { key: !c.key, options: c.missing } };
@@ -2993,11 +2997,13 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
         syncExplanation(it);
         if (rationaleCheck(it.rationale, it.options.length, it.correct).ok) complete++;
       });
-      step(`Contrôle final : ${gaps.length} justification(s) incomplète(s) → ${complete} complétée(s) case par case${complete < gaps.length ? `, ${gaps.length - complete} limitée(s) aux raisons écrites` : ""}`, 81);
+      step(light
+        ? `Contrôle final : ${gaps.length} justification(s) incomplète(s) → limitée(s) aux raisons écrites`
+        : `Contrôle final : ${gaps.length} justification(s) incomplète(s) → ${complete} complétée(s) case par case${complete < gaps.length ? `, ${gaps.length - complete} limitée(s) aux raisons écrites` : ""}`, 81);
     }
     if (flagged.length) {
-      const passages = await coursePassages([...new Set(flagged.map((x) => x.it.topic).filter(Boolean))]).catch(() => []);
-      const rewritten = await rewriteExplanationsOnOptions(
+      const passages = light ? [] : await coursePassages([...new Set(flagged.map((x) => x.it.topic).filter(Boolean))]).catch(() => []);
+      const rewritten: (string | null | undefined)[] = light ? [] : await rewriteExplanationsOnOptions(
         flagged.map(({ it, issue }) => ({ stem: it.stem, options: it.options, correct: it.correct, explanation: it.explanation, issue: describeExplanationIssue(issue!) })),
         languageName(shared.language ?? examLanguageFor(currentCourse()))[1],
         passages,
@@ -3014,7 +3020,9 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
         const short = keyOnlyExplanation(it.explanation ?? "");
         if (short) { it.explanation = short; trimmed++; }
       });
-      step(`Contrôle final : ${flagged.length} explication(s) réfutant des options absentes ou trop nombreuses → ${fixed} réécrite(s) sur les options réelles${trimmed ? `, ${trimmed} réduite(s) à la justification de la clé` : ""}`, 81);
+      step(light
+        ? `Contrôle final : ${flagged.length} explication(s) réfutant des options absentes ou trop nombreuses → ${trimmed} réduite(s) à la justification de la clé`
+        : `Contrôle final : ${flagged.length} explication(s) réfutant des options absentes ou trop nombreuses → ${fixed} réécrite(s) sur les options réelles${trimmed ? `, ${trimmed} réduite(s) à la justification de la clé` : ""}`, 81);
     }
     // 5. L'étiquette de notion a-t-elle un appui lexical dans ce que la question teste (fait source,
     // bonne réponse, explication) ? Sans appel au modèle : recalée sur le libellé du programme le

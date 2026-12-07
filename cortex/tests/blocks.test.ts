@@ -851,3 +851,32 @@ test("C × banque d'exercices (MATH-232, 02/12) : le titre d'une question n'est 
     assert.equal(exam.blocks[0].title, expected, `titre recopié du concepteur : ${title}`);
   }
 });
+
+test("C × génération seule (CORTEX_GEN_MODE=light) : aucun juge, une rédaction par question, aucune marque « vérifié »", async () => {
+  const id = await compositeCourse(2);
+  script = {
+    "Ethical theories": [block("A", [scq("A"), short("A"), code("[1, 2]")], "NARROW: a feedback loop is always positive.")],
+    "Keyword filtering": [block("B", [scq("B"), short("B"), code("[1, 2]")])],
+  };
+  const { runWithCourse } = await import("../db/client");
+  const { generateMockExam } = await import("../lib/mock-exam");
+  const { getBlockExam } = await import("../lib/blocks");
+  judged.length = 0;
+  prompts.length = 0;
+  process.env.CORTEX_GEN_MODE = "light";
+  try {
+    const r = await runWithCourse(id, () => generateMockExam({}));
+    assert.equal(r.produced, 2);
+    assert.equal(judged.length, 0, "aucun appel du juge");
+    assert.equal(prompts.length, 2, "une rédaction par question");
+    const exam = (await runWithCourse(id, () => getBlockExam(r.id, true)))!;
+    assert.ok(exam.blocks.some((b) => /NARROW/.test(b.scenario)), "aucun juge ne fait refaire la question");
+    const { q } = await import("../db/q");
+    const marks = await runWithCourse(id, async () => ({
+      blocks: await q.all<{ verified: number | null }>(`SELECT verified FROM exam_blocks WHERE exam_id = ?`, r.id),
+      summary: (await q.get<{ verify_summary: string | null }>(`SELECT verify_summary FROM exams WHERE id = ?`, r.id))?.verify_summary ?? "",
+    }));
+    assert.ok(marks.blocks.every((b) => b.verified == null), JSON.stringify(marks.blocks));
+    assert.doesNotMatch(marks.summary, /vérifi|aveugle/i, marks.summary);
+  } finally { delete process.env.CORTEX_GEN_MODE; }
+});

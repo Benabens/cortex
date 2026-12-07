@@ -39,6 +39,8 @@ let solution = SOLUTION;
 /** Index (dans la liste) des QCM signalés : option défendable (1) ou énoncé ambigu. */
 let flagQcm: (n: number) => { index: number; ambiguous: boolean; defensible_options: number[]; hint: string }[] = () => [];
 let designed = 0;
+/** Les QCM conçus répètent un distracteur et réfutent une option absente (contrôles sans modèle). */
+let flawedQcm = false;
 /** La passe légère répond en erreur (fournisseur indisponible). */
 let lightDown = false;
 
@@ -88,9 +90,12 @@ function answer(kind: string, raw: string): unknown {
         const g = ++designed;
         return {
           topic: subjects[i] ?? `Notion ${g}`, type: "scq", stem: `Question ${g} : que dit le cours sur la notion ${g} ?`,
-          options: [`Affirmation juste ${g}.`, `Affirmation inversée ${g}.`, `Affirmation à une condition près ${g}.`, `Affirmation mal attribuée ${g}.`],
+          options: [`Affirmation juste ${g}.`, `Affirmation inversée ${g}.`, flawedQcm ? `Affirmation inversée ${g}.` : `Affirmation à une condition près ${g}.`, `Affirmation mal attribuée ${g}.`],
           correct: [0], misconceptions: ["", "[inversion] x", "[condition] x", "[attribution] x"],
-          explanation: "La bonne réponse reprend le cours ; les autres le déforment.", source_fact: "Équité des modèles, faux positifs.",
+          explanation: flawedQcm
+            ? "La bonne réponse reprend le cours. L'option qui affirme que le chiffrement homomorphe protège les données biométriques est fausse."
+            : "La bonne réponse reprend le cours ; les autres le déforment.",
+          source_fact: "Équité des modèles, faux positifs.",
         };
       }) };
     }
@@ -147,6 +152,7 @@ beforeEach(() => {
   flagQcm = () => [];
   solution = SOLUTION;
   designed = 0;
+  flawedQcm = false;
   lightDown = false;
   process.env.CORTEX_GEN_MODE = "light";
 });
@@ -331,4 +337,13 @@ test("QCM en mode light : une option défendable est reformulée par UN appel Op
   assert.equal(of("verify").length, 0, `la réécriture n'est pas revérifiée : ${summary()}`);
   const rewritten = items.filter((it) => it.options.some((o) => /reformulée/.test(o)));
   assert.equal(rewritten.length, 1, JSON.stringify(items.map((it) => it.options)));
+});
+
+test("QCM en mode light : options répétées et explication hors options → aucun appel de réparation ni de réécriture", async () => {
+  flawedQcm = true;
+  const { r } = await qcmExam(8);
+  assert.ok(r.count >= 1, summary());
+  const opus = calls.filter((c) => c.model === "claude-opus-5-5").map((c) => c.kind);
+  assert.deepEqual([...new Set(opus)], ["qcm-design"], `Opus ne fait que rédiger : ${summary()}`);
+  assert.equal(of("light-qcm").length, 1, summary());
 });

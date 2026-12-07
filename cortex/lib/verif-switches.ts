@@ -33,21 +33,33 @@
  *    effort low, lib/light-review) qui signale une hypothèse manquante, deux options défendables
  *    d'un QCM et les doublons ; si elle signale, UN appel Opus (effort medium) écrit l'hypothèse ou
  *    reformule l'option, sans retrait ni deuxième passe. Examen, QCM (fermées et ouvertes) et
- *    exercice seul ; le drill et check_answer gardent leurs interrupteurs. Prime sur
- *    CORTEX_KEYS_CONFIRMED et CORTEX_VERIFY_V2 pour ces trois générations. Absent : rien ne change.
+ *    exercice seul. Prime sur CORTEX_KEYS_CONFIRMED et CORTEX_VERIFY_V2 pour ces trois générations.
+ *    Étendu à TOUT site qui appelle un modèle (décision de Ben du 07/12/2026, « Opus only pour la gen,
+ *    le reste on s'en pète ») :
+ *     - contenu rendu à l'étudiant = UN appel Opus, une passe : drill et check_answer (prime sur
+ *       CORTEX_DRILL_REVIEW et CORTEX_CHECK_REVIEW : plus de re-résolution ni de contrôle), indice du
+ *       tuteur, fiche de préparation d'une série ; exercice Labs comme l'exercice seul (passe légère,
+ *       plus de vérification à l'aveugle ni de régénération) ; questions composées sans juge, une
+ *       version de plus seulement si l'exécution du code la rejette ; QCM sans seconde réparation des
+ *       distracteurs ni réécriture des explications au contrôle final ; parcours de révision sans
+ *       vérification ni audit ;
+ *     - mécanique (plan, format, index, classement, point faible, schéma…) = Sonnet ou Haiku, une
+ *       passe ; un appel « sonnet » sans effort demandé part à l'effort bas (lib/llm) ;
+ *     - une sortie JSON illisible n'est redemandée qu'une fois (deux essais au lieu de trois).
+ *    Absent : rien ne change.
  *    Libellés (décision de Ben du 06/12/2026) : en mode light, AUCUN libellé de vérification, nulle
  *    part (ni « vérifié », ni « relu », ni « non vérifié », ni « prouvé ») : app, PDF, connecteur
  *    MCP, exports. Voir `verifyLabelsHidden`.
  */
 
-/** Relecture de check_answer : active sauf CORTEX_CHECK_REVIEW=0. */
+/** Relecture de check_answer : active sauf CORTEX_CHECK_REVIEW=0 ; jamais en génération seule. */
 export function checkReviewEnabled(): boolean {
-  return process.env.CORTEX_CHECK_REVIEW !== "0";
+  return !genLightEnabled() && process.env.CORTEX_CHECK_REVIEW !== "0";
 }
 
-/** Relecture du drill : seulement avec CORTEX_DRILL_REVIEW=1. */
+/** Relecture du drill : seulement avec CORTEX_DRILL_REVIEW=1 ; jamais en génération seule. */
 export function drillReviewEnabled(): boolean {
-  return process.env.CORTEX_DRILL_REVIEW === "1";
+  return !genLightEnabled() && process.env.CORTEX_DRILL_REVIEW === "1";
 }
 
 /** Nouvelle vérification des examens et des QCM : seulement avec CORTEX_VERIFY_V2=1. */
@@ -60,7 +72,7 @@ export function keysConfirmedEnabled(): boolean {
   return process.env.CORTEX_KEYS_CONFIRMED === "1";
 }
 
-/** Génération seule (examen, QCM, exercice) : seulement avec CORTEX_GEN_MODE=light. */
+/** Génération seule (tout site qui appelle un modèle, voir plus haut) : seulement avec CORTEX_GEN_MODE=light. */
 export function genLightEnabled(): boolean {
   return process.env.CORTEX_GEN_MODE?.trim().toLowerCase() === "light";
 }

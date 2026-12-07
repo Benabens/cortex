@@ -5,6 +5,8 @@ import { persistExercise, type ExamQuestion, type StepCb } from "@/lib/exam";
 import { DATA_RULE, dataBlock, type CorpusItem } from "@/lib/prompt-safety";
 import { search } from "@/lib/search";
 import { verifyAndHarden, type VerifyReport } from "@/lib/verify";
+import { lightReviewExercises } from "@/lib/light-review";
+import { genLightEnabled } from "@/lib/verif-switches";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -361,7 +363,8 @@ function sanitizeLabTex(tex: string): string {
 export type LabExerciseInput = { lab?: string; topic?: string };
 
 /**
- * Génère UN exercice Labs (moule Q6 2025, contenu = le vrai code du lab), vérifié à l'aveugle,
+ * Génère UN exercice Labs (moule Q6 2025, contenu = le vrai code du lab), vérifié à l'aveugle (passe
+ * légère seulement en génération seule),
  * persisté comme exercice (2 PDF : énoncé + corrigé, sans page de garde). Tag `labs:<id>`.
  */
 export async function generateLabExercise(
@@ -382,20 +385,28 @@ export async function generateLabExercise(
   q.category = "Labs";
   q.points = 15;
 
-  step("Vérification à l'aveugle (moule Q6 + code du lab)…", 62);
   let report: VerifyReport | undefined;
-  try {
-    const v = await verifyAndHarden(
-      { title: q.concept, questions: [q] },
-      (qq, diag) => regenerateLabExercise(lab, topic, qq, diag),
-      2,
-      (m) => step(m, 75),
-      { directives: labsDirectivesBlock(), step1: labVerifyStep1(lab) }
-    );
-    q = v.spec.questions[0] ?? q;
+  if (genLightEnabled()) {
+    // Génération seule (lib/verif-switches), comme l'exercice seul : une passe légère, aucune re-résolution.
+    step("Mise au point de l'énoncé…", 62);
+    const v = await lightReviewExercises([q], (m) => step(m, 75));
+    q = v.questions[0] ?? q;
     report = v.report;
-  } catch (e) {
-    step(`Vérif interrompue : ${(e as Error).message}`, 82);
+  } else {
+    step("Vérification à l'aveugle (moule Q6 + code du lab)…", 62);
+    try {
+      const v = await verifyAndHarden(
+        { title: q.concept, questions: [q] },
+        (qq, diag) => regenerateLabExercise(lab, topic, qq, diag),
+        2,
+        (m) => step(m, 75),
+        { directives: labsDirectivesBlock(), step1: labVerifyStep1(lab) }
+      );
+      q = v.spec.questions[0] ?? q;
+      report = v.report;
+    } catch (e) {
+      step(`Vérif interrompue : ${(e as Error).message}`, 82);
+    }
   }
 
   step("Compilation du PDF (sans garde)…", 92);
