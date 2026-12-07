@@ -39,7 +39,7 @@ process.env.CORTEX_OWNER_EMAIL = "ben@example.com";
 delete process.env.CORTEX_OWNER_USER_ID;
 process.env.LLM_PROVIDER = "openai-compatible";
 process.env.LLM_API_KEY = "test";
-process.env.LLM_MODEL_OPUS = "claude-sonnet-5";
+process.env.LLM_MODEL_OPUS = "claude-sonnet-5-5";
 process.env.LLM_MAX_RETRIES = "0";
 
 const ISSUER = "https://cortex.test";

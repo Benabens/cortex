@@ -161,8 +161,10 @@ test("santé technique : composants, jobs en ce moment, latences, Sentry absent 
   expect((await page.goto("/admin/sante?p=7d"))?.status()).toBe(200);
   await expect(page.getByRole("heading", { level: 1, name: /Santé technique/ })).toBeVisible();
   const infra = page.getByRole("list", { name: "État de l'infrastructure" });
-  await expect(infra.getByRole("listitem")).toHaveCount(6);
-  await expect(infra.getByRole("button", { name: /^Source/ })).toHaveCount(6);
+  await expect(infra.getByRole("listitem")).toHaveCount(7);
+  await expect(infra.getByRole("button", { name: /^Source/ })).toHaveCount(7);
+  // Hors fournisseur anthropic (e2e), la version des modèles n'est pas lue : dite « non mesurée », jamais devinée.
+  await expect(infra.getByRole("listitem").filter({ hasText: "Version des modèles" })).toContainText("non mesurée");
   await expect(page.getByLabel("Jobs en ce moment").getByRole("button", { name: /^Source/ })).toHaveCount(6);
   for (const name of ["Jobs terminés", "Latence du modèle (p95)", "Par type de job", "Latence par site d'appel", "Erreurs (Sentry)", "Déploiement"]) {
     await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
@@ -182,7 +184,7 @@ test("alertes : règles avec leur état, une règle coupée se garde, retour aux
   for (const name of ["E-mails", "Envois", "Règles"]) await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
   // Rien d'imposé : sans OPS_DIGEST_ENABLED, les e-mails sont coupés.
   await expect(page.getByText("E-mails coupés : rien ne part")).toBeVisible();
-  await expect(page.getByRole("switch", { name: /Règle active/ })).toHaveCount(10);
+  await expect(page.getByRole("switch", { name: /Règle active/ })).toHaveCount(11);
   await expect(page.getByText("RESEND_API_KEY absente : aucun mail ne peut partir")).toBeVisible();
 
   // Un seuil hors bornes est refusé côté page, en nommant le champ ; rien n'est envoyé.

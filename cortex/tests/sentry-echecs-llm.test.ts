@@ -17,7 +17,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-sentry-llm-"));
 process.env.CORTEX_DATA_DIR = tmp;
 process.env.LLM_PROVIDER = "openai-compatible";
 process.env.LLM_API_KEY = "test";
-process.env.LLM_MODEL_OPUS = "claude-sonnet-5";
+process.env.LLM_MODEL_OPUS = "claude-sonnet-5-5";
 process.env.LLM_MAX_RETRIES = "1";
 process.env.LLM_RETRY_BASE_MS = "1";
 

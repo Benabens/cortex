@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 
 /** Un appel payant de `usd` dollars (Sonnet : 2 $ par MTok en entrée). */
-const spend = (usd: number) => usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5", tokensIn: usd * 500_000 });
+const spend = (usd: number) => usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5-5", tokensIn: usd * 500_000 });
 
 /** Journaux `spend_alert.account_hour` émis pendant `fn`. */
 async function hourAlerts(fn: () => Promise<unknown>): Promise<Record<string, unknown>[]> {

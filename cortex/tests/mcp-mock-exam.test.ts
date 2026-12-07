@@ -24,7 +24,7 @@ const ENV: Record<string, string> = {
   // Le devis applique le verdict de la réservation (lib/billing/limits), budget lié au revenu compris :
   // ce compte n'a que des crédits offerts, on lève le budget pour tester le format du devis.
   AI_BUDGET_MARGIN: "unlimited",
-  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_BASE_URL: "http://127.0.0.1:9/v1", LLM_MODEL_OPUS: "claude-sonnet-5",
+  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_BASE_URL: "http://127.0.0.1:9/v1", LLM_MODEL_OPUS: "claude-sonnet-5-5",
 };
 Object.assign(process.env, ENV);
 delete process.env.CORTEX_OWNER_EMAIL;

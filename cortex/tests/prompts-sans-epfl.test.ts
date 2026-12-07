@@ -21,7 +21,7 @@ process.env.CORTEX_DATA_DIR = tmp;
 // Faux fournisseur local (aucun appel payant) : il enregistre les prompts et rend des réponses fixes.
 process.env.LLM_PROVIDER = "openai-compatible";
 process.env.LLM_API_KEY = "test";
-process.env.LLM_MODEL_OPUS = "claude-sonnet-5";
+process.env.LLM_MODEL_OPUS = "claude-sonnet-5-5";
 process.env.LLM_MAX_RETRIES = "0";
 process.env.MAX_COURSES_CREATED_PER_HOUR = "unlimited";
 process.env.MAX_COURSES_PER_USER = "unlimited";

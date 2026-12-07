@@ -104,7 +104,7 @@ test("dépense : le propriétaire est exempté du plafond par compte, pas du fus
     await as(OWNER, () => usage.assertSpendCap("anthropic"));
     // 2 $ dépensés aujourd'hui par chacun : au-dessus du plafond par compte (1 $).
     for (const user of [OWNER, OTHER]) {
-      await as(user, () => usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5", tokensIn: 2 * 500_000 }));
+      await as(user, () => usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5-5", tokensIn: 2 * 500_000 }));
     }
     const logged = await authGet<{ n: number }>(`SELECT count(*) n FROM llm_usage WHERE user_id = ?`, OWNER);
     assert.equal(Number(logged?.n), 1, "le coût du propriétaire est enregistré comme d'habitude");

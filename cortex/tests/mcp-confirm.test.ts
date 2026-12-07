@@ -31,7 +31,7 @@ const ENV: Record<string, string> = {
   BILLING_ENABLED: "1", SIGNUP_FREE_CREDITS: "0", DAILY_GEN_QUOTA: "unlimited", DAILY_ASSIST_QUOTA: "unlimited",
   RATE_LIMIT_PER_USER_MIN: "unlimited", MAX_ACTIVE_JOBS: "unlimited", MCP_RATE_LIMIT_PER_MIN: "unlimited",
   CORTEX_OWNER_EMAIL: "ben@example.com",
-  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5", LLM_MAX_RETRIES: "0",
+  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5-5", LLM_MAX_RETRIES: "0",
 };
 Object.assign(process.env, ENV);
 delete process.env.CORTEX_OWNER_USER_ID;

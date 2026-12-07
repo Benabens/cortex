@@ -110,7 +110,7 @@ test("calcul du jour (lib/billing/limits) : 3 dépensés, fusible 10, 4 attendus
     await credits.addTransaction(user, 5000, "test", `test:${user}:topup`);
     await authRun(
       `INSERT INTO llm_usage (user_id, course, provider, model, tokens_in, tokens_out, cost_usd, estimated, job_id, call_site, created_at)
-       VALUES (?, 'ml', 'anthropic', 'claude-sonnet-5', 1000, 500, 3, 0, '1', 'qcm:generateBatch', ?)`, user, nowStr());
+       VALUES (?, 'ml', 'anthropic', 'claude-sonnet-5-5', 1000, 500, 3, 0, '1', 'qcm:generateBatch', ?)`, user, nowStr());
     resetSpendCache();
     const before = await credits.getBalanceCenti(user);
     // Coût attendu réservé sous verrou (active_jobs.expected_usd) : le 2e lancement voit le 1er.

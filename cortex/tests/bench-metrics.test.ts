@@ -129,9 +129,9 @@ test("performance : durées par phase, appels, réessais, tokens et coût API es
 test("performance d'un run sur l'API : tokens et coût MESURÉS par llm_usage, échecs facturés compris", () => {
   const call = { site: "generateQcmBatch", model: "opus", promptChars: 8000, systemChars: 4000, outputChars: 4000, ms: 30_000 };
   const usage = [
-    { site: "qcm:generateQcmBatch", model: "claude-sonnet-5", tokensIn: 3000, tokensOut: 9000, attempt: 1, latencyMs: 30_000, cacheRead: 1000, cacheWrite: 0, costUsd: 0.0962 },
+    { site: "qcm:generateQcmBatch", model: "claude-sonnet-5-5", tokensIn: 3000, tokensOut: 9000, attempt: 1, latencyMs: 30_000, cacheRead: 1000, cacheWrite: 0, costUsd: 0.0962 },
     // Réponse coupée (TRUNCATED) : facturée quand même, elle compte.
-    { site: "qcm:generateQcmBatch", model: "claude-sonnet-5", tokensIn: 3000, tokensOut: 16000, attempt: 1, latencyMs: 60_000, cacheRead: 0, cacheWrite: 1000, costUsd: 0.1685 },
+    { site: "qcm:generateQcmBatch", model: "claude-sonnet-5-5", tokensIn: 3000, tokensOut: 16000, attempt: 1, latencyMs: 60_000, cacheRead: 0, cacheWrite: 1000, costUsd: 0.1685 },
   ];
   const p = measureRun(run({ provider: "anthropic", calls: [call, call], usage })).perf;
   // Entrée totale = non cachée + lue + écrite dans le cache (même sens que l'estimation).

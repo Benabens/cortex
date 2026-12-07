@@ -27,7 +27,7 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-champ-absent-"));
 
 const ENV: Record<string, string> = {
   CORTEX_DATA_DIR: DATA_DIR, DB_DRIVER: "postgres", DATABASE_URL: DB_URL, MAX_COURSES_CREATED_PER_HOUR: "unlimited",
-  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5", LLM_MAX_RETRIES: "0", QCM_BATCH_CONCURRENCY: "1",
+  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5-5", LLM_MAX_RETRIES: "0", QCM_BATCH_CONCURRENCY: "1",
 };
 if (ENABLED) Object.assign(process.env, ENV);
 

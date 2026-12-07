@@ -26,7 +26,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-qcm-cle-"));
 process.env.CORTEX_DATA_DIR = tmp;
 process.env.LLM_PROVIDER = "openai-compatible";
 process.env.LLM_API_KEY = "test";
-process.env.LLM_MODEL_OPUS = "claude-sonnet-5";
+process.env.LLM_MODEL_OPUS = "claude-sonnet-5-5";
 process.env.LLM_MAX_RETRIES = "0";
 
 /** Un QCM dont la clé conçue est `options[key]`, et dont l'explication défend cette option. */

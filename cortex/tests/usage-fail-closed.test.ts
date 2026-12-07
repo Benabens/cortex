@@ -37,7 +37,7 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-const est = { provider: "anthropic", model: "claude-sonnet-5", tokensIn: 10, tokensOut: 10 };
+const est = { provider: "anthropic", model: "claude-sonnet-5-5", tokensIn: 10, tokensOut: 10 };
 
 test("base injoignable : gardé → refus ; non gardé → null (fail-open historique)", async () => {
   const { openUsage } = await import("../lib/billing/usage");

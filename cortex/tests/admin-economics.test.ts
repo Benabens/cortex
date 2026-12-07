@@ -24,12 +24,12 @@ const users = [
   user("gone"),
 ];
 const usage = [
-  row("free", "2026-12-01", "claude-sonnet-5", "exam:writeExam", 2),
-  row("packer", "2026-12-02", "claude-sonnet-5", "qcm:designQuestions", 5, 3),
+  row("free", "2026-12-01", "claude-sonnet-5-5", "exam:writeExam", 2),
+  row("packer", "2026-12-02", "claude-sonnet-5-5", "qcm:designQuestions", 5, 3),
   row("pro", "2026-12-02", "claude-opus-5-5", "exam:writeExam", 30, 2),
-  row("pro", "2026-12-03", "claude-haiku-4-5", "searchCourse", 1, 4),
+  row("pro", "2026-12-03", "claude-haiku-5-5", "searchCourse", 1, 4),
   row("owner", "2026-12-02", "claude-opus-5-5", "exam:writeExam", 50),
-  row("packer", "2026-10-01", "claude-sonnet-5", "qcm:designQuestions", 9),
+  row("packer", "2026-10-01", "claude-sonnet-5-5", "qcm:designQuestions", 9),
 ];
 const payments = [
   pay("packer", "2026-12-02", "pack", 32), pay("pro", "2026-11-20", "subscription", 26), pay("pro", "2026-12-02", "subscription", 26),
@@ -48,7 +48,7 @@ test("type d'un appel : le job qui l'a lancé (préfixe du site), sinon « hors 
 test("coût par modèle et par type, comptes clients seulement, sur la fenêtre", () => {
   const b = costBreakdown(usage, DEC, new Set(["free", "packer", "pro"]));
   assert.equal(b.total, 38, "2 + 5 + 30 + 1 ; le propriétaire et octobre à part");
-  assert.deepEqual(b.byModel.map((x) => [x.key, x.usd, x.calls]), [["claude-opus-5-5", 30, 2], ["claude-sonnet-5", 7, 4], ["claude-haiku-4-5", 1, 4]]);
+  assert.deepEqual(b.byModel.map((x) => [x.key, x.usd, x.calls]), [["claude-opus-5-5", 30, 2], ["claude-sonnet-5-5", 7, 4], ["claude-haiku-5-5", 1, 4]]);
   assert.deepEqual(b.byType.map((x) => [x.key, x.usd]), [["exam", 32], ["qcm", 5], ["hors job", 1]]);
   assert.equal(b.byModel[0].share, 30 / 38);
   assert.deepEqual([b.accounts, b.perAccount], [3, 12.67], "coût par compte client qui a consommé : 38 / 3");
@@ -98,7 +98,7 @@ test("comptes : encaissé et coût depuis toujours ; ceux qui ont payé et coût
   const heavy = accountsEconomics(
     [...users, user("burner"), user("packer2")],
     [...payments, pay("packer2", "2026-12-01", "pack", 3)],
-    [...usage, row("burner", "2026-12-01", "claude-opus-5-5", "exam:writeExam", 400), row("packer2", "2026-12-01", "claude-sonnet-5", "qcm:x", 9)],
+    [...usage, row("burner", "2026-12-01", "claude-opus-5-5", "exam:writeExam", 400), row("packer2", "2026-12-01", "claude-sonnet-5-5", "qcm:x", 9)],
   );
   assert.deepEqual(heavy.slice(0, 2).map((x) => [x.userId, x.losing, x.marginUsd]), [["packer2", true, -6], ["burner", false, -400]]);
   assert.equal(a.find((x) => x.userId === "gone")!.plan, "lapsed");

@@ -103,7 +103,7 @@ test("plafond de dépense PAR UTILISATEUR : compte au-delà → SPEND_CAP ; un a
   process.env.SPEND_CAP_PER_USER_USD = "1"; // 1 $/user/jour
   // gros dépensier : 1 MTok in sur Sonnet (2 $/MTok) = 2 $ > 1 $
   await ctx.runWithUser("spend-big", async () => {
-    await usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5", tokensIn: 1_000_000, tokensOut: 0 });
+    await usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5-5", tokensIn: 1_000_000, tokensOut: 0 });
     assert.ok((await usage.spentTodayByUser()) >= 1);
     await assert.rejects(
       () => usage.assertSpendCap("anthropic"),
@@ -135,7 +135,7 @@ test("plafond de dépense : refusé AVANT de créer le job (spendCapGate), même
   process.env.SPEND_CAP_PER_USER_USD = "1";
   try {
     await ctx.runWithUser("spend-gate", async () => {
-      await usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5", tokensIn: 1_000_000, tokensOut: 0 });
+      await usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5-5", tokensIn: 1_000_000, tokensOut: 0 });
       const gate = await usage.spendCapGate();
       assert.ok(gate, "le plafond déjà atteint doit refuser avant même de créer le job");
       assert.equal(gate!.status, 429);

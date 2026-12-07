@@ -32,7 +32,7 @@ after(() => {
 
 type Row = [user: string, course: string, job: string | null, site: string, cost: number, estimated?: number];
 const INSERT = `INSERT INTO llm_usage (user_id, course, provider, model, tokens_in, tokens_out, cost_usd, estimated, job_id, call_site, created_at)
-  VALUES ($1,$2,'anthropic','claude-sonnet-5',1000,500,$3,$4,$5,$6,'2026-11-14 10:00:00')`;
+  VALUES ($1,$2,'anthropic','claude-sonnet-5-5',1000,500,$3,$4,$5,$6,'2026-11-14 10:00:00')`;
 
 test("costReport : agrège par job puis par type, et donne le prix minimal en crédits", async () => {
   const { authRun } = await import("../db/auth-store");

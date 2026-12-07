@@ -46,7 +46,7 @@ beforeEach(() => {
 });
 
 /** Un appel payant de `usd` dollars, daté de l'horloge courante (Sonnet : 2 $ par MTok en entrée). */
-const spend = (usd: number) => usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5", tokensIn: usd * 500_000 });
+const spend = (usd: number) => usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5-5", tokensIn: usd * 500_000 });
 const isSpendCap = (e: unknown) => (e as { code?: string }).code === "SPEND_CAP";
 
 /**
@@ -183,7 +183,7 @@ test("le seuil est signalé dès la fin de l'appel qui le franchit, sans attendr
   const sent = fakeResend(t);
   alertsConfigured();
 
-  const call = { provider: "anthropic", model: "claude-sonnet-5" };
+  const call = { provider: "anthropic", model: "claude-sonnet-5-5" };
   const pending = await usage.openUsage({ ...call, tokensIn: 0, tokensOut: 0 });
   await usage.closeUsage(pending, { ...call, tokensIn: 4_500_000 }); // 9 $
   assert.equal(sent.length, 1);
@@ -370,7 +370,7 @@ test("les deux seuils franchis d'un coup : un seul e-mail, celui du plafond atte
   alertsConfigured();
 
   // 7 $ dépensés, puis deux appels en vol estimés à 1,50 $ et 2,50 $ : 11 $, plafond dépassé d'un coup.
-  const call = { provider: "anthropic", model: "claude-sonnet-5" };
+  const call = { provider: "anthropic", model: "claude-sonnet-5-5" };
   await spend(7);
   await usage.openUsage({ ...call, tokensIn: 750_000, tokensOut: 0 });
   const second = await usage.openUsage({ ...call, tokensIn: 1_250_000, tokensOut: 0 });
@@ -392,13 +392,13 @@ test("un autre process dépasse le plafond juste après la fin d'un appel : l'ap
   fakeResend(t);
   alertsConfigured();
 
-  const call = { provider: "anthropic", model: "claude-sonnet-5" };
+  const call = { provider: "anthropic", model: "claude-sonnet-5-5" };
   const pending = await usage.openUsage({ ...call, tokensIn: 0, tokensOut: 0 });
   await usage.closeUsage(pending, { ...call, tokensIn: 500_000 }); // 1 $
   // Dépense d'un worker de job, écrite sans passer par ce process.
   await authRun(
     "INSERT INTO llm_usage (user_id, course, provider, model, cost_usd, created_at) VALUES (?,?,?,?,?,?)",
-    "autre", "cs-202", "anthropic", "claude-sonnet-5", 20, "2028-02-10 12:00:01",
+    "autre", "cs-202", "anthropic", "claude-sonnet-5-5", 20, "2028-02-10 12:00:01",
   );
   t.mock.timers.setTime(Date.UTC(2028, 1, 10, 12, 0, 5));
   await assert.rejects(() => usage.assertSpendCap("anthropic"), isSpendCap);
@@ -540,7 +540,7 @@ test("le plafond réclamé par un autre process ne couvre pas le 80 % tant que s
   });
 
   // 8,50 $ fermes et un appel en vol estimé à 2,50 $ : 110 % d'un coup.
-  const call = { provider: "anthropic", model: "claude-sonnet-5" };
+  const call = { provider: "anthropic", model: "claude-sonnet-5-5" };
   await spend(8.5);
   const inflight = await usage.openUsage({ ...call, tokensIn: 1_250_000, tokensOut: 0 });
   const first = assert.rejects(() => usage.assertSpendCap("anthropic"), isSpendCap); // réclame le 100 %, envoi en cours

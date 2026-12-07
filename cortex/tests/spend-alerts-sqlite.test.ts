@@ -34,7 +34,7 @@ test("sqlite : un seuil n'est signalé qu'une fois, même par un process neuf ou
   process.env.CORTEX_OWNER_EMAIL = "ben@exemple.test";
   const { authTx } = await import("../db/auth-store");
 
-  await usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5", tokensIn: 4_500_000 }); // 9 $
+  await usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5-5", tokensIn: 4_500_000 }); // 9 $
   // Une transaction voisine, sur la même connexion, qui finira annulée : le marqueur ne doit pas partir avec elle.
   const cancelled = authTx(async () => {
     await new Promise((r) => setTimeout(r, 30));
@@ -48,7 +48,7 @@ test("sqlite : un seuil n'est signalé qu'une fois, même par un process neuf ou
   await usage.assertSpendCap("anthropic");
   assert.equal(subjects.length, 1);
 
-  await usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5", tokensIn: 1_000_000 }); // 11 $
+  await usage.recordUsage({ provider: "anthropic", model: "claude-sonnet-5-5", tokensIn: 1_000_000 }); // 11 $
   usage.resetSpendCache();
   await assert.rejects(() => usage.assertSpendCap("anthropic"), (e: Error & { code?: string }) => e.code === "SPEND_CAP");
   usage.resetSpendCache();

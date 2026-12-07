@@ -20,7 +20,7 @@ import { duplicateOptionIndices } from "../lib/qcm-checks";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-qcm-robuste-"));
 Object.assign(process.env, {
-  CORTEX_DATA_DIR: tmp, LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5",
+  CORTEX_DATA_DIR: tmp, LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5-5",
   LLM_MAX_RETRIES: "0", MAX_COURSES_CREATED_PER_HOUR: "unlimited", MAX_COURSES_PER_USER: "unlimited",
 });
 

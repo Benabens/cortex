@@ -79,6 +79,7 @@ const snap = (extra: Partial<InfraSnapshot> = {}): InfraSnapshot => ({
   minFreeRatio: 0.1,
   backup: { day: "2026-12-06", ageMs: 3 * 3_600_000, maxMs: 30 * 3_600_000 },
   llm: true, sandbox: false, pythonWasm: true, latex: true,
+  models: { state: "ok", findings: [], checkedAt: "2026-12-06T08:00:00.000Z" },
   ...extra,
 });
 
@@ -97,4 +98,11 @@ test("infrastructure : chaque composant a un niveau, jamais deviné", () => {
   assert.equal(level(snap({ llm: false }), "llm"), "critical");
   assert.equal(level(snap({ sandbox: false, pythonWasm: false }), "sandbox"), "warning", "vérification par exécution coupée");
   assert.equal(level(snap({ latex: false }), "latex"), "critical", "plus de PDF");
+  // Version des modèles : un successeur est une attention, une liste non lue n'est pas devinée.
+  const newer = { aliases: ["haiku"], used: "claude-haiku-5-5", newer: { id: "claude-haiku-6", created_at: "2026-12-01T00:00:00Z" }, gone: false };
+  const models = infraChecks(snap({ models: { state: "ok", findings: [newer], checkedAt: "2026-12-06T08:00:00.000Z" } })).find((c) => c.key === "models");
+  assert.equal(models?.level, "warning");
+  assert.equal(models?.detail, "claude-haiku-5-5 → claude-haiku-6");
+  assert.equal(level(snap({ models: { state: "unknown", why: "liste des modèles de l'API non lue" } }), "models"), "unknown");
+  assert.equal(level(snap({ models: undefined }), "models"), "unknown");
 });

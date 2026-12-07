@@ -47,7 +47,7 @@ test("JSON : réparée par jsonrepair (guillemet non échappé), le LaTeX garde 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-examen-ecrit-fiable-"));
 Object.assign(process.env, {
   CORTEX_DATA_DIR: tmp, LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test",
-  LLM_MODEL_OPUS: "claude-sonnet-5", LLM_MAX_RETRIES: "0",
+  LLM_MODEL_OPUS: "claude-sonnet-5-5", LLM_MAX_RETRIES: "0",
 });
 const DESIGN = { misconception: "m", edge_case: "e", reasoning_chain: ["a"], bookkeeping: "b", discriminator: "d", awkward_numbers: "37", subquestion_plan: ["a"] };
 const WRITTEN = { category: "General", concept: "Arbres", statement_tex: "Énoncé.", solution_tex: "Corrigé.", points: 20 };

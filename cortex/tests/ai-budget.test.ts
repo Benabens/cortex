@@ -78,7 +78,7 @@ const reserveAssist = (user: string) => inMl(user, () => reserve.reserveGenerati
 async function spend(user: string, usd: number, daysAgo = 0) {
   await authRun(
     `INSERT INTO llm_usage (user_id, course, provider, model, tokens_in, tokens_out, cost_usd, estimated, job_id, call_site, created_at)
-     VALUES (?, 'ml', 'anthropic', 'claude-sonnet-5', 1000, 500, ?, 0, '1', 'qcm:generateBatch', ?)`,
+     VALUES (?, 'ml', 'anthropic', 'claude-sonnet-5-5', 1000, 500, ?, 0, '1', 'qcm:generateBatch', ?)`,
     user, usd, nowStr(-daysAgo * 86400_000),
   );
 }

@@ -23,7 +23,7 @@ import { finishCheckJob } from "./helpers/check-job";
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-tutor-"));
 const ENV: Record<string, string> = {
   CORTEX_DATA_DIR: DATA_DIR, DB_DRIVER: "postgres", DATABASE_URL: "pglite://memory", MCP_ENABLED: "1", AUTH_URL: "https://cortex.test",
-  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5", LLM_MODEL_SONNET: "claude-sonnet-5", LLM_MAX_RETRIES: "0",
+  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5-5", LLM_MODEL_SONNET: "claude-sonnet-5-5", LLM_MAX_RETRIES: "0",
   // Aucune place pour un worker détaché : la correction reste en file et le test l'exécute lui-même.
   MAX_GLOBAL_ASSIST_JOBS: "0", MAX_GLOBAL_JOBS: "0", CORTEX_CHECK_REVIEW: "0",
 };

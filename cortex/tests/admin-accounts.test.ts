@@ -15,7 +15,7 @@ const user = (id: string, extra: Partial<FactUser> = {}): FactUser => ({
   internal: false, owner: false, mcp: false, country: "CH", plan: null, lastActiveAt: d("2026-12-01"), firstGenerationAt: null, ...extra,
 });
 const pay = (userId: string, day: string, kind: "pack" | "subscription", netUsd: number): FactPayment => ({ userId, kind, paidAt: d(day), grossUsd: netUsd + 2, netUsd });
-const usageRow = (userId: string, day: string, usd: number): UsageRow => ({ userId, day: d(day), model: "claude-sonnet-5", site: "exam:writeExam", usd, calls: 1 });
+const usageRow = (userId: string, day: string, usd: number): UsageRow => ({ userId, day: d(day), model: "claude-sonnet-5-5", site: "exam:writeExam", usd, calls: 1 });
 
 const facts = {
   users: [

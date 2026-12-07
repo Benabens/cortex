@@ -8,7 +8,7 @@ import { LlmError } from "../lib/llm/types";
 /**
  * Teste le provider anthropic contre un stub /v1/messages en SSE (le provider
  * streame toujours, comme l'historique exam.ts callClaude) : modèle par défaut
- * claude-opus-4-8, output_config json_schema, thinking adaptive, ordre
+ * claude-opus-5-5, output_config json_schema, thinking adaptive, ordre
  * image→texte, disponibilité pilotée par la clé.
  */
 
@@ -22,7 +22,7 @@ function sse(res: http.ServerResponse, text: string) {
   send("message_start", {
     type: "message_start",
     message: {
-      id: "msg_test", type: "message", role: "assistant", model: "claude-opus-4-8",
+      id: "msg_test", type: "message", role: "assistant", model: "claude-opus-5-5",
       content: [], stop_reason: null, stop_sequence: null,
       usage: { input_tokens: 21, output_tokens: 1 },
     },

@@ -12,6 +12,7 @@ import { claimOnce, forgetClaims, releaseClaim, settleClaim } from "@/lib/claim-
 import { ensureCoursesLoaded, listCourses } from "@/lib/courses";
 import { JOB_TYPES } from "@/lib/jobs";
 import { log } from "@/lib/metrics";
+import { findingKey, findingText, markAnnounced, readModelFreshness, unannounced, type Freshness } from "@/lib/model-freshness";
 import type { EmailOutcome } from "@/lib/email";
 
 /**
@@ -38,7 +39,7 @@ export type OpsMail = { to: string; subject: string; text: string; html?: string
 export type DigestStatus = "disabled" | "too_early" | "already_done" | "busy" | "no_recipient" | "quiet" | "sent" | "failed";
 export type DigestResult = { status: DigestStatus; subject?: string; alerts?: string[]; reason?: string };
 /** Une règle allumée : sa clé (réglages, mail immédiat) et la ligne du mail. */
-export type RuleAlert = { key: RuleKey; text: string };
+export type RuleAlert = { key: RuleKey; text: string; once?: string };
 
 type Deps = {
   now?: Date;
@@ -275,6 +276,8 @@ type Facts = {
   capPerCredit: number | null;
   /** Cours dont la table jobs n'a pas pu être lue : les règles sur les jobs ne sont vérifiées qu'en partie. */
   skippedTenants: number;
+  /** Modèles utilisés face à la liste de l'API (lib/model-freshness, lue une fois par jour au plus). */
+  models: Freshness;
 };
 
 /** Règle qui n'a pas pu être évaluée, et pourquoi. `unreadable` : une lecture a échoué (dit dans le mail) ; sinon, rien n'est réglé pour la mesurer. */
@@ -358,6 +361,14 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alert
   else if (db === null) unmeasured.push({ rule: "db", why: "taille de la base illisible" });
   else if (db > t.dbRatio * t.dbLimitMb) alerts.push({ key: "db", text: `Base : ${Math.round(db)} Mo sur ${t.dbLimitMb} Mo (${pct(db / t.dbLimitMb)}).` });
 
+  // Modèle dépassé : un successeur dans la même famille, ou l'id utilisé retiré de l'API. Liste
+  // illisible : aucune alerte, la règle reste non mesurée (lib/model-freshness).
+  if (f.models.state === "ok") {
+    for (const m of f.models.findings) alerts.push({ key: "model", text: findingText(m), once: findingKey(m) });
+  } else {
+    unmeasured.push({ rule: "model", why: f.models.why });
+  }
+
   // Cours illisibles : une règle muette sur les jobs n'est vérifiée qu'en partie (une allumée l'est quand même).
   if (f.skippedTenants) {
     for (const rule of JOB_RULES) {
@@ -421,6 +432,7 @@ async function readFacts(now: Date): Promise<Facts> {
     netPerCredit: creditNetUsd(),
     capPerCredit: spendCapUsdPerCredit(),
     skippedTenants: report.skipped,
+    models: await readModelFreshness({ now }),
   };
 }
 
@@ -632,8 +644,12 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
     const body = w ? weeklyText(w, facts, weekly ? "Aucun job cette semaine." : "Aucun job sur les dernières 24 h.") : null;
     const ideas = w && weekly ? hints(w.types, facts, settings.thresholds) : [];
     const l = await links();
+    // Modèle à mettre à jour : en tête du mail, avant les alertes du jour.
+    const models = reading.alerts.filter((a) => a.key === "model").map((a) => a.text);
+    const others = reading.alerts.filter((a) => a.key !== "model").map((a) => a.text);
     const head = [
-      alerts.length ? `Alertes (dernières 24 h) :\n${alerts.map((a) => `- ${a}`).join("\n")}` : "Aucune alerte sur les dernières 24 h.",
+      ...(models.length ? [...models, ""] : []),
+      others.length ? `Alertes (dernières 24 h) :\n${others.map((a) => `- ${a}`).join("\n")}` : "Aucune alerte sur les dernières 24 h.",
       ...(blind ? [blind] : []),
     ];
     const text = [
@@ -647,7 +663,7 @@ export async function runOpsDigest(deps: Deps = {}): Promise<DigestResult> {
     ].join("\n");
     const mail: OpsMail = {
       to, subject, text,
-      html: html(base, blind ? [...alerts, blind] : alerts, body?.rows ?? [], w ? [`Remboursements : ${w.refunds}`, incompleteLine(w), `Étudiants touchés par une erreur : ${w.touched}`, ...ideas] : [], l.html),
+      html: html(base, blind ? [...models, ...others, blind] : [...models, ...others], body?.rows ?? [], w ? [`Remboursements : ${w.refunds}`, incompleteLine(w), `Étudiants touchés par une erreur : ${w.touched}`, ...ideas] : [], l.html),
       // La chaîne, pas le jeton : une reprise après un envoi incertain garde la même clé chez Resend.
       idempotencyKey: chain ? `${key}:${chain}` : undefined,
     };
@@ -724,9 +740,14 @@ export async function runInstantAlerts(deps: Deps & { absorb?: boolean } = {}): 
   const firing = (await ruleAlerts(await readFacts(now), now, settings)).alerts.filter((a) => watched.includes(a.key));
   const window = settings.silenceHours * HOUR_MS;
   const last = await lastInstantSends(watched);
-  const due = RULES.filter((r) => firing.some((a) => a.key === r) && !(now.getTime() - (last.get(r) ?? 0) < window));
+  // Modèle dépassé : un mail la première fois qu'un id apparaît (ou disparaît), jamais rejoué ensuite,
+  // quelle que soit la fenêtre de silence.
+  const fresh = await unannounced(firing.flatMap((a) => (a.once ? [a.once] : [])));
+  const once = (a: RuleAlert) => !a.once || fresh.has(a.once);
+  const due = RULES.filter((r) =>
+    r === "model" ? firing.some((a) => a.key === r && once(a)) : firing.some((a) => a.key === r) && !(now.getTime() - (last.get(r) ?? 0) < window));
   if (!due.length) return { status: "quiet" };
-  const lines = firing.filter((a) => due.includes(a.key)).map((a) => a.text);
+  const lines = firing.filter((a) => due.includes(a.key) && once(a)).map((a) => a.text);
   const subject = `Cortex — alerte : ${due.map((r) => RULE_LABELS[r]).join(", ")}`;
   // Essai à blanc : rien n'est réclamé, rien n'est écrit.
   if (deps.dryRun) return { status: "sent", rules: due, subject, reason: lines.join("\n") };
@@ -741,12 +762,14 @@ export async function runInstantAlerts(deps: Deps & { absorb?: boolean } = {}): 
   if (!won.length) return { status: "quiet" };
   const rules = RULES.filter((r) => won.some((w) => w.rule === r));
   const stamp = `sent ${now.toISOString()}`;
+  const announced = rules.includes("model") ? firing.flatMap((a) => (a.key === "model" && a.once && fresh.has(a.once) ? [a.once] : [])) : [];
   if (deps.absorb) {
     for (const w of won) await settleClaim(w.key, w.token, stamp);
+    await markAnnounced(announced, now);
     return { status: "absorbed", rules };
   }
 
-  const text = firing.filter((a) => rules.includes(a.key)).map((a) => a.text);
+  const text = firing.filter((a) => rules.includes(a.key) && once(a)).map((a) => a.text);
   const mailSubject = `Cortex — alerte : ${rules.map((r) => RULE_LABELS[r]).join(", ")}`;
   const l = await links();
   const after = `Pas d'autre mail pour ${rules.length > 1 ? "ces règles" : "cette règle"} avant ${settings.silenceHours} h. Le bilan du matin redonne l'état complet.`;
@@ -781,6 +804,7 @@ export async function runInstantAlerts(deps: Deps & { absorb?: boolean } = {}): 
   }
   // L'heure du passage (celle de la fenêtre de silence), pas une autre horloge.
   for (const w of won) await settleClaim(w.key, w.token, stamp);
+  await markAnnounced(announced, now);
   return { status: "sent", rules, subject: mailSubject };
 }
 

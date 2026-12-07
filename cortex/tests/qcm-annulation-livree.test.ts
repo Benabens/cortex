@@ -39,7 +39,7 @@ async function paidCall(user: string, course: string, jobId: number, cost: numbe
   await authRun(
     `INSERT INTO llm_usage (user_id, course, provider, model, tokens_in, tokens_out, cost_usd, estimated, job_id, call_site, created_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-    user, course, "anthropic", "claude-sonnet-5", 1000, 500, cost, 0, String(jobId), "qcm:generateQcmBatch", "2026-11-16 10:00:00",
+    user, course, "anthropic", "claude-sonnet-5-5", 1000, 500, cost, 0, String(jobId), "qcm:generateQcmBatch", "2026-11-16 10:00:00",
   );
 }
 

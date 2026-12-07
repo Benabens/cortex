@@ -30,7 +30,7 @@ const ENV: Record<string, string> = {
   FREE_TOOL_MAX_CONCURRENT: "5",
   LLM_PROVIDER: "openai-compatible",
   LLM_API_KEY: "test",
-  LLM_MODEL_HAIKU: "claude-haiku-4-5-20251001",
+  LLM_MODEL_HAIKU: "claude-haiku-5-5",
   LLM_MAX_RETRIES: "0",
 };
 Object.assign(process.env, ENV);
@@ -99,7 +99,7 @@ async function spend(usd: number, user = "free-tool") {
   const { authRun } = await import("../db/auth-store");
   const { nowStr } = await import("../db/q");
   await authRun(
-    `INSERT INTO llm_usage (user_id, course, provider, model, cost_usd, estimated, created_at) VALUES (?, 'x', 'anthropic', 'claude-haiku-4-5', ?, 0, ?)`,
+    `INSERT INTO llm_usage (user_id, course, provider, model, cost_usd, estimated, created_at) VALUES (?, 'x', 'anthropic', 'claude-haiku-5-5', ?, 0, ?)`,
     user, usd, nowStr(),
   );
   const { resetSpendCache } = await import("../lib/billing/usage");
@@ -151,7 +151,7 @@ test("point d'entrée LLM : un appel de l'outil exige une analyse admise et en c
   const row = await authGet<{ user_id: string; credit_ref: string; cost_usd: number }>(`SELECT user_id, credit_ref, cost_usd FROM llm_usage ORDER BY id DESC LIMIT 1`);
   assert.equal(row?.user_id, "free-tool");
   assert.equal(row?.credit_ref, `exam-topics:${run.id}`);
-  assert.ok(Math.abs(Number(row?.cost_usd) - 0.02) < 1e-9, "10 k entrée + 2 k sortie au tarif haiku = 0,02 $");
+  assert.ok(Math.abs(Number(row?.cost_usd) - 0.002) < 1e-9, "10 k entrée + 2 k sortie au tarif Haiku 5.5 = 0,002 $");
 
   await failRun(run.id, "test");
   replies = ["jamais"];
@@ -166,7 +166,7 @@ test("point d'entrée LLM : plafond d'UNE analyse puis plafond du jour de l'outi
   const { complete } = await import("../lib/llm");
   const run = await admitRun({ ip: "198.51.100.21" });
   assert.ok(run.ok);
-  usage = { prompt_tokens: 100_000, completion_tokens: 20_000 }; // 0,2 $ par appel
+  usage = { prompt_tokens: 150_000, completion_tokens: 50_000 }; // 0,2 $ par appel (Haiku 5.5, palier > 100 k)
   replies = ["a", "b", "c"];
   await runExamTopicCall(run.id, () => complete({ prompt: "x", model: "haiku" }));
   await runExamTopicCall(run.id, () => complete({ prompt: "x", model: "haiku" })); // 0,2 < 0,3 : part

@@ -24,7 +24,7 @@ function start(res: http.ServerResponse) {
   res.writeHead(200, { "content-type": "text/event-stream" });
   send(res, "message_start", {
     type: "message_start",
-    message: { id: "msg_t", type: "message", role: "assistant", model: "claude-sonnet-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } },
+    message: { id: "msg_t", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } },
   });
   send(res, "content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
 }

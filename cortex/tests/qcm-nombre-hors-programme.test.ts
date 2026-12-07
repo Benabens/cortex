@@ -20,7 +20,7 @@ import { after, before, beforeEach, test } from "node:test";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-qcm-nombre-"));
 const ENV: Record<string, string> = {
   CORTEX_DATA_DIR: tmp, DB_DRIVER: "postgres", DATABASE_URL: "pglite://memory",
-  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5", LLM_MAX_RETRIES: "0",
+  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5-5", LLM_MAX_RETRIES: "0",
   MAX_COURSES_CREATED_PER_HOUR: "unlimited", MAX_COURSES_PER_USER: "unlimited",
 };
 Object.assign(process.env, ENV);

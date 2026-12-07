@@ -49,7 +49,7 @@ const MODEL_ENV: Record<string, string> = {
 const ANTHROPIC_DEFAULTS: Record<string, string> = {
   opus: "claude-opus-5-5",
   sonnet: "claude-sonnet-5-5",
-  haiku: "claude-haiku-4-5-20251001",
+  haiku: "claude-haiku-5-5",
 };
 
 /**
@@ -67,15 +67,14 @@ export function isLlmModel(v: unknown): v is LlmModel {
 }
 
 /**
- * Modèle d'un site « opus » quand Opus n'y est pas autorisé : Sonnet 5, celui des examens, QCM et
- * exercices jusqu'à l'étape 2 (25/11/2026, LLM_ALLOW_OPUS=1). Le mécanique est sur Sonnet 5.5
- * (alias « sonnet »).
+ * Modèle d'un site « opus » quand Opus n'y est pas autorisé : Sonnet 5.5, le même que l'alias
+ * « sonnet » (07/12/2026 ; Sonnet 5 avant). Opus reste réservé à LLM_ALLOW_OPUS.
  */
-const OPUS_FALLBACK = "claude-sonnet-5";
+const OPUS_FALLBACK = "claude-sonnet-5-5";
 
 /**
  * LLM_ALLOW_OPUS : « 1 » = Opus 5.5 sur tous les sites « opus » ; « assist » = seulement sur les
- * aides payées (drill, correction : étape 1) ; absent = Sonnet 5 partout.
+ * aides payées (drill, correction : étape 1) ; absent = Sonnet 5.5 partout.
  */
 export function opusAllowed(assist = false): boolean {
   const v = process.env.LLM_ALLOW_OPUS?.trim();
@@ -96,7 +95,7 @@ export function mapModel(model: LlmModel, provider: ProviderName, assist = false
     // RÈGLE D'OR coûts : sur le provider API PAYANT, l'alias
     // logique « opus » ne se résout vers Opus (2× le prix de Sonnet) que si
     // EXPLICITEMENT autorisé — LLM_ALLOW_OPUS (opusAllowed) ou LLM_MODEL_OPUS
-    // posé. Sinon Sonnet 5 (OPUS_FALLBACK). Le provider claude-code (dev €0 via le CLI local) garde le
+    // posé. Sinon Sonnet 5.5 (OPUS_FALLBACK). Le provider claude-code (dev €0 via le CLI local) garde le
     // passthrough historique : « opus » y reste opus.
     if (model === "opus" && !opusAllowed(assist)) return OPUS_FALLBACK;
     return ANTHROPIC_DEFAULTS[model];

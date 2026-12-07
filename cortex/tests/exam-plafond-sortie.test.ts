@@ -49,7 +49,7 @@ let llm: http.Server;
 function sse(res: http.ServerResponse, text: string, cut: number | null) {
   res.writeHead(200, { "content-type": "text/event-stream" });
   const send = (event: string, data: object) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  send("message_start", { type: "message_start", message: { id: "msg_t", type: "message", role: "assistant", model: "claude-sonnet-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+  send("message_start", { type: "message_start", message: { id: "msg_t", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } });
   send("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
   send("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: cut === null ? text : text.slice(0, 40) } });
   send("content_block_stop", { type: "content_block_stop", index: 0 });

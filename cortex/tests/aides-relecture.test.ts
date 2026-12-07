@@ -19,7 +19,7 @@ import { after, before, beforeEach, test } from "node:test";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-aides-relecture-"));
 const ENV: Record<string, string> = {
-  CORTEX_DATA_DIR: tmp, LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5", LLM_MAX_RETRIES: "0",
+  CORTEX_DATA_DIR: tmp, LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5-5", LLM_MAX_RETRIES: "0",
 };
 Object.assign(process.env, ENV);
 

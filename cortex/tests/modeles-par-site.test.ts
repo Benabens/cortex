@@ -4,8 +4,8 @@
  * mécanique (extraction, classement, OCR, plan, analyse d'un point faible). Étape 1 (24/11) :
  * LLM_ALLOW_OPUS=assist, Opus pour le drill et la correction seulement ; étape 2 (01/12, prix
  * 30 / 18 / 8 / 0,5) : LLM_ALLOW_OPUS=1, Opus sur tous les sites difficiles. Verrouillé :
- *  - LLM_ALLOW_OPUS=assist : « opus » → claude-opus-5-5 pour une aide, claude-sonnet-5 pour un job ;
- *    LLM_ALLOW_OPUS=1 : claude-opus-5-5 partout ; absent : claude-sonnet-5 ; « sonnet » → claude-sonnet-5-5 ;
+ *  - LLM_ALLOW_OPUS=assist : « opus » → claude-opus-5-5 pour une aide, claude-sonnet-5-5 pour un job ;
+ *    LLM_ALLOW_OPUS=1 : claude-opus-5-5 partout ; absent : claude-sonnet-5-5 ; « sonnet » → claude-sonnet-5-5 ;
  *  - un drill et une correction partent sur claude-opus-5-5 à l'effort haut — l'ancienne règle
  *    « une aide ne part jamais sur Opus » a coûté deux corrigés faux le 22/11 ;
  *  - les sites mécaniques demandent « sonnet », les sites difficiles « opus » ;
@@ -92,24 +92,24 @@ test("alias : LLM_ALLOW_OPUS=assist n'ouvre Opus qu'aux aides ; =1 partout ; abs
   const { mapModel } = await import("../lib/llm/config");
   assert.equal(mapModel("sonnet", "anthropic"), "claude-sonnet-5-5");
   assert.equal(mapModel("opus", "anthropic", true), "claude-opus-5-5", "aide : Opus 5.5");
-  assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5", "job : modèle actuel des examens");
+  assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5-5", "job : modèle actuel des examens");
   try {
     process.env.LLM_ALLOW_OPUS = "1";
     assert.equal(mapModel("opus", "anthropic"), "claude-opus-5-5");
     assert.equal(mapModel("opus", "anthropic", true), "claude-opus-5-5");
     delete process.env.LLM_ALLOW_OPUS;
-    assert.equal(mapModel("opus", "anthropic", true), "claude-sonnet-5");
-    assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5");
+    assert.equal(mapModel("opus", "anthropic", true), "claude-sonnet-5-5");
+    assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5-5");
   } finally { process.env.LLM_ALLOW_OPUS = "assist"; }
 });
 
-test("un job (examen, QCM, exercice) qui demande « opus » reste sur claude-sonnet-5 avec LLM_ALLOW_OPUS=assist", async () => {
+test("un job (examen, QCM, exercice) qui demande « opus » reste sur claude-sonnet-5-5 avec LLM_ALLOW_OPUS=assist", async () => {
   reply = "ok";
   const { complete } = await import("../lib/llm");
   const { runWithCourse } = await import("../db/client");
   await runWithCourse("cs-202", () => complete({ prompt: "Énoncé", model: "opus" }));
   assert.equal(bodies.length, 1);
-  assert.equal(bodies[0].model, "claude-sonnet-5");
+  assert.equal(bodies[0].model, "claude-sonnet-5-5");
 });
 
 test("un drill (aide) part sur claude-opus-5-5 à l'effort haut quand LLM_ALLOW_OPUS=assist", async () => {
@@ -187,7 +187,7 @@ test("grille de prix : Opus 5.5 4/20 $ (cache 0,20/5), Sonnet 5.5 2/10 $ (cache 
   assert.deepEqual(rateFor("claude-opus-5-5"), { prefix: "claude-opus-5-5", inPerM: 4, outPerM: 20, cacheReadPerM: 0.2, cacheWritePerM: 5 });
   assert.deepEqual(rateFor("claude-sonnet-5-5"), { prefix: "claude-sonnet-5-5", inPerM: 2, outPerM: 10, cacheReadPerM: 0.1, cacheWritePerM: 2.5 });
   assert.equal(rateFor("claude-opus-4-8").outPerM, 25);
-  assert.equal(rateFor("claude-sonnet-5").cacheReadPerM, 0.2);
+  assert.equal(rateFor("claude-sonnet-5").cacheReadPerM, 0.2, "Sonnet 5 : lignes anciennes de llm_usage");
   // 10 k tokens de sortie Opus 5.5 = 0,20 $.
   assert.equal(Math.round(estimateCostUsd("claude-opus-5-5", 0, 10_000) * 100) / 100, 0.2);
 });
@@ -241,7 +241,7 @@ test("génération seule : un appel « sonnet » sans effort part à l'effort ba
       await complete({ prompt: "Énoncé", model: "opus" });
     });
   } finally { delete process.env.CORTEX_GEN_MODE; }
-  assert.deepEqual(bodies.map((b) => [b.model, b.output_config?.effort]), [["claude-sonnet-5-5", "low"], ["claude-sonnet-5-5", "medium"], ["claude-sonnet-5", undefined]]);
+  assert.deepEqual(bodies.map((b) => [b.model, b.output_config?.effort]), [["claude-sonnet-5-5", "low"], ["claude-sonnet-5-5", "medium"], ["claude-sonnet-5-5", undefined]]);
   bodies.length = 0;
   await runWithCourse("cs-202", () => complete({ prompt: "Classe ce document", model: "sonnet" }));
   assert.equal(bodies[0].output_config?.effort, undefined, "sans l'interrupteur, rien ne change");

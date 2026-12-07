@@ -17,7 +17,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-inflight-"));
 process.env.CORTEX_DATA_DIR = tmp;
 process.env.LLM_PROVIDER = "openai-compatible";
 process.env.LLM_API_KEY = "nim-test-key";
-process.env.LLM_MODEL_OPUS = "claude-sonnet-5";
+process.env.LLM_MODEL_OPUS = "claude-sonnet-5-5";
 process.env.LLM_MAX_RETRIES = "0";
 process.env.CORTEX_TRACK_USAGE = "1";
 delete process.env.SPEND_CAP_USD;

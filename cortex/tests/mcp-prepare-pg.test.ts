@@ -40,7 +40,7 @@ const ENV: Record<string, string> = {
   RATE_LIMIT_PER_USER_MIN: "unlimited", MAX_ACTIVE_JOBS: "unlimited", MCP_RATE_LIMIT_PER_MIN: "unlimited", AUTH_SECRET: "x".repeat(40),
   // Le moteur doit être « disponible » pour le devis ; le faux fournisseur répond 500,
   // donc le worker échoue APRÈS l'ingestion, à la détection du format.
-  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5", LLM_MAX_RETRIES: "0",
+  LLM_PROVIDER: "openai-compatible", LLM_API_KEY: "test", LLM_MODEL_OPUS: "claude-sonnet-5-5", LLM_MAX_RETRIES: "0",
 };
 if (ENABLED) Object.assign(process.env, ENV);
 

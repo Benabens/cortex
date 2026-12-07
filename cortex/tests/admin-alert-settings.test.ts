@@ -11,7 +11,7 @@ test("défauts : les variables OPS_ALERT_* du bilan, prises telles quelles ; e-m
   assert.equal(s.mail.enabled, false, "invariant : rien d'imposé par défaut");
   assert.equal(s.mail.enabledBy, "env");
   assert.deepEqual([s.mail.digest, s.mail.hour, s.mail.to, s.silenceHours], ["daily", 8, null, 6]);
-  assert.deepEqual(s.instant, ["paying_loss", "cap", "stuck", "volume", "db"]);
+  assert.deepEqual(s.instant, ["paying_loss", "cap", "stuck", "volume", "db", "model"]);
   assert.deepEqual(s.muted, []);
   assert.equal(resolveSettings({}, { OPS_DIGEST_ENABLED: "1", OPS_DIGEST_HOUR: "7" }).mail.enabled, true);
   assert.equal(resolveSettings({}, { OPS_DIGEST_HOUR: "7" }).mail.hour, 7);
@@ -56,4 +56,17 @@ test("saisie de la console : refusée en nommant le champ, jamais corrigée en s
   assert.deepEqual(validateInput({ mail: { to: "x@" } }), { ok: false, field: "to" });
   assert.deepEqual(validateInput({ mail: { to: "" } }), { ok: true, stored: { mail: {} } }, "adresse vide : retour au destinataire par défaut");
   assert.deepEqual(validateInput("texte"), { ok: false, field: "body" });
+});
+
+test("règle arrivée après des réglages gardés (« model », 07/12/2026) : cochée « immédiat » sur une liste d'avant, liste d'après prise telle quelle", () => {
+  // Liste gardée avant la règle (sans v) : elle la reçoit, le reste est respecté.
+  assert.deepEqual(resolveSettings({ instant: ["cap"] }, {}).instant, ["cap", "model"]);
+  assert.deepEqual(resolveSettings({ instant: [] }, {}).instant, ["model"]);
+  // Liste gardée depuis (v: 2) : décochée exprès, elle reste décochée.
+  assert.deepEqual(resolveSettings({ instant: ["cap"], v: 2 }, {}).instant, ["cap"]);
+  const check = validateInput({ instant: ["cap"], v: 2 });
+  assert.ok(check.ok && check.stored.v === 2);
+  assert.deepEqual(validateInput({ v: 3 }), { ok: false, field: "v" });
+  assert.equal(parseStored(JSON.stringify({ instant: ["cap"], v: 2 })).v, 2);
+  assert.equal(parseStored(JSON.stringify({ instant: ["cap"], v: "2" })).v, undefined);
 });

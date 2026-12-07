@@ -59,7 +59,7 @@ async function seedUser(id: string, email: string, course: string) {
   await authRun(`INSERT INTO courses (id, owner_user_id, name, short, created_at) VALUES (?,?,?,?,?)`, `${id}-${course}`, id, "Cours", "C", "2026-01-01");
   await authRun(`INSERT INTO gen_events (user_id, bucket, kind, course, day, created_at) VALUES (?,?,?,?,?,?)`, id, "gen", "exam", course, "2026-01-01", "2026-01-01 00:00:00");
   await authRun(`INSERT INTO credit_transactions (user_id, delta, reason, ref, created_at) VALUES (?,?,?,?,?)`, id, 10, "signup", `signup:${id}`, "2026-01-01 00:00:00");
-  await authRun(`INSERT INTO llm_usage (user_id, course, provider, model, tokens_in, tokens_out, cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?)`, id, course, "anthropic", "claude-sonnet-5", 1000, 500, 0.7, "2026-01-01 00:00:00");
+  await authRun(`INSERT INTO llm_usage (user_id, course, provider, model, tokens_in, tokens_out, cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?)`, id, course, "anthropic", "claude-sonnet-5-5", 1000, 500, 0.7, "2026-01-01 00:00:00");
   // Tables de facturation/réservation ajoutées par le durcissement : elles portent aussi l'identité.
   await authRun(`INSERT INTO active_jobs (user_id, course, job_ref, created_at) VALUES (?,?,?,?)`, id, course, `job:${id}:${course}:x`, "2026-01-01 00:00:00");
   // Signalement de question (boucle de relecture) : son commentaire est du texte de l'utilisateur.

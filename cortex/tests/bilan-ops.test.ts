@@ -554,7 +554,7 @@ test("mail immédiat : refus passager rendu (le passage suivant renvoie) ; rien 
   await stuckJob();
   assert.equal((await instant(TUESDAY, async () => ({ ok: false, reason: "HTTP 503", status: 503 }))).status, "failed");
   assert.equal((await instant(TUESDAY)).status, "sent");
-  await settle({ instant: [] });
+  await settle({ instant: [], v: 2 });
   assert.equal((await instant(TUESDAY)).status, "none");
   await settle({ mail: { enabled: false } });
   assert.equal((await instant(TUESDAY)).status, "disabled");

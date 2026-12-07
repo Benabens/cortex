@@ -20,7 +20,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-format-detect-"));
 process.env.CORTEX_DATA_DIR = tmp;
 process.env.LLM_PROVIDER = "openai-compatible";
 process.env.LLM_API_KEY = "test";
-process.env.LLM_MODEL_OPUS = "claude-sonnet-5";
+process.env.LLM_MODEL_OPUS = "claude-sonnet-5-5";
 process.env.LLM_MAX_RETRIES = "0";
 
 /** Faux fournisseur : rend `reply` et garde les prompts reçus. */

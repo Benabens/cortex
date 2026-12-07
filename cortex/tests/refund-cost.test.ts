@@ -57,7 +57,7 @@ test("job annulé SANS appel payant → remboursé ; AVEC coût réel → pas re
       await authRun(
         `INSERT INTO llm_usage (user_id, course, provider, model, tokens_in, tokens_out, cost_usd, estimated, job_id, call_site, created_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-        "erin", "ml", "anthropic", "claude-sonnet-5", 1000, 500, cost, 0, "42", "exam:generateBatch", "2026-09-26 10:00:00",
+        "erin", "ml", "anthropic", "claude-sonnet-5-5", 1000, 500, cost, 0, "42", "exam:generateBatch", "2026-09-26 10:00:00",
       );
     }
     await jobs.refundJobCredits({ id: 42, type: "exam" }, "canceled");
@@ -92,7 +92,7 @@ async function paidCall(user: string, course: string, jobId: number, cost: numbe
   await authRun(
     `INSERT INTO llm_usage (user_id, course, provider, model, tokens_in, tokens_out, cost_usd, estimated, job_id, call_site, created_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-    user, course, "anthropic", "claude-sonnet-5", 1000, 500, cost, 0, String(jobId), "qcm:generateQcmBatch", "2026-11-01 10:00:00",
+    user, course, "anthropic", "claude-sonnet-5-5", 1000, 500, cost, 0, String(jobId), "qcm:generateQcmBatch", "2026-11-01 10:00:00",
   );
 }
 

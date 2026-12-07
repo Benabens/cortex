@@ -250,7 +250,7 @@ export async function buildPrompt(ctx: Ctx): Promise<string> {
 
 async function callClaude(ctx: Ctx): Promise<ExamSpec> {
   // Voie « API payante » explicite (bouton in-app historique) → provider anthropic forcé.
-  // 'opus' → claude-opus-4-8 (mapping du provider, ex-GEN_MODEL) ; streaming interne.
+  // 'opus' → claude-opus-5-5 ou claude-sonnet-5-5 selon LLM_ALLOW_OPUS (mapping du provider, ex-GEN_MODEL) ; streaming interne.
   const res = await completeVia("anthropic", {
     prompt: await buildPrompt(ctx),
     model: "opus",

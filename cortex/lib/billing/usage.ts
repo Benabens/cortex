@@ -35,28 +35,36 @@ import { FREE_TOOL_USER, freeToolLimits } from "@/lib/exam-topics/config";
  */
 
 /** Tarifs USD par MTok {in, out, lecture cache, écriture cache} — préfixe d'id
- *  de modèle → tarif. Source : platform.claude.com/docs pricing, vérifié le
- *  23/11/2026. Ordre = du plus spécifique au moins spécifique (« claude-opus-5-5 »
- *  avant « claude-opus ») ; inconnu → le tarif le plus cher (on SURestime).
- *  Écriture du cache 5 min = 1,25× l'entrée ; lecture = 0,1× l'entrée, sauf
- *  Opus 5.5 et Sonnet 5.5 (0,05×). */
-const PRICING_DATE = "2026-11-23";
-const PRICING: Array<{ prefix: string; inPerM: number; outPerM: number; cacheReadPerM: number; cacheWritePerM: number }> = [
+ *  de modèle → tarif. Source : platform.claude.com/docs/en/about-claude/pricing,
+ *  vérifié le 07/12/2026. Ordre = du plus spécifique au moins spécifique
+ *  (« claude-opus-5-5 » avant « claude-opus ») ; inconnu → le tarif le plus cher
+ *  (on SURestime). Écriture du cache 5 min = 1,25× l'entrée ; lecture = 0,1×
+ *  l'entrée, sauf Opus 5.5 et Sonnet 5.5 (0,05×).
+ *  Haiku 5.5 a deux paliers : un appel dont le prompt (entrée + lectures + écritures
+ *  de cache) dépasse 100 000 tokens paie TOUT l'appel au palier haut (`long`). */
+type Rate = { inPerM: number; outPerM: number; cacheReadPerM: number; cacheWritePerM: number };
+const PRICING_DATE = "2026-12-07";
+const PRICING: Array<Rate & { prefix: string; long?: { overTokens: number } & Rate }> = [
   { prefix: "claude-fable", inPerM: 10, outPerM: 50, cacheReadPerM: 1, cacheWritePerM: 12.5 },
   { prefix: "claude-mythos", inPerM: 10, outPerM: 50, cacheReadPerM: 1, cacheWritePerM: 12.5 },
   { prefix: "claude-opus-5-5", inPerM: 4, outPerM: 20, cacheReadPerM: 0.2, cacheWritePerM: 5 },
   { prefix: "claude-opus", inPerM: 5, outPerM: 25, cacheReadPerM: 0.5, cacheWritePerM: 6.25 },
   { prefix: "claude-sonnet-5-5", inPerM: 2, outPerM: 10, cacheReadPerM: 0.1, cacheWritePerM: 2.5 },
   { prefix: "claude-sonnet", inPerM: 2, outPerM: 10, cacheReadPerM: 0.2, cacheWritePerM: 2.5 },
+  {
+    prefix: "claude-haiku-5-5", inPerM: 0.1, outPerM: 0.5, cacheReadPerM: 0.01, cacheWritePerM: 0.125,
+    long: { overTokens: 100_000, inPerM: 0.5, outPerM: 2.5, cacheReadPerM: 0.05, cacheWritePerM: 0.625 },
+  },
   { prefix: "claude-haiku", inPerM: 1, outPerM: 5, cacheReadPerM: 0.1, cacheWritePerM: 1.25 },
 ];
 // Inconnu → le tarif LE PLUS CHER de la grille (jamais sous-compté), signalé une fois par modèle.
 const FALLBACK_RATE = PRICING.reduce((a, b) => (b.outPerM > a.outPerM ? b : a));
 const unknownRateWarned = new Set<string>();
 
-export function rateFor(model: string): { inPerM: number; outPerM: number; cacheReadPerM: number; cacheWritePerM: number } {
+/** Tarif d'un modèle ; `promptTokens` (entrée + cache) choisit le palier quand le modèle en a deux. */
+export function rateFor(model: string, promptTokens = 0): Rate {
   const hit = PRICING.find((p) => model.startsWith(p.prefix));
-  if (hit) return hit;
+  if (hit) return hit.long && promptTokens > hit.long.overTokens ? hit.long : hit;
   if (!unknownRateWarned.has(model)) {
     unknownRateWarned.add(model);
     log("warn", "usage.unknown_model_rate", { model, appliedPrefix: FALLBACK_RATE.prefix, pricingDate: PRICING_DATE });
@@ -73,7 +81,7 @@ export function estimateCostUsd(
   cacheRead?: number,
   cacheWrite?: number,
 ): number {
-  const r = rateFor(model);
+  const r = rateFor(model, (tokensIn ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0));
   return (
     ((tokensIn ?? 0) / 1_000_000) * r.inPerM +
     ((tokensOut ?? 0) / 1_000_000) * r.outPerM +
@@ -122,7 +130,7 @@ export async function recordUsage(u: {
     // Provider gratuit (claude-code, CLI local) : coût marginal 0, mais on garde
     // les tokens rapportés par le CLI et on marque la ligne estimated=1 (le
     // compte inclut le prompt système de la CLI, non attribuable à l'unité).
-    const rate = paid ? rateFor(u.model) : { inPerM: 0, outPerM: 0, cacheReadPerM: 0, cacheWritePerM: 0 };
+    const rate = paid ? rateFor(u.model, (u.tokensIn ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0)) : { inPerM: 0, outPerM: 0, cacheReadPerM: 0, cacheWritePerM: 0 };
     const cost = paid ? estimateCostUsd(u.model, u.tokensIn, u.tokensOut, u.cacheRead, u.cacheWrite) : 0;
     await authRun(
       `INSERT INTO llm_usage
@@ -168,7 +176,7 @@ export async function openUsage(u: UsageEstimate): Promise<number | null> {
   const paid = isPaidProvider(u.provider);
   if (!paid && !usageTrackingActive()) return null;
   try {
-    const rate = paid ? rateFor(u.model) : { inPerM: 0, outPerM: 0, cacheReadPerM: 0, cacheWritePerM: 0 };
+    const rate = paid ? rateFor(u.model, u.tokensIn ?? 0) : { inPerM: 0, outPerM: 0, cacheReadPerM: 0, cacheWritePerM: 0 };
     const cost = paid ? estimateCostUsd(u.model, u.tokensIn, u.tokensOut) : 0;
     const id = await authInsert(
       `INSERT INTO llm_usage
@@ -200,7 +208,7 @@ export async function closeUsage(id: number | null, u: {
   if (id === null) return;
   const paid = isPaidProvider(u.provider);
   try {
-    const rate = paid ? rateFor(u.model) : { inPerM: 0, outPerM: 0, cacheReadPerM: 0, cacheWritePerM: 0 };
+    const rate = paid ? rateFor(u.model, (u.tokensIn ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0)) : { inPerM: 0, outPerM: 0, cacheReadPerM: 0, cacheWritePerM: 0 };
     const cost = paid ? estimateCostUsd(u.model, u.tokensIn, u.tokensOut, u.cacheRead, u.cacheWrite) : 0;
     await authRun(
       `UPDATE llm_usage SET provider = ?, model = ?, tokens_in = ?, tokens_out = ?, cache_read = ?, cache_write = ?,

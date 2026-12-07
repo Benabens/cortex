@@ -60,7 +60,7 @@ test("abonné à 14,90 € : ses 3 QCM du jour passent la limite de calcul, mêm
     // Le QCM tourne et coûte le haut de la fourchette mesurée en prod.
     await authRun(
       `INSERT INTO llm_usage (user_id, course, provider, model, tokens_in, tokens_out, cost_usd, estimated, job_id, call_site, created_at)
-       VALUES ('abonne', 'ml', 'anthropic', 'claude-sonnet-5', 1000, 500, 2.9, 0, ?, 'qcm:generateBatch', ?)`,
+       VALUES ('abonne', 'ml', 'anthropic', 'claude-sonnet-5-5', 1000, 500, 2.9, 0, ?, 'qcm:generateBatch', ?)`,
       String(i), nowStr(),
     );
   }

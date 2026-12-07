@@ -74,7 +74,7 @@ const QCM_TARGET = JSON.stringify({ count: 20, openCount: 3 });
 async function spend(user: string, usd: number) {
   await authRun(
     `INSERT INTO llm_usage (user_id, course, provider, model, tokens_in, tokens_out, cost_usd, estimated, job_id, call_site, created_at)
-     VALUES (?, 'ml', 'anthropic', 'claude-sonnet-5', 1000, 500, ?, 0, '1', 'qcm:generateBatch', ?)`,
+     VALUES (?, 'ml', 'anthropic', 'claude-sonnet-5-5', 1000, 500, ?, 0, '1', 'qcm:generateBatch', ?)`,
     user, usd, nowStr(),
   );
 }

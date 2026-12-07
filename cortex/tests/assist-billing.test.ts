@@ -27,7 +27,7 @@ process.env.RATE_LIMIT_PER_USER_MIN = "unlimited";
 // (donc la réservation est due), échoue, et rien ne sort sur le réseau.
 process.env.LLM_PROVIDER = "openai-compatible";
 process.env.LLM_API_KEY = "test";
-process.env.LLM_MODEL_OPUS = "claude-sonnet-5";
+process.env.LLM_MODEL_OPUS = "claude-sonnet-5-5";
 process.env.LLM_MAX_RETRIES = "0";
 let server: http.Server;
 

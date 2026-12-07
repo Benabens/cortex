@@ -30,7 +30,7 @@ process.env.RATE_LIMIT_PER_USER_MIN = "unlimited";
 process.env.MAX_ACTIVE_JOBS = "unlimited";
 process.env.LLM_PROVIDER = "openai-compatible";
 process.env.LLM_API_KEY = "test";
-process.env.LLM_MODEL_OPUS = "claude-sonnet-5";
+process.env.LLM_MODEL_OPUS = "claude-sonnet-5-5";
 process.env.LLM_MAX_RETRIES = "0";
 
 /** Clé que le juge à l'aveugle trouve pour la question re-vérifiée. */
