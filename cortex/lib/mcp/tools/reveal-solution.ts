@@ -1,0 +1,46 @@
+import * as z from "zod/v4";
+import { journalEntry } from "@/lib/method/error-log";
+import { revealSolution } from "@/lib/method/exercises";
+import { today } from "@/lib/method/note-format";
+import { courseArg, courseRef, courseRefOf, exerciseArg, sheetArg, sheetRef } from "../schemas";
+import { defineTool } from "../tool";
+import { methodToolError, requireMethodTool } from "./method-errors";
+
+const output = z.object({
+  course: courseRef,
+  sheet: sheetRef,
+  exercise: z.number(),
+  statement: z.string(),
+  solution: z.string().describe("The official solution of this exercise, as uploaded."),
+  counted_as: z.literal("missed"),
+  journal_entry: z.string().describe("A line for notes/journal-erreurs.md (✗ written · ✓ expected · ⇒ rule). Its rule is “?”: replace it with the rule written with the student before adding the line, or it does not count in the error log."),
+});
+
+export default defineTool({
+  name: "reveal_solution",
+  title: "Reveal an exercise's solution",
+  description:
+    "Returns the official solution of one exercise of a sheet stored on Cortex, once at least one attempt is recorded (a get_hint with the " +
+    "student's work, or a check_answer with sheet and exercise); without one it answers conflict. The exercise then counts as missed in the " +
+    "student's progress. Free of credits; part of the Pro plan.",
+  kind: "write",
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  userSummary: "revealSolution",
+  input: z.object({ course: courseArg, sheet: sheetArg, exercise: exerciseArg }),
+  output,
+  async run(args, ctx) {
+    await requireMethodTool(ctx.principal.userId);
+    return ctx.inCourse(args.course, async (c) => {
+      try {
+        const r = await revealSolution(args.sheet, args.exercise);
+        return {
+          course: courseRefOf(c), sheet: r.sheet, exercise: r.n, statement: r.statement, solution: r.solution, counted_as: "missed" as const,
+          journal_entry: journalEntry({ day: today(), sheet: r.sheet, n: r.n, wrote: r.last_attempt ?? "", expected: r.solution, rule: "" }),
+        };
+      } catch (e) {
+        throw methodToolError(e);
+      }
+    });
+  },
+  summarize: (o) => `Official solution of exercise ${o.exercise} of document #${o.sheet.id}; the exercise now counts as missed.`,
+});
