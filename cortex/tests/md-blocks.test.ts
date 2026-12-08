@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseMarkdown } from "../lib/method/md-blocks";
+import { perfBudgetMs } from "./helpers/perf-budget";
 
 test("front matter", () => assert.deepEqual(parseMarkdown("---\na: b\n---\nhello"), [{ t: "para", c: [{ t: "text", v: "hello" }] }]));
 test("heading levels", () => assert.deepEqual(parseMarkdown("# a\n\n##### b").map((b) => b.t === "heading" && b.level), [1, 4]));
@@ -39,7 +40,7 @@ test("unclosed markers literal", () => assert.deepEqual(parseMarkdown("**open"),
 test("large input is bounded and fast", () => {
   const before = performance.now();
   parseMarkdown("a".repeat(250_000));
-  assert.ok(performance.now() - before < 1_000);
+  assert.ok(performance.now() - before < perfBudgetMs(1_000));
 });
 test("random fuzz never throws", () => {
   let seed = 123456789;
@@ -58,6 +59,6 @@ test("unclosed markers on one long line stay linear", () => {
   for (const s of ["[".repeat(100_000), "[a](".repeat(50_000), `${"[a](".repeat(50_000)})`, "*a ".repeat(60_000), "`".repeat(100_000)]) {
     const started = Date.now();
     parseMarkdown(s);
-    assert.ok(Date.now() - started < 1_000, `${s.slice(0, 4)}… took too long`);
+    assert.ok(Date.now() - started < perfBudgetMs(1_000), `${s.slice(0, 4)}… took too long`);
   }
 });

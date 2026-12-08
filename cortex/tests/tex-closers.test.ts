@@ -14,6 +14,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { braceBalance, repairExerciseClosers, repairMarkdownClosers } from "../lib/tex-closers";
+import { perfBudgetMs } from "./helpers/perf-budget";
 
 test("ferme les \\emph, \\textbf et \\texttt laissés ouverts par une marque markdown", () => {
   const cases: [string, string][] = [
@@ -78,7 +79,7 @@ test("une ligne pathologique (des milliers de \\emph{ ouverts) reste rapide", ()
   const line = "\\emph{aaa ".repeat(20_000) + "*";
   const t = Date.now();
   repairMarkdownClosers(line);
-  assert.ok(Date.now() - t < 500, `${Date.now() - t} ms`);
+  assert.ok(Date.now() - t < perfBudgetMs(500), `${Date.now() - t} ms`);
 });
 
 // ---- Intégration : la régénération rend un exercice déjà réparé, avant toute vérification ----
