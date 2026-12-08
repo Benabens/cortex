@@ -7,7 +7,8 @@
  *  - le MÉCANIQUE (plan du cours, classement d'une consigne, analyse d'un point faible, schéma) : un
  *    appel Sonnet à l'effort bas ;
  *  - une sortie illisible n'est redemandée qu'une fois ;
- *  - le parcours de révision ne repasse plus ses QCM à la vérification (aucun libellé « vérifié »).
+ *  - le parcours de révision ne repasse plus ses QCM à la vérification (aucun libellé « vérifié ») ;
+ *  - plus aucune passe légère (signalement Sonnet, reformulation Opus) : un contenu = un appel Opus.
  * Faux /v1/messages Anthropic, cours fictifs : aucun appel réel, aucune donnée personnelle.
  */
 import assert from "node:assert/strict";
@@ -68,6 +69,7 @@ function kindOf(raw: string): string {
   if (/PAGES DE GARDE des lectures/.test(raw)) return "plan";
   if (/structurer une faiblesse/.test(raw)) return "weakness";
   if (/\(\d+ QCM\)/.test(raw) && /"items"/.test(raw)) return "qcm-design";
+  if (/"edge_case"/.test(raw)) return "design";
   if (/statement_tex/.test(raw)) return "lab";
   return "other";
 }
@@ -272,7 +274,7 @@ test("analyse d'un point faible : UN appel Sonnet à l'effort bas", async () => 
   oneSonnetLow("weakness");
 });
 
-test("exercice Labs : UN appel Opus, aucune vérification à l'aveugle ni régénération, une passe légère", async () => {
+test("exercice Labs : UN appel Opus, rien d'autre (ni vérification, ni régénération, ni passe légère)", async () => {
   const { runWithCourse } = await import("../db/client");
   const { generateLabExercise } = await import("../lib/labs");
   const steps: string[] = [];
@@ -281,9 +283,7 @@ test("exercice Labs : UN appel Opus, aucune vérification à l'aveugle ni régé
   assert.equal(of("verify").length, 0, `aucune vérification : ${summary()}`);
   assert.equal(of("lab").length, 1, summary());
   assert.equal(of("lab")[0].model, OPUS);
-  assert.equal(of("light").length, 1, `une passe légère : ${summary()}`);
-  assert.equal(of("light")[0].model, SONNET);
-  assert.equal(of("fix").length, 0, summary());
+  assert.equal(calls.length, 1, `un seul appel : ${summary()}`);
   assert.deepEqual(steps.filter((s) => /vérifi|aveugle|relecture/i.test(s)), [], "aucun libellé de vérification");
 });
 
@@ -303,6 +303,22 @@ test("parcours de révision : QCM générés sans vérification à l'aveugle, au
   assert.ok(of("qcm-design").every((c) => c.model === OPUS), summary());
   assert.ok(rows.length >= 1, summary());
   assert.ok(rows.every((r) => r.verified == null && r.verify_method === "light"), JSON.stringify(rows));
+});
+
+test("parcours de révision : une question ouverte = UN appel Opus (conception et rédaction ensemble)", async () => {
+  const id = await fictiveCourse();
+  const { runWithCourse } = await import("../db/client");
+  const { q } = await import("../db/q");
+  const { buildParcours, ensureRevisionSchema } = await import("../lib/revision");
+  const r = await runWithCourse(id, async () => {
+    await ensureRevisionSchema();
+    await q.run(`INSERT INTO bank_questions (kind, topic, statement, lecture_rank) VALUES (?,?,?,?)`, "open", "Graphes", "Question ouverte d'annale fictive.", 1);
+    return buildParcours({ budgetQcm: 0, budgetOpen: 1 });
+  });
+  assert.equal(r.open, 1, summary());
+  // Les QCM du parcours (un appel par lot) à part, l'ouverte n'a qu'un appel.
+  const open = calls.filter((c) => c.kind !== "qcm-design");
+  assert.deepEqual(open.map((c) => `${c.kind}:${c.model}`), [`lab:${OPUS}`], `ni conception à part, ni audit, ni passe légère : ${summary()}`);
 });
 
 test("parcours de révision : les contrôles sans modèle restent (explication qui réfute une option absente → écartée)", async () => {

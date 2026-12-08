@@ -85,7 +85,7 @@ export type Job = {
 export async function ensureJobsSchema(): Promise<void> {
   await q.ensureTable("jobs");
   // Colonnes de durabilité — rattrapage pour les DB existantes.
-  try { await q.ensureColumns("jobs", ["attempts", "max_attempts", "heartbeat_at", "checkpoint_json", "worker_id", "credit_ref", "report_json", "ordered", "error_json", "step_json", "via"]); } catch {}
+  try { await q.ensureColumns("jobs", ["attempts", "max_attempts", "heartbeat_at", "checkpoint_json", "worker_id", "credit_ref", "report_json", "ordered", "error_json", "step_json", "via", "started_at"]); } catch {}
 }
 // (pas d'appel top-level : la table jobs est créée à la demande dans la DB du cours courant)
 
@@ -348,6 +348,12 @@ export async function loadJobCheckpoint<T>(id: number): Promise<T | null> {
 /** Le point de reprise d'un job, sous la forme que lisent les générateurs (lib/qcm-checkpoint). */
 export function jobCheckpointStore(id: number): { load(): Promise<unknown>; save(data: unknown): Promise<void> } {
   return { load: () => loadJobCheckpoint<unknown>(id), save: (data) => saveJobCheckpoint(id, data) };
+}
+
+/** Départ d'une tentative (scripts/run-job.ts, à chaque démarrage du worker, reprise comprise) : la durée lue par la console santé. */
+export async function markJobStarted(id: number): Promise<void> {
+  await ensureJobsSchema();
+  await q.run(`UPDATE jobs SET started_at = ? WHERE id = ?`, nowStr(), id);
 }
 
 /** Battement de cœur du worker (posé toutes les ~30 s, cf. scripts/run-job.ts). */

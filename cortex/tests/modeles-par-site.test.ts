@@ -11,7 +11,9 @@
  *  - les sites mécaniques demandent « sonnet », les sites difficiles « opus » ;
  *  - la grille de prix connaît Opus 5.5 et Sonnet 5.5 (sinon : tarif le plus cher, surcompté).
  *  - génération seule (CORTEX_GEN_MODE=light, 07/12) : ce que l'étudiant reçoit (indice du tuteur, fiche
- *    de préparation d'une série) passe sur Opus ; un appel « sonnet » sans effort part à l'effort bas.
+ *    de préparation d'une série) passe sur Opus ; un appel « sonnet » sans effort part à l'effort bas ;
+ *    l'architecte conçoit et rédige en UN appel Opus, compté et réglé (LLM_EFFORT_BY_SITE) sous le site
+ *    writeFromDesign ; designTrap n'est plus appelé.
  *
  * Seam : lib/llm complete() sur le provider anthropic, faux /v1/messages en SSE. Aucun appel réel.
  */
@@ -165,8 +167,7 @@ test("classement des sites : le mécanique demande sonnet, le difficile opus", (
   }
   for (const f of HARD) assert.match(fs.readFileSync(path.join(root, f), "utf8"), /model: "opus"/, `${f} est difficile : « opus »`);
   // architect : P1-P3 difficiles, l'identification d'une image mécanique ; qcm-evidence : le second
-  // regard hors cours est un classement, la réécriture des explications une rédaction ; light-review
-  // (génération seule) : le signalement d'ambiguïté est léger, la réécriture de l'énoncé une rédaction.
+  // regard hors cours est un classement, la réécriture des explications une rédaction.
   // Génération seule : l'indice et la fiche de préparation sont du contenu rendu, écrits par Opus ;
   // sans l'interrupteur, Sonnet comme avant.
   for (const f of ["lib/method/tutor.ts", "lib/method/series-prep.ts"]) {
@@ -175,11 +176,13 @@ test("classement des sites : le mécanique demande sonnet, le difficile opus", (
     assert.match(src, /"opus"/, `${f} : Opus en génération seule`);
     assert.match(src, /"sonnet"/, `${f} : Sonnet sans l'interrupteur`);
   }
-  for (const f of ["lib/architect.ts", "lib/qcm-evidence.ts", "lib/light-review.ts"]) {
+  for (const f of ["lib/architect.ts", "lib/qcm-evidence.ts"]) {
     const src = fs.readFileSync(path.join(root, f), "utf8");
     assert.match(src, /model: "opus"/);
     assert.match(src, /model: "sonnet"/);
   }
+  // Génération seule (07/12) : les contrôles d'un exercice rédigé se font sans modèle.
+  assert.doesNotMatch(fs.readFileSync(path.join(root, "lib/light-review.ts"), "utf8"), /@\/lib\/llm|model: "/, "lib/light-review n'appelle aucun modèle");
 });
 
 test("grille de prix : Opus 5.5 4/20 $ (cache 0,20/5), Sonnet 5.5 2/10 $ (cache 0,10/2,5), Opus 4.x inchangé", async () => {
@@ -245,4 +248,22 @@ test("génération seule : un appel « sonnet » sans effort part à l'effort ba
   bodies.length = 0;
   await runWithCourse("cs-202", () => complete({ prompt: "Classe ce document", model: "sonnet" }));
   assert.equal(bodies[0].output_config?.effort, undefined, "sans l'interrupteur, rien ne change");
+});
+
+test("génération seule : l'architecte fait UN appel Opus, site writeFromDesign (effort et compteur par site)", async () => {
+  reply = JSON.stringify({ category: "General", concept: "Arbres", statement_tex: String.raw`\subq{1.1}{Hauteur}{5} Hauteur de l'arbre ?`, solution_tex: String.raw`\subq{1.1}{Hauteur}{5} 3.`, points: 15 });
+  const { runWithCourse } = await import("../db/client");
+  const { authAll } = await import("../db/auth-store");
+  const { architectQuestion } = await import("../lib/architect");
+  const { getProfile } = await import("../lib/course-profile");
+  Object.assign(process.env, { CORTEX_GEN_MODE: "light", LLM_ALLOW_OPUS: "1", LLM_EFFORT_BY_SITE: "writeFromDesign=medium,designTrap=low" });
+  try {
+    await runWithCourse("cs-202", () => architectQuestion(getProfile("cs-202").archetypes[0], "arbres binaires de recherche", 15, { maxRounds: 1 }));
+  } finally {
+    for (const k of ["CORTEX_GEN_MODE", "LLM_EFFORT_BY_SITE"]) delete process.env[k];
+    process.env.LLM_ALLOW_OPUS = "assist";
+  }
+  assert.deepEqual(bodies.map((b) => [b.model, b.output_config?.effort]), [["claude-opus-5-5", "medium"]], "un appel, réglé par writeFromDesign, même si l'appelant demande une passe d'audit");
+  const sites = await authAll<{ call_site: string | null }>(`SELECT call_site FROM llm_usage ORDER BY id DESC LIMIT 1`);
+  assert.equal(sites[0]?.call_site, "writeFromDesign");
 });

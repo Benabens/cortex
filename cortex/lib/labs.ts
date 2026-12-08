@@ -5,7 +5,7 @@ import { persistExercise, type ExamQuestion, type StepCb } from "@/lib/exam";
 import { DATA_RULE, dataBlock, type CorpusItem } from "@/lib/prompt-safety";
 import { search } from "@/lib/search";
 import { verifyAndHarden, type VerifyReport } from "@/lib/verify";
-import { lightReviewExercises } from "@/lib/light-review";
+import { lightCheckExercises } from "@/lib/light-review";
 import { genLightEnabled } from "@/lib/verif-switches";
 import fs from "node:fs";
 import path from "node:path";
@@ -387,9 +387,9 @@ export async function generateLabExercise(
 
   let report: VerifyReport | undefined;
   if (genLightEnabled()) {
-    // Génération seule (lib/verif-switches), comme l'exercice seul : une passe légère, aucune re-résolution.
+    // Génération seule (lib/verif-switches), comme l'exercice seul : les contrôles sans modèle, aucun autre appel.
     step("Mise au point de l'énoncé…", 62);
-    const v = await lightReviewExercises([q], (m) => step(m, 75));
+    const v = await lightCheckExercises([q], (m) => step(m, 75));
     q = v.questions[0] ?? q;
     report = v.report;
   } else {

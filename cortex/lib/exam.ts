@@ -27,7 +27,7 @@ import { examKindLabel } from "@/lib/exam-template";
 import { repairExerciseClosers } from "@/lib/tex-closers";
 import { selfContainedLines } from "@/lib/self-contained";
 import { genLightEnabled, verifyLabelsHidden } from "@/lib/verif-switches";
-import { lightReviewExercises } from "@/lib/light-review";
+import { lightCheckExercises } from "@/lib/light-review";
 
 const EXAM_DIR = () => examsDir();
 
@@ -586,9 +586,9 @@ export async function generateTargetedExercise(
   let q = extractJson<ExamQuestion>(text);
   let report: VerifyReport | undefined;
   if (genLightEnabled()) {
-    // Génération seule : une passe légère (ambiguïté), aucune re-résolution.
+    // Génération seule : les contrôles sans modèle, aucun autre appel.
     step("Mise au point de l'énoncé…", 70);
-    const v = await lightReviewExercises([q], (m) => step(m, 82));
+    const v = await lightCheckExercises([q], (m) => step(m, 82));
     q = v.questions[0] ?? q;
     report = v.report;
   } else {
@@ -835,7 +835,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
   }
   // (stub de test : vérifier des questions factices n'a aucun sens et appellerait le vrai LLM)
   const doVerify = opts.verify !== false && !process.env.CORTEX_TEST_STUB_BATCH;
-  // Génération seule (CORTEX_GEN_MODE=light) : la vérification devient la passe légère du lot.
+  // Génération seule (CORTEX_GEN_MODE=light) : la vérification devient les contrôles sans modèle du lot.
   const light = genLightEnabled();
   // PERFECT B1 — cs-202 : CHAQUE question de l'examen complet passe par l'ARCHITECTE
   // (concevoir le piège → rédiger → audit adversarial → réviser), en parallèle borné.
@@ -986,7 +986,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
         if (!doVerify) return { questions: qs, report: null as VerifyReport | null };
         if (light) {
           step(`Lot ${i + 1}/${nBatches} : mise au point des énoncés…`, 45);
-          const v = await lightReviewExercises(qs, (m) => step(`Lot ${i + 1} · ${m}`, 0));
+          const v = await lightCheckExercises(qs, (m) => step(`Lot ${i + 1} · ${m}`, 0));
           qChecked += qs.length;
           step(`${qChecked}/${qTotal} exercices prêts ✓ (lot ${i + 1}/${nBatches}, ${Math.round((Date.now() - t0) / 1000)}s)`, 70);
           return { questions: v.questions, report: v.report as VerifyReport | null };
@@ -1043,7 +1043,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
         let report: VerifyReport | null = null;
         let questions = extra;
         if (doVerify && light) {
-          const v = await lightReviewExercises(extra, (m) => step(`Comblement ${k + 1} · ${m}`, 0));
+          const v = await lightCheckExercises(extra, (m) => step(`Comblement ${k + 1} · ${m}`, 0));
           questions = v.questions;
           report = v.report as VerifyReport | null;
         } else if (doVerify) {
@@ -1096,7 +1096,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
     }
     report = { results, ok, fixed, regenerated, removed, unverified, flagged: removed + unverified };
     step(light
-      ? `Énoncés mis au point (${fixed} précisé(s))`
+      ? `Énoncés mis au point (${results.length} exercice(s))`
       : `Vérification terminée (${ok} ok, ${fixed} corrigés, ${regenerated} durcis, ${unverified} non-vérifiés)`, 88);
   }
   step("Compilation du PDF (LaTeX)…", 92);

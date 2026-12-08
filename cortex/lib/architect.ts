@@ -14,7 +14,7 @@ import {
 } from "@/lib/exam";
 import { verifyAndHarden, type VerifyReport } from "@/lib/verify";
 import { genLightEnabled } from "@/lib/verif-switches";
-import { lightReviewExercises } from "@/lib/light-review";
+import { lightCheckExercises } from "@/lib/light-review";
 import { getExamDna, fewShotForMold } from "@/lib/exam-dna";
 import { MOLD_DEFS, type MoldKind } from "@/lib/molds";
 import { renderFigure, figureSpecPromptBlock, injectFigureTex, type FigureSpec } from "@/lib/figure-gen";
@@ -36,6 +36,8 @@ import { selfContainedLines } from "@/lib/self-contained";
  *
  * Boucle : P0 Étudier (vraie page + fiche difficulté) → P1 Concevoir le PIÈGE → P2 Rédiger →
  * P3 Critique ADVERSARIALE + RÉVISION (bornée) → P4 Vérifier la JUSTESSE (verifyAndHarden).
+ * Génération seule (CORTEX_GEN_MODE=light) : P1 et P2 en UN appel Opus (site writeFromDesign), ni
+ * P3 ni P4.
  */
 
 /** Persona dérivée du cours courant (jamais une matière en dur dans ce module partagé). */
@@ -196,19 +198,15 @@ function contextBlock(ctx: Awaited<ReturnType<typeof gatherTargetedContext>>): s
   return blocks.length ? [DATA_RULE, ...blocks].join("\n") : "";
 }
 
-/** P0+P1 — étudier la vraie page la plus dure + concevoir le piège (avant de rédiger).
- *  Persona du cours + MOULE imposé (ADN) : le piège se conçoit DANS le moule. */
-async function designTrap(a: Archetype, target: string, refImage: string | null, step: StepCb, image?: string | null, note?: string | null, statement?: string | null, mold?: MoldKind | null, asked?: string[]): Promise<DesignBrief> {
+/**
+ * Ce qui cadre la conception du piège : questions déjà posées, menu des pièges, barre de difficulté,
+ * guide de style du cours, calibration. Le même texte pour la conception à part (designTrap) et
+ * pour la conception faite dans l'appel de rédaction (génération seule).
+ */
+async function designRules(a: Archetype, asked?: string[]): Promise<(string | null)[]> {
   const r = rubricFor(a.id);
-  const imgBlock = derivedSourceBlock({ image, note, statement });
-  const calBlock = await calibrationBlock(a.id); // async — awaité AVANT le template (sinon "[object Promise]" dans le prompt)
-  const prompt = [
-    `${persona()} Tu CONÇOIS une question d'examen DURE, dans le style des annales du cours.`,
-    refImage ? `ÉTUDIE D'ABORD la vraie page d'examen la plus dure de ce type : ${refImage} (outil Read) — observe sa densité, son piège, sa charge.` : ``,
-    imgBlock || null,
-    ``,
-    `Type : ${a.concept} (archétype « ${a.id} », catégorie ${a.category}). Sujet ciblé : « ${target} ».`,
-    mold ? `MOULE IMPOSÉ : ${mold} — ${MOLD_DEFS[mold]}. Conçois le piège DANS ce moule (le format de la question doit être celui du moule).` : ``,
+  const calBlock = await calibrationBlock(a.id);
+  return [
     asked?.length ? `Déjà posé dans ce cours ou dans les QCM de cet examen (ne reprends ni l'énoncé, ni le fait, ni le résultat testé ; un autre fait du sujet ciblé) :\n${asked.map((x) => `  · ${sanitizeCorpus(x).slice(0, 160)}`).join("\n")}` : null,
     ``,
     trapMenuBlock(a.id),
@@ -216,6 +214,22 @@ async function designTrap(a: Archetype, target: string, refImage: string | null,
     r ? `BARRE : ≥ ${r.subparts} sous-questions, la dure ≥ ${r.steps} étapes, bookkeeping = ${r.bookkeeping}, ${r.mustChain ? "au moins une sous-question enchaînée, " : ""}cas-limite obligatoire.` : ``,
     ...(profile().styleGuide?.(a.category) ?? []),
     calBlock || null,
+  ];
+}
+
+/** P0+P1 — étudier la vraie page la plus dure + concevoir le piège (avant de rédiger).
+ *  Persona du cours + MOULE imposé (ADN) : le piège se conçoit DANS le moule. */
+async function designTrap(a: Archetype, target: string, refImage: string | null, step: StepCb, image?: string | null, note?: string | null, statement?: string | null, mold?: MoldKind | null, asked?: string[]): Promise<DesignBrief> {
+  const imgBlock = derivedSourceBlock({ image, note, statement });
+  const rules = await designRules(a, asked); // async — awaité AVANT le template (sinon "[object Promise]" dans le prompt)
+  const prompt = [
+    `${persona()} Tu CONÇOIS une question d'examen DURE, dans le style des annales du cours.`,
+    refImage ? `ÉTUDIE D'ABORD la vraie page d'examen la plus dure de ce type : ${refImage} (outil Read) — observe sa densité, son piège, sa charge.` : ``,
+    imgBlock || null,
+    ``,
+    `Type : ${a.concept} (archétype « ${a.id} », catégorie ${a.category}). Sujet ciblé : « ${target} ».`,
+    mold ? `MOULE IMPOSÉ : ${mold} — ${MOLD_DEFS[mold]}. Conçois le piège DANS ce moule (le format de la question doit être celui du moule).` : ``,
+    ...rules,
     ``,
     `NE RÉDIGE PAS encore la question. CONÇOIS-LA : choisis UN piège précis, le cas-limite qui le déclenche, la chaîne de raisonnement de l'étudiant fort, les NOMBRES NON RONDS, la grille de réponse, et la réponse erronée du pattern-matcher (ce qui discrimine). Plan des sous-questions en escalier.`,
     `Réponds UNIQUEMENT avec l'objet JSON conforme. Aucun fichier.`,
@@ -238,9 +252,27 @@ async function designTrap(a: Archetype, target: string, refImage: string | null,
 
 /** P2 — rédiger l'énoncé multi-étapes au format du cours, piège intégré, style des annales.
  *  MOULE imposé + few-shot RÉELS du moule (imitation resserrée) + cadrage
- *  appliqué ; (P1) une figure data/plot peut être émise (figure_spec) si l'ADN du cours en a. */
-async function writeFromDesign(a: Archetype, target: string, pts: number, design: DesignBrief, ctx: Awaited<ReturnType<typeof gatherTargetedContext>>, refImage: string | null, step: StepCb, image?: string | null, note?: string | null, statement?: string | null, mold?: MoldKind | null, withFigures?: boolean): Promise<ExamQuestion & { figure_spec?: FigureSpec }> {
+ *  appliqué ; (P1) une figure data/plot peut être émise (figure_spec) si l'ADN du cours en a.
+ *  Sans fiche de conception (`design` null, génération seule) : la conception du piège se fait
+ *  dans ce même appel, avant la rédaction ; même schéma de sortie, même site d'appel. */
+async function writeFromDesign(a: Archetype, target: string, pts: number, design: DesignBrief | null, ctx: Awaited<ReturnType<typeof gatherTargetedContext>>, refImage: string | null, step: StepCb, image?: string | null, note?: string | null, statement?: string | null, mold?: MoldKind | null, withFigures?: boolean, asked?: string[]): Promise<ExamQuestion & { figure_spec?: FigureSpec }> {
   const p = profile();
+  const designBlock = design
+    ? [
+        `═══ FICHE DE CONCEPTION À RESPECTER (tu l'as conçue — RÉDIGE-LA fidèlement) ═══`,
+        `• Idée fausse à punir : ${design.misconception}`,
+        `• Cas-limite déclencheur : ${design.edge_case}`,
+        `• Chaîne de raisonnement (étudiant fort) : ${design.reasoning_chain.join(" → ")}`,
+        `• Bookkeeping imposé : ${design.bookkeeping}`,
+        `• Nombres NON RONDS : ${design.awkward_numbers}`,
+        `• Ce que le pattern-matcher répond (FAUX — la question doit l'y piéger) : ${design.discriminator}`,
+        `• Sous-questions en escalier : ${design.subquestion_plan.map((s, i) => `${i + 1}) ${s}`).join(" ")}`,
+      ]
+    : [
+        `═══ CONCEPTION, DANS CE MÊME APPEL (avant de rédiger) ═══`,
+        `CONÇOIS la question avant de la rédiger, sans écrire cette conception dans ta réponse : UN piège précis (l'idée fausse à punir), le cas-limite qui le déclenche, la chaîne de raisonnement de l'étudiant fort, les NOMBRES NON RONDS, le bookkeeping, la réponse erronée du pattern-matcher (ce qui discrimine) et un plan de sous-questions en escalier. Puis RÉDIGE la question fidèlement à cette conception.`,
+        ...(await designRules(a, asked)),
+      ];
   const corpus = contextBlock(ctx);
   const imgBlock = derivedSourceBlock({ image, note, statement });
   // few-shot RÉELS du moule (annales de CE cours) — imite le style/l'ancrage, jamais copier.
@@ -259,14 +291,7 @@ async function writeFromDesign(a: Archetype, target: string, pts: number, design
     imgBlock ? `` : null,
     corpus,
     corpus ? `` : null,
-    `═══ FICHE DE CONCEPTION À RESPECTER (tu l'as conçue — RÉDIGE-LA fidèlement) ═══`,
-    `• Idée fausse à punir : ${design.misconception}`,
-    `• Cas-limite déclencheur : ${design.edge_case}`,
-    `• Chaîne de raisonnement (étudiant fort) : ${design.reasoning_chain.join(" → ")}`,
-    `• Bookkeeping imposé : ${design.bookkeeping}`,
-    `• Nombres NON RONDS : ${design.awkward_numbers}`,
-    `• Ce que le pattern-matcher répond (FAUX — la question doit l'y piéger) : ${design.discriminator}`,
-    `• Sous-questions en escalier : ${design.subquestion_plan.map((s, i) => `${i + 1}) ${s}`).join(" ")}`,
+    ...designBlock,
     ``,
     mold ? `MOULE IMPOSÉ : ${mold} — ${MOLD_DEFS[mold]}. ${mold === "statement_truefalse" ? "" : "ANCRE la question dans un scénario concret / un mini-calcul de l'idiome du cours — jamais une affirmation abstraite hors-sol."}` : ``,
     shots.length ? `VRAIES questions de ce moule dans CE cours (imite le STYLE, ne copie JAMAIS) :\n${shots.map((s) => `  · ${s}`).join("\n")}` : ``,
@@ -284,7 +309,7 @@ async function writeFromDesign(a: Archetype, target: string, pts: number, design
     `Réponds UNIQUEMENT avec l'objet JSON {category, concept, statement_tex, solution_tex, points${withFigures ? ", figure_spec?" : ""}}. Aucun outil au-delà de Read, aucun fichier.`,
     JSON.stringify(schema, null, 2),
   ].filter((l) => l != null).join("\n");
-  step("P2 : rédaction de l'énoncé multi-étapes (format du cours + piège)…", 38);
+  step(design ? "P2 : rédaction de l'énoncé multi-étapes (format du cours + piège)…" : "Conception du piège et rédaction de l'énoncé (un seul appel)…", 38);
   // Avec figure, figure_spec est un objet libre : le fournisseur repasse en texte libre (lib/llm).
   const q = await completeJson<ExamQuestion & { figure_spec?: FigureSpec }>({ prompt, model: "opus", effort: hardTaskEffort("writeFromDesign"), timeoutMs: 480_000, json: { schema }, ...WRITE_LIMITS }, { retryTruncated: false });
   return repairExerciseClosers({ ...q, category: a.category, points: pts });
@@ -384,7 +409,9 @@ export async function architectQuestion(
   opts: { onStep?: StepCb; maxRounds?: number; image?: string | null; note?: string | null; statement?: string | null; mold?: MoldKind | null; asked?: string[] } = {}
 ): Promise<{ q: ExamQuestion; auditLog: Audit[] }> {
   const step = opts.onStep ?? (() => {});
-  const maxRounds = opts.maxRounds ?? 2;
+  // Génération seule (CORTEX_GEN_MODE=light) : UN appel Opus conçoit et rédige, sans audit ensuite.
+  const light = genLightEnabled();
+  const maxRounds = light ? 0 : opts.maxRounds ?? 2;
   const { image, note, statement, mold, asked } = opts;
   const p = profile();
   const refImage = p.refImageFor(a.category, target || a.concept);
@@ -394,10 +421,10 @@ export async function architectQuestion(
   const withFigures = (dna?.figures.kinds.length ?? 0) > 0;
 
   step(`P0, étude : archétype « ${a.id} » (${a.category}), vraie page ${refImage ?? "—"}${mold ? ` · moule ${mold}` : ""}`, 12);
-  // P1 — concevoir le piège (en s'appuyant sur l'image / la consigne si fournie)
-  const design = await designTrap(a, target, refImage, step, image, note, statement, mold, asked);
+  // P1 — concevoir le piège (en s'appuyant sur l'image / la consigne si fournie) ; génération seule : dans l'appel de rédaction
+  const design = light ? null : await designTrap(a, target, refImage, step, image, note, statement, mold, asked);
   // P2 — rédiger (avec le contexte corpus pour ancrer le contenu)
-  let q = await writeFromDesign(a, target, pts, design, ctx, refImage, step, image, note, statement, mold, withFigures);
+  let q = await writeFromDesign(a, target, pts, design, ctx, refImage, step, image, note, statement, mold, withFigures, asked);
 
   // P3 — boucle adversariale + révision
   const auditLog: Audit[] = [];
@@ -480,16 +507,16 @@ export async function architectExercise(
     a = pickArchetype(statement ? `${target} ${statement}` : target);
   }
   const pts = await pointsFor(a);
-  // Génération seule (CORTEX_GEN_MODE=light) : ni audit adversarial (P3) ni vérification à
-  // l'aveugle (P4) ; une passe légère d'ambiguïté à la place.
+  // Génération seule (CORTEX_GEN_MODE=light) : conception et rédaction en un appel, ni audit
+  // adversarial (P3) ni vérification à l'aveugle (P4) ; les contrôles sans modèle à la place.
   const light = genLightEnabled();
-  const { q: built, auditLog } = await architectQuestion(a, seed, pts, { ...opts, image, note, statement, ...(light ? { maxRounds: 0 } : {}) });
+  const { q: built, auditLog } = await architectQuestion(a, seed, pts, { ...opts, image, note, statement });
   let q = built;
 
   let report: VerifyReport | undefined;
   if (light) {
     step("Mise au point de l'énoncé…", 80);
-    const v = await lightReviewExercises([q], (m) => step(m, 84));
+    const v = await lightCheckExercises([q], (m) => step(m, 84));
     q = v.questions[0] ?? q;
     report = v.report;
   } else {
