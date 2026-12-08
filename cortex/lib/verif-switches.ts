@@ -28,18 +28,21 @@
  *    10 énoncés qui laissaient une 2e réponse défendable, 2 QCM à deux options défendables, 1 point
  *    pédant. Opus rédige exercice et corrigé (consigne d'énoncés auto-suffisants comprise) ; plus
  *    aucune re-résolution, réparation confirmée, régénération, audit adversarial, révision après
- *    audit ni contrôle des faits par un modèle. Restent les contrôles sans modèle (accolades LaTeX,
- *    égalités recalculées, sous-questions sans réponse, figure) et UNE passe légère par lot (Sonnet,
- *    effort low, lib/light-review) qui signale une hypothèse manquante, deux options défendables
- *    d'un QCM et les doublons ; si elle signale, UN appel Opus (effort medium) écrit l'hypothèse ou
- *    reformule l'option, sans retrait ni deuxième passe. Examen, QCM (fermées et ouvertes) et
- *    exercice seul. Prime sur CORTEX_KEYS_CONFIRMED et CORTEX_VERIFY_V2 pour ces trois générations.
+ *    audit ni contrôle des faits par un modèle. Un contenu produit = UN appel Opus (décision de Ben
+ *    du 07/12/2026, « pas besoin de vérifier, Opus 5.5 est bon ») : l'architecte conçoit le piège et
+ *    rédige l'exercice dans le même appel (site writeFromDesign, plus de designTrap), et la passe
+ *    légère du 05/12 (signalement Sonnet, reformulation Opus) est retirée partout. Restent les
+ *    contrôles sans modèle (lib/light-review : accolades LaTeX, égalités recalculées, sous-questions
+ *    sans réponse, figure ; QCM : options répétées, nombre d'options, explication hors options, même
+ *    fait testable, plafonds par notion), qui marquent sans réécrire ni retirer. Examen, QCM (fermées
+ *    et ouvertes), exercice seul, Labs, parcours de révision. Prime sur CORTEX_KEYS_CONFIRMED et
+ *    CORTEX_VERIFY_V2 pour ces générations.
  *    Étendu à TOUT site qui appelle un modèle (décision de Ben du 07/12/2026, « Opus only pour la gen,
  *    le reste on s'en pète ») :
  *     - contenu rendu à l'étudiant = UN appel Opus, une passe : drill et check_answer (prime sur
  *       CORTEX_DRILL_REVIEW et CORTEX_CHECK_REVIEW : plus de re-résolution ni de contrôle), indice du
- *       tuteur, fiche de préparation d'une série ; exercice Labs comme l'exercice seul (passe légère,
- *       plus de vérification à l'aveugle ni de régénération) ; questions composées sans juge, une
+ *       tuteur, fiche de préparation d'une série ; exercice Labs comme l'exercice seul (contrôles
+ *       sans modèle, plus de vérification à l'aveugle ni de régénération) ; questions composées sans juge, une
  *       version de plus seulement si l'exécution du code la rejette ; QCM sans seconde réparation des
  *       distracteurs ni réécriture des explications au contrôle final ; parcours de révision sans
  *       vérification ni audit ;

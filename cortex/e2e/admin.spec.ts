@@ -166,9 +166,15 @@ test("santé technique : composants, jobs en ce moment, latences, Sentry absent 
   // Hors fournisseur anthropic (e2e), la version des modèles n'est pas lue : dite « non mesurée », jamais devinée.
   await expect(infra.getByRole("listitem").filter({ hasText: "Version des modèles" })).toContainText("non mesurée");
   await expect(page.getByLabel("Jobs en ce moment").getByRole("button", { name: /^Source/ })).toHaveCount(6);
-  for (const name of ["Jobs terminés", "Latence du modèle (p95)", "Par type de job", "Latence par site d'appel", "Erreurs (Sentry)", "Déploiement"]) {
+  for (const name of ["Jobs terminés (clients)", "Latence du modèle (p95)", "Par type de job", "Latence par site d'appel", "Erreurs (Sentry)", "Déploiement"]) {
     await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
   }
+  // Filtre « depuis la génération seule » : dans l'URL, l'interrupteur suit.
+  const since = page.getByRole("switch", { name: /Depuis la génération seule/ });
+  await expect(since).toHaveAttribute("aria-checked", "false");
+  await since.click();
+  await expect(page).toHaveURL(/depuis=light/);
+  await expect(page.getByRole("switch", { name: /Depuis la génération seule/ })).toHaveAttribute("aria-checked", "true");
   // Pas de jeton Sentry en e2e : la page nomme ce qui manque et le script qui le pose.
   await expect(page.getByText(/SENTRY_API_TOKEN/)).toBeVisible();
   await expect(page.getByText(/setup-sentry-console\.sh/)).toBeVisible();
@@ -273,9 +279,12 @@ test("palette ⌘K : ouvrir, chercher, aller à une page en gardant la période 
   await loginPersona(page, "owner");
   await page.goto("/admin?p=7d");
   await expect(page.getByRole("heading", { level: 1, name: "Cockpit" })).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByRole("dialog", { name: "Palette de commandes" });
-  await expect(palette).toBeVisible();
+  // Le titre vient du rendu serveur : le raccourci n'écoute qu'après l'hydratation (CI chargée), on réessaie.
+  await expect(async () => {
+    if (!(await palette.isVisible())) await page.keyboard.press("ControlOrMeta+k");
+    await expect(palette).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await page.keyboard.type("retention");
   await expect(palette.getByRole("option").first()).toHaveText(/Rétention/);
   await page.keyboard.press("Enter");

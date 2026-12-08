@@ -38,3 +38,28 @@ test("latences : toute la période est lue, y compris les heures du même jour U
   assert.deepEqual(read.calls.map((c) => c.site).sort(), ["maintenant", "matin", "veille"]);
   assert.equal(read.truncated, false);
 });
+
+test("durée des jobs : le worker pose le départ de chaque tentative, la console le lit (reprises comprises)", async () => {
+  const { ensureCoursesLoaded, listCourses } = await import("../lib/courses");
+  const { runWithCourse } = await import("../db/client");
+  const { runWithUser } = await import("../db/context");
+  const { q } = await import("../db/q");
+  const { createJob, markJobStarted } = await import("../lib/jobs");
+  const { readAllJobs } = await import("../lib/admin/jobs");
+  await ensureCoursesLoaded();
+  const course = listCourses()[0];
+  const id = await runWithUser(course.ownerUserId, () => runWithCourse(course.id, async () => {
+    const jobId = await createJob("qcm");
+    // Première tentative coupée puis reprise : seule la seconde compte.
+    await q.run(`UPDATE jobs SET created_at = ?, attempts = 1, status = 'running' WHERE id = ?`, "2026-12-06 06:00:00", jobId);
+    await markJobStarted(jobId);
+    return jobId;
+  }));
+  const before = Date.now();
+  const read = await readAllJobs();
+  const job = read.jobs.find((j) => j.owner === course.ownerUserId && j.type === "qcm" && j.attempts === 1);
+  assert.ok(job, JSON.stringify(read.jobs));
+  assert.ok(job.started && Math.abs(job.started - before) < 120_000, `départ de la dernière tentative lu (${job.started})`);
+  assert.ok(job.created < job.started, "la création reste celle du premier lancement");
+  assert.ok(id > 0);
+});

@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { splitExercises, splitSolutions, stripInlineSolution } from "../lib/method/exercises";
+import { perfBudgetMs } from "./helpers/perf-budget";
 
 const COLLAPSED = [
   "Probability and Statistics Exercises Chapter 1 Exercise 1 How many passwords of 8 symbols can be created from 66 characters?",
@@ -98,5 +99,5 @@ test("longues suites de blancs (PDF mal extrait) : découpage et coupe en temps 
   splitExercises(sheet);
   splitSolutions(sheet, [1, 2]);
   stripInlineSolution(sheet);
-  assert.ok(performance.now() - t < 500, `${Math.round(performance.now() - t)} ms`);
+  assert.ok(performance.now() - t < perfBudgetMs(500), `${Math.round(performance.now() - t)} ms`);
 });

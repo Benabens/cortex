@@ -10,7 +10,7 @@ const now = t("2026-12-06T10:00:00Z");
 const period = parsePeriod({ p: "7d" }, now);
 const job = (type: string, status: string, created: string, minutes: number, extra: Partial<FactJob> = {}): FactJob => {
   const c = t(created);
-  return { owner: "u", type, status, created: c, updated: c + minutes * M, alive: c + minutes * M, code: null, shortfall: null, ref: null, via: null, ...extra };
+  return { owner: "u", type, status, created: c, updated: c + minutes * M, alive: c + minutes * M, started: null, attempts: 0, code: null, shortfall: null, ref: null, via: null, ...extra };
 };
 
 const jobs: FactJob[] = [
@@ -47,6 +47,47 @@ test("santé des jobs : terminés et échecs par tranche de la période, et par 
   assert.deepEqual([exam.queued, exam.running, exam.stuck, exam.finished, exam.failed, exam.p50Minutes], [1, 1, 0, 3, 1, 20]);
   assert.deepEqual(h.types.map((x) => x.type), ["exam", "qcm", "prepare"], "les plus actifs d'abord");
   assert.equal(h.types.find((x) => x.type === "prepare")!.stuck, 1);
+});
+
+test("comptes internes (propriétaire, démo, tests) : hors des échecs et des durées, comptés à part", () => {
+  const users = [{ id: "client", internal: false }, { id: "ben", internal: true }, { id: "demo", internal: true }];
+  const mine = [
+    job("qcm", "done", "2026-12-06T08:00:00Z", 8, { owner: "client" }),
+    job("qcm", "error", "2026-12-06T07:00:00Z", 3, { owner: "ben" }),
+    job("qcm", "error", "2026-12-06T07:30:00Z", 3, { owner: "ben" }),
+    job("qcm", "done", "2026-12-06T06:00:00Z", 41, { owner: "demo" }),
+    job("exam", "running", "2026-12-06T09:55:00Z", 1, { owner: "ben" }),
+  ];
+  const h = computeHealth({ jobs: mine, users }, period, now, { stuckMinutes: 60 });
+  assert.deepEqual(h.fail24h, { failed: 0, finished: 1, rate: 0 }, "seule la génération du client compte");
+  assert.deepEqual(h.internal24h, { failed: 2, finished: 3 }, "les comptes internes, à part");
+  const qcm = h.types.find((x) => x.type === "qcm")!;
+  assert.deepEqual([qcm.finished, qcm.failed, qcm.p50Minutes], [1, 0, 8], "41 min du compte démo hors de la médiane");
+  assert.deepEqual(qcm.internal, { finished: 3, failed: 2 });
+  assert.equal(h.outcomes.failed.reduce((a, b) => a + b, 0), 0, "le graphique des terminés est celui des clients");
+  assert.equal(h.running, 1, "en cours : tous les comptes (une panne touche tout le monde)");
+});
+
+test("durée d'un job : la dernière tentative, sans le temps perdu en reprise", () => {
+  const resumed = job("qcm", "done", "2026-12-06T06:00:00Z", 70, { attempts: 1, started: t("2026-12-06T07:02:00Z") });
+  const fresh = job("qcm", "done", "2026-12-06T08:00:00Z", 9, { started: t("2026-12-06T08:01:00Z") });
+  const oldResumed = job("qcm", "done", "2026-12-05T08:00:00Z", 69, { attempts: 1 }); // avant la colonne started_at : durée inconnue
+  const oldFresh = job("qcm", "done", "2026-12-05T09:00:00Z", 6); // jamais repris : création → fin, comme avant
+  const h = computeHealth({ jobs: [resumed, fresh, oldResumed, oldFresh], users: [] }, period, now, { stuckMinutes: 60 });
+  const qcm = h.types.find((x) => x.type === "qcm")!;
+  assert.equal(qcm.finished, 4, "tous comptés comme terminés");
+  // 8 min (dernière tentative de 7 h 02 à 7 h 10), 8 min (8 h 01 → 8 h 09), 6 min ; le repris sans départ connu est écarté.
+  assert.equal(qcm.p50Minutes, 8);
+  assert.equal(qcm.p90Minutes, 8);
+});
+
+test("filtre « depuis la génération seule » : seuls les jobs créés depuis comptent dans les terminés", () => {
+  const since = t("2026-12-06T00:00:00Z");
+  const h = computeHealth({ jobs }, period, now, { stuckMinutes: 60 }, { since });
+  const exam = h.types.find((x) => x.type === "exam")!;
+  assert.deepEqual([exam.finished, exam.failed, exam.p50Minutes], [2, 1, 10], "l'examen du 5/12 n'y est plus");
+  assert.equal(h.types.find((x) => x.type === "qcm")?.finished ?? 0, 0);
+  assert.equal(h.queued, 2, "la file et les jobs en cours restent ceux de maintenant");
 });
 
 test("sans job : rien d'inventé", () => {

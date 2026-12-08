@@ -318,6 +318,9 @@ export const TABLES: TableSpec[] = [
       { name: "step_json", type: "text" },
       // Canal du lancement (lib/analytics/channel) : « web » ou « mcp », pour l'analytique produit.
       { name: "via", type: "text" },
+      // Départ de la tentative en cours (posé par le worker à chaque démarrage, reprise comprise) :
+      // la durée d'un job sur la console santé, sans le temps perdu avant une reprise (lib/admin/health).
+      { name: "started_at", type: "text" },
     ],
   },
   {
