@@ -301,4 +301,15 @@ test("QCM en mode light avec questions ouvertes : chaque ouverte = UN appel Opus
   assert.equal(of("write").length, 2, `une rédaction par ouverte : ${summary()}`);
   assert.equal(of("design").length, 0, summary());
   assert.ok(calls.every((c) => c.model === "claude-opus-5-5" && ["qcm-design", "write"].includes(c.kind)), summary());
+  // Les deux ouvertes sont rédigées en \subq{1.x} : la seconde sort en 2.x (11/12/2026), corrigé compris.
+  const { q } = await import("../db/q");
+  const open = await runWithCourse(id, () => q.all<{ statement_html: string; solution_html: string }>(
+    `SELECT statement_html, solution_html FROM exam_questions WHERE exam_id = ? AND source_inspiration = 'qcm-open' ORDER BY id`, r.id,
+  ));
+  assert.equal(open.length, 2);
+  open.forEach((o, i) => {
+    for (const t of [o.statement_html, o.solution_html]) {
+      assert.deepEqual([...t.matchAll(/\\subq\{([^}]+)\}/g)].map((m) => m[1]), [`${i + 1}.1`, `${i + 1}.2`], `ouverte ${i + 1}`);
+    }
+  });
 });

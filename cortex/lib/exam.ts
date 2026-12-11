@@ -9,7 +9,8 @@ import { EXAM_OUTPUT_MAX_TOKENS, HARD_STOP_CODES, hardTaskEffort, completeJson, 
 import { generationShortfallCause, type ShortfallCause } from "@/lib/shortfall-cause";
 import { search } from "@/lib/search";
 import { difficultyBlockForExam } from "@/lib/difficulty";
-import { buildExamArtifact, buildExerciseArtifact } from "@/lib/exam-latex";
+import { buildExamArtifact, buildExerciseArtifact, examOrder } from "@/lib/exam-latex";
+import { numberSubquestions } from "@/lib/subq-numbers";
 import { examBudgetFor } from "@/lib/exam-format";
 import { dueConcepts, markTested } from "@/lib/schedule";
 import { loadJobCheckpoint, saveJobCheckpoint } from "@/lib/jobs";
@@ -383,9 +384,14 @@ async function ensureExamCols() {
 }
 
 /** Enregistre un examen rédigé : DB + artefact (PDF LaTeX, sinon HTML lisible) + répétition espacée. */
-export async function persistExam(spec: ExamSpec, report?: VerifyReport): Promise<{ id: number; url: string; texError?: string }> {
-  if (!spec?.questions?.length) throw new Error("ExamSpec vide ou invalide (aucune question).");
+export async function persistExam(given: ExamSpec, report?: VerifyReport): Promise<{ id: number; url: string; texError?: string }> {
+  if (!given?.questions?.length) throw new Error("ExamSpec vide ou invalide (aucune question).");
   await ensureExamCols();
+  // Exercices rangés dans l'ordre de l'examen (celui du PDF), sous-questions numérotées d'après
+  // leur place : \subq{N.k}, quoi qu'ait écrit le modèle (lib/subq-numbers). `order[pos]` garde
+  // l'indice d'origine, celui du rapport de vérification.
+  const order = examOrder(given.questions);
+  const spec: ExamSpec = { ...given, questions: order.map((i, pos) => numberSubquestions(given.questions[i], pos + 1)) };
 
   const weaknessIds = (await q.all<{ id: number }>(`SELECT id FROM weaknesses`)).map((r) => r.id);
   const id = await q.insert(
@@ -395,8 +401,8 @@ export async function persistExam(spec: ExamSpec, report?: VerifyReport): Promis
     "ready"
   );
 
-  for (const [i, question] of spec.questions.entries()) {
-    const r = report?.results?.find((x) => x.index === i);
+  for (const [pos, question] of spec.questions.entries()) {
+    const r = report?.results?.find((x) => x.index === order[pos]);
     const verified = r ? r.verified : null;
     await q.run(
       `INSERT INTO exam_questions (exam_id, concept, statement_html, solution_html, source_inspiration, verified, verify_issue, verify_method)
@@ -608,8 +614,9 @@ export async function generateTargetedExercise(
   return out;
 }
 
-export async function persistExercise(question: ExamQuestion, report?: VerifyReport, sourceTag?: string): Promise<{ id: number; url: string; texError?: string }> {
+export async function persistExercise(given: ExamQuestion, report?: VerifyReport, sourceTag?: string): Promise<{ id: number; url: string; texError?: string }> {
   await ensureExamCols();
+  const question = numberSubquestions(given, 1);
   const id = await q.insert(`INSERT INTO exams (format_template, status) VALUES ('exercise','ready')`);
   const r = report?.results?.[0];
   await q.run(
