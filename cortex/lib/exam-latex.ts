@@ -26,6 +26,12 @@ const catRank = (c?: string) => {
 };
 const qPoints = (q: ExamQuestion) => q.points ?? 10;
 
+/** Ordre des exercices dans l'examen (tri stable par catégorie) : indices dans `questions`. */
+export function examOrder(questions: { category?: string }[]): number[] {
+  return questions.map((_, i) => i).sort((a, b) => catRank(questions[a].category) - catRank(questions[b].category));
+}
+const inExamOrder = <T extends { category?: string }>(qs: T[]): T[] => examOrder(qs).map((i) => qs[i]);
+
 export { qrText, texEscape };
 
 /**
@@ -116,7 +122,7 @@ function courseTex(t: string, question: number): string {
 /** Construit le source .tex complet à partir d'un ExamSpec (corrigé en annexe optionnel). */
 export async function renderExamTex(spec: ExamSpec, dateLabel: string, includeSolutions = true, layout?: ExamLayout): Promise<string> {
   const pdf = examPdf(layout ?? (await examLayout()));
-  const qs = [...spec.questions].sort((a, b) => catRank(a.category) - catRank(b.category));
+  const qs = inExamOrder(spec.questions);
   let preamble = pdf.preamble(fs.readFileSync(path.join(LATEX_DIR, "preamble.tex"), "utf8"));
   const figPath = path.join(LATEX_DIR, "figures.tex");
   if (fs.existsSync(figPath)) preamble += "\n" + fs.readFileSync(figPath, "utf8");
@@ -774,7 +780,7 @@ function renderTex(tex: string, level: number, katex = false): string {
 
 /** Repli HTML LISIBLE si la compilation LaTeX échoue : plus de LaTeX source brut. */
 export function htmlFallback(spec: ExamSpec, id: number, dateLabel: string, reason?: string): string {
-  const qs = [...spec.questions].sort((a, b) => catRank(a.category) - catRank(b.category));
+  const qs = inExamOrder(spec.questions);
   // Titres de l'examen dans sa langue (cs-202 garde son texte) ; l'avertissement reste celui de l'application.
   const w = currentCourse() !== DEFAULT_COURSE ? courseWords() : null;
   const heading = (i: number, q: ExamQuestion) =>
