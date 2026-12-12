@@ -602,7 +602,8 @@
     "replayIntro": "Replay the intro"
   },
   "nav": {
-    "home": "Home",
+    "method": "Method",
+    "dashboard": "Dashboard",
     "search": "Search",
     "syllabus": "Syllabus",
     "weakPoints": "Weak points",
@@ -781,7 +782,7 @@
       "manageSubscription": "Manage my subscription",
       "manageHint": "Change your payment method, download invoices or cancel (at the end of the period; your files then remain in the cloud for 30 days).",
       "topUp": "Top up",
-      "subscriptionOffer": "Your files in the cloud · {count, plural, one {{formatted} credit} other {{formatted} credits}} per month, no rollover",
+      "subscriptionOffer": "Guided sessions with Claude or ChatGPT, a Markdown notes folder per course on your computer (progress, to review, error log, what comes up), tracking of your weak points · your files in the cloud · {count, plural, one {{formatted} credit} other {{formatted} credits}} per month, no rollover",
       "packOffer": "{count, plural, one {{formatted} credit} other {{formatted} credits}}, no expiry date · your files in the cloud for 12 months",
       "alreadySubscribed": " · you already have a subscription",
       "yearlyRenewal": "Renews automatically every year · cancel any time from My account, effective at the end of the period.",
@@ -2026,6 +2027,10 @@
     "emptyTitle": "No synced note for this course",
     "emptyBody": "Your assistant creates your course folder during onboarding, then sends a copy to Cortex at the end of each session. Connect it to start.",
     "connect": "Connect your assistant",
+    "proTitle": "The course folder is part of Pro",
+    "proBody": "It gathers the notes your assistant keeps up to date after each session: progress, to review, error log, what comes up at the exam.",
+    "proCta": "See the Pro plan",
+    "proBanner": "Syncing from your assistant is part of Pro.",
     "pick": "Note to show",
     "pickHint": "Pick a note in the list.",
     "listLabel": "Notes in the folder",
@@ -2111,5 +2116,82 @@
     "ask": "Shall we set it up? I’ll ask you a few questions, one or two at a time, then we create your folders and gather your material.",
     "resume": "Your setup isn’t finished. Shall we pick up where we left off?",
     "free": "Your account is on the free plan: the method (folders and memory from one session to the next, tutor, syncing with your computer, daily plan) is part of Pro. On the free plan, you can already add your courses and material, search them, see your syllabus, weak spots and results, and run mock exams or drills with credits. Pro is turned on from your Cortex account: {link}"
+  },
+  "method": {
+    "metaTitle": "Method",
+    "title": "The method",
+    "lead": "To Claude or ChatGPT, everything is text. So the method keeps your semester in plain Markdown files, one folder per course: your assistant tracks your progress, your weak points and what comes up in the exam there, from one session to the next.",
+    "folder": {
+      "title": "One folder per course",
+      "body": "Every course gets the same folder: your materials on one side, and in notes/ the files the assistant rereads and keeps up to date.",
+      "caption": "A course folder",
+      "root": "Cortex",
+      "course": "Probability",
+      "readme": "Map of the folder: teaching team, schedule, exam constraints.",
+      "cours": "Lecture notes and slides.",
+      "series": "Exercise sheets and solutions, previous years included.",
+      "annales": "Past exams, with their solutions.",
+      "fiches": "One page per notion, then your cheat sheet.",
+      "notes": "What the assistant reads and writes.",
+      "avancement": "Where you stand and what comes next. Read first, written last.",
+      "aRevoir": "The semester’s traps and weak points, each with a counter.",
+      "journal": "Every mistake: what you wrote, what was expected, the rule.",
+      "ceQuiTombe": "The exact exam format and what keeps coming up. Cortex writes it when it prepares the course.",
+      "infos": "Teaching team, schedule, exercise rhythm, exam rules.",
+      "excerptLabel": "Excerpt from journal-erreurs.md",
+      "excerptCourse": "Probability",
+      "excerptHeading": "# Error log",
+      "excerptEntry": "- 2026-11-22 · Sheet 4, ex. 1 — ✗ P(A∩B) = P(A)P(B) · ✓ A and B are dependent · ⇒ Check independence before multiplying (×3)"
+    },
+    "session": {
+      "title": "Every session",
+      "read": "Your assistant opens the session with Cortex (start_session): it gets the method for its role, then rereads avancement.md.",
+      "work": "You work: lectures, exercise sheets, mock exams. It holds back the answer until you have tried, and logs your mistakes in the error log.",
+      "write": "At the end, it updates avancement.md and sends the changed files to Cortex (sync_course).",
+      "after": "The next session, even in a new conversation, picks up exactly where this one stopped."
+    },
+    "storage": {
+      "title": "Your files, on your computer",
+      "body": "When your assistant can write files on your computer, the folder lives there, and your version is the one that counts. Cortex only keeps a copy: to show it in the app, and for sessions without access to your files, on your phone for instance.",
+      "export": "You can download the whole copy as a .zip from each course’s folder, even without Pro."
+    },
+    "install": {
+      "title": "Setup",
+      "status": {
+        "none": "Not set up yet",
+        "started": "Started",
+        "done": "Set up"
+      },
+      "intro": "Two steps, in your assistant.",
+      "connectTitle": "Connect Cortex to Claude or ChatGPT",
+      "connectBody": "Add a connector with this address:",
+      "connectGuide": "Step by step for each assistant",
+      "copyAddress": "Copy the connector address",
+      "sayTitle": "Start the setup",
+      "sayBody": "In a new conversation, tell it:",
+      "sayAfter": "It creates your profile and one folder per course, asking one or two questions at a time.",
+      "phrase": "Set up Cortex.",
+      "copyPhrase": "Copy the sentence",
+      "startedBody": "Your setup has started. To pick it up again, tell your assistant:",
+      "resumePhrase": "Resume the Cortex setup.",
+      "copyResume": "Copy the sentence to resume",
+      "doneBody": "Your assistant has finished the setup.",
+      "folderLabel": "Folder on your computer",
+      "copyPath": "Copy the folder path",
+      "finder": "To open it on a Mac: Finder › Go › Go to Folder… (⇧⌘G), then paste the path.",
+      "noFolder": "Your profile has no folder on your computer: your assistant works on the copy Cortex keeps.",
+      "coursesLabel": "Courses",
+      "noCourses": "No course in your profile yet.",
+      "lastSync": "Synced on {date}",
+      "neverSynced": "Never synced",
+      "notOnCortex": "Not on Cortex yet",
+      "viewCopy": "View the copy",
+      "viewCopyOf": "View the copy of {name}"
+    },
+    "lock": {
+      "title": "The method comes with Pro",
+      "body": "Guided sessions, synced notes and the student profile come with the Pro plan. Notes already copied stay readable.",
+      "cta": "See the Pro plan"
+    }
   }
 }

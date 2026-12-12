@@ -102,6 +102,19 @@ test("dossier : notes clés d'abord dans l'ordre du dossier, sans copie de confl
   assert.deepEqual(v.notes.map((n) => n.key), [true, true, true, false, false]);
   assert.equal(v.notes[3].semaine, 9);
   assert.equal(v.last_sync, "2026-12-01 08:00:00", "la note écrite par Cortex à 20 h n'est pas une synchro");
+  assert.equal(v.method.allowed, true, "facturation inactive (BILLING_ENABLED absent) : la méthode reste ouverte");
+});
+
+test("dossier : D9 — la méthode est fermée au gratuit avec la facturation active, ouverte quand la règle est coupée", async () => {
+  process.env.BILLING_ENABLED = "1";
+  try {
+    const closed = (await (await view(ALICE, COURSE)).json()) as FolderView;
+    assert.equal(closed.method.allowed, false, "compte gratuit, facturation active : pas la méthode");
+  } finally {
+    delete process.env.BILLING_ENABLED;
+  }
+  const open = (await (await view(ALICE, COURSE)).json()) as FolderView;
+  assert.equal(open.method.allowed, true, "règle coupée : la méthode reste ouverte");
 });
 
 test("dossier : une synchro sans changement date la synchro ; sans journal des synchros, la dernière note reçue", async () => {

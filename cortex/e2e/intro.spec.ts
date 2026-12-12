@@ -4,8 +4,11 @@ import { expectNoHorizontalScroll, loginPersona } from "./helpers";
 /**
  * Intro du premier login (/bienvenue, lib/onboarding/intro). Les personas « intro-… » naissent
  * comme une vraie inscription (intro en attente) ; les autres sont des comptes d'avant.
- * L'état vit sur le compte : un deuxième navigateur ne la revoit pas.
+ * L'état vit sur le compte : un deuxième navigateur ne la revoit pas. L'accueil (« / ») est la page
+ * Méthode ; le tableau de bord, avec la liste Premiers pas, est sur /tableau-de-bord.
  */
+
+const METHOD_HEADING = { name: "La méthode", level: 1 } as const;
 
 const fresh = (tag: string) => `intro-${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -25,23 +28,39 @@ test("un compte neuf voit l'intro une fois, puis plus jamais", async ({ page }) 
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("heading", METHOD_HEADING)).toBeVisible();
+  await page.goto("/tableau-de-bord");
   await expect(page.getByText("Commence par créer ta première matière.")).toBeVisible();
 });
 
-test("Passer mène à l'Accueil, avec la liste Premiers pas", async ({ page }) => {
+test("Passer mène à la Méthode, verrouillée pour un compte gratuit ; le tableau de bord porte la liste Premiers pas", async ({ page }) => {
   await loginFresh(page, "skip");
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("heading", METHOD_HEADING)).toBeVisible();
+  // Compte neuf = gratuit (BILLING_ENABLED=1) : carte de verrou vers /compte, la box est floutée et hors de l'arbre d'accessibilité.
+  await expect(page.getByRole("heading", { name: "La méthode fait partie de Pro" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Voir l’offre Pro" })).toHaveAttribute("href", "/compte");
+  await expect(page.getByRole("heading", { name: "Installation", exact: true })).toHaveCount(0);
+  await page.goto("/tableau-de-bord");
   const steps = page.getByRole("region", { name: "Premiers pas" });
   await expect(steps).toBeVisible();
   await expect(steps).toContainText("0 sur 4");
+});
+
+test("Pro (propriétaire) : la Méthode sans verrou, avec la box Installation", async ({ page }) => {
+  await loginPersona(page, "owner");
+  await page.goto("/");
+  await expect(page.getByRole("heading", METHOD_HEADING)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Installation", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "La méthode fait partie de Pro" })).toHaveCount(0);
 });
 
 test("Échap passe l'intro", async ({ page }) => {
   await loginFresh(page, "esc");
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByText("Commence par créer ta première matière.")).toBeVisible();
+  await expect(page.getByRole("heading", METHOD_HEADING)).toBeVisible();
 });
 
 test("un compte d'avant ne la voit pas ; ?intro=1 la rouvre", async ({ page }) => {
@@ -53,8 +72,7 @@ test("un compte d'avant ne la voit pas ; ?intro=1 la rouvre", async ({ page }) =
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/$/);
   // Ni l'intro ni la liste n'ont créé d'état sur ce compte.
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/tableau-de-bord");
   await expect(page.getByRole("region", { name: "Premiers pas" })).toHaveCount(0);
 });
 
@@ -137,7 +155,7 @@ test("la liste Premiers pas se coche depuis la base, et se masque pour toujours"
     return r.status;
   });
   expect(created).toBeLessThan(300);
-  await page.goto("/");
+  await page.goto("/tableau-de-bord");
   const steps = page.getByRole("region", { name: "Premiers pas" });
   await expect(steps).toContainText("1 sur 4");
   await expect(steps.getByText("Créer ta matière")).toContainText("fait");

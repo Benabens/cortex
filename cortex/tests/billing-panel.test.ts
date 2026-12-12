@@ -74,14 +74,15 @@ test("compte sans mouvement : indique comment acheter sans promettre de crédits
 test("offres : ce qu'elles ouvrent en plus des crédits (le cloud des fichiers), avec au-dessus ce que coûte un cours et ce qui borne l'usage", async () => {
   const costs = { exam: 2, qcm: 1, exercise: 1, assist: 0.1, prepare: 2, format: 1 };
   const html = await render(base({ costs, quotas: { gen: 3, assist: 20 }, storageQuotaMb: 200 }));
-  // Les deux offres Pro (mensuelle, annuelle) et le pack ouvrent le cloud (Premium) ; aucune ne promet un nombre de cours.
-  assert.equal((html.match(/Tes fichiers dans le cloud · 20 crédits par mois, non reportables/g) ?? []).length, 2);
+  // Les deux offres Pro (mensuelle, annuelle) mettent la méthode en premier, puis le cloud (Premium) ; aucune ne promet un nombre de cours.
+  const subscriptionOffer = "Séances guidées avec Claude ou ChatGPT, dossier de notes Markdown par matière sur ton ordinateur (avancement, à revoir, journal d’erreurs, ce qui tombe), suivi de tes points faibles · tes fichiers dans le cloud · 20 crédits par mois, non reportables";
+  assert.equal(html.split(subscriptionOffer).length - 1, 2);
   assert.match(html, /10 crédits, sans date d’expiration · tes fichiers dans le cloud pendant 12 mois/);
   assert.ok(!/Autant de cours/.test(html), "plus de promesse sur le nombre de cours");
   // Une fois, sous « Recharger », avant la première offre : un cours n'est pas gratuit, et l'usage a des bornes.
   const note = "Préparer un cours coûte 2 crédits, relire le format de ses annales 1 crédit, et chaque génération utilise des crédits. Par jour et par compte : 3 générations et 20 aides. Stockage : 200 Mo de fichiers.";
   assert.equal(html.split(note).length - 1, 1);
-  assert.ok(html.indexOf("Recharger") < html.indexOf(note) && html.indexOf(note) < html.indexOf("Tes fichiers dans le cloud"));
+  assert.ok(html.indexOf("Recharger") < html.indexOf(note) && html.indexOf(note) < html.indexOf("tes fichiers dans le cloud"));
   assert.ok(!/illimit/i.test(html), "aucune promesse d'illimité");
   assert.ok(!/Limites par compte/.test(html), "la phrase ne se donne pas pour la liste complète des limites");
   // Limites levées ou inconnues : l'écran n'invente aucun chiffre.
@@ -183,6 +184,10 @@ test("conditions de renouvellement affichées à côté des offres d'abonnement,
   assert.ok(packRow, "la ligne du pack est rendue");
   assert.ok(!/[Rr]enouvellement/.test(packRow), "un pack ne se renouvelle pas");
   assert.match(packRow, /sans date d’expiration/);
+  // D9 : un achat de crédits seul ne donne pas la méthode — le pack ne doit pas l'annoncer.
+  assert.ok(!/Séances guidées|dossier de notes Markdown/.test(packRow), "le pack n'annonce pas la méthode");
+  const subRow = /<li[^>]*>(?:(?!<\/li>)[\s\S])*Pro mensuel(?:(?!<\/li>)[\s\S])*<\/li>/.exec(html)?.[0] ?? "";
+  assert.match(subRow, /Séances guidées avec Claude ou ChatGPT/, "l'abonnement annonce la méthode avant le cloud et les crédits");
 });
 
 test("paiements et factures : chaque paiement encaissé, son montant au centime et le lien vers sa facture PDF", async () => {
