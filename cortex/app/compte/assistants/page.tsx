@@ -9,7 +9,7 @@ import { assistantPrompt, clientGuides, type ClientGuide } from "@/lib/mcp/insta
 import { TOOLS } from "@/lib/mcp/registry";
 import { issuerFor } from "@/lib/oauth/config";
 import { requestOrigin } from "@/lib/request-origin";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "@/components/ui/CopyButton";
 import { getLocale, getT } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";

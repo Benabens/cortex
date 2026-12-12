@@ -602,7 +602,8 @@
     "replayIntro": "Revoir l’intro"
   },
   "nav": {
-    "home": "Accueil",
+    "method": "Méthode",
+    "dashboard": "Tableau de bord",
     "search": "Recherche",
     "syllabus": "Programme",
     "weakPoints": "Faiblesses",
@@ -781,7 +782,7 @@
       "manageSubscription": "Gérer mon abonnement",
       "manageHint": "Changer de moyen de paiement, télécharger tes factures, résilier (effet en fin de période ; tes fichiers restent ensuite 30 jours dans le cloud).",
       "topUp": "Recharger",
-      "subscriptionOffer": "Tes fichiers dans le cloud · {count, plural, one {{formatted} crédit} other {{formatted} crédits}} par mois, non reportables",
+      "subscriptionOffer": "Séances guidées avec Claude ou ChatGPT, dossier de notes Markdown par matière sur ton ordinateur (avancement, à revoir, journal d’erreurs, ce qui tombe), suivi de tes points faibles · tes fichiers dans le cloud · {count, plural, one {{formatted} crédit} other {{formatted} crédits}} par mois, non reportables",
       "packOffer": "{count, plural, one {{formatted} crédit} other {{formatted} crédits}}, sans date d’expiration · tes fichiers dans le cloud pendant 12 mois",
       "alreadySubscribed": " · tu as déjà un abonnement",
       "yearlyRenewal": "Renouvellement automatique chaque année · résiliable à tout moment depuis Mon compte, effet en fin de période.",
@@ -2026,6 +2027,10 @@
     "emptyTitle": "Aucune note synchronisée pour ce cours",
     "emptyBody": "Ton assistant crée ton dossier matière pendant l’onboarding, puis en envoie une copie à Cortex à chaque fin de séance. Connecte-le pour commencer.",
     "connect": "Connecter ton assistant",
+    "proTitle": "Le dossier matière fait partie de Pro",
+    "proBody": "Il réunit les notes que ton assistant garde à jour à chaque séance : avancement, à revoir, journal d’erreurs, ce qui tombe à l’examen.",
+    "proCta": "Voir l’offre Pro",
+    "proBanner": "La synchro depuis ton assistant fait partie de Pro.",
     "pick": "Note à afficher",
     "pickHint": "Choisis une note dans la liste.",
     "listLabel": "Notes du dossier",
@@ -2111,5 +2116,82 @@
     "ask": "On s’installe ? Je te pose quelques questions, une ou deux à la fois, puis on crée tes dossiers et on rassemble tes cours.",
     "resume": "Ton installation n’est pas finie. On reprend là où on s’était arrêtés ?",
     "free": "Ton compte est en gratuit : la méthode (dossiers et mémoire d’une séance à l’autre, tuteur, synchro avec ton ordi, plan du jour) est réservée à Pro. En gratuit, tu peux déjà ajouter tes cours et tes supports, chercher dedans, voir ton programme, tes points faibles et tes résultats, et lancer des examens blancs ou des exercices avec des crédits. Pro s’active depuis ton compte Cortex : {link}"
+  },
+  "method": {
+    "metaTitle": "Méthode",
+    "title": "La méthode",
+    "lead": "Pour Claude ou ChatGPT, tout est du texte. La méthode range donc ton semestre en simples fichiers Markdown, un dossier par matière : ton assistant y suit tes avancées, tes faiblesses et ce qui tombe à l’examen, d’une séance à l’autre.",
+    "folder": {
+      "title": "Un dossier par matière",
+      "body": "Chaque matière a le même dossier : tes documents d’un côté, et dans notes/ les fichiers que l’assistant relit et tient à jour.",
+      "caption": "Le dossier d’une matière",
+      "root": "Cortex",
+      "course": "Probabilités",
+      "readme": "La carte du dossier : équipe, horaires, contraintes de l’examen.",
+      "cours": "Notes de cours et slides.",
+      "series": "Séries et corrigés, années précédentes comprises.",
+      "annales": "Examens passés, avec leurs corrigés.",
+      "fiches": "Une fiche par notion, puis ton aide-mémoire.",
+      "notes": "Ce que l’assistant lit et écrit.",
+      "avancement": "Où tu en es et la suite. Lu en premier, écrit en dernier.",
+      "aRevoir": "Pièges et faiblesses du semestre, chacune avec un compteur.",
+      "journal": "Chaque erreur : ce que tu as écrit, ce qui était attendu, la règle.",
+      "ceQuiTombe": "Le format exact de l’examen et ce qui revient. Cortex l’écrit quand il prépare le cours.",
+      "infos": "Équipe, horaires, rythme des séries, règles de l’examen.",
+      "excerptLabel": "Extrait de journal-erreurs.md",
+      "excerptCourse": "Probabilités",
+      "excerptHeading": "# Journal d’erreurs",
+      "excerptEntry": "- 2026-11-22 · Série 4, ex. 1 — ✗ P(A∩B) = P(A)P(B) · ✓ A et B dépendants · ⇒ Vérifier l’indépendance avant de multiplier (×3)"
+    },
+    "session": {
+      "title": "À chaque séance",
+      "read": "Ton assistant ouvre la séance avec Cortex (start_session) : il reçoit la méthode de son rôle, puis relit avancement.md.",
+      "work": "Tu travailles : cours, séries, examens blancs. Il ne donne pas la réponse avant que tu aies essayé, et note tes erreurs dans le journal.",
+      "write": "En fin de séance, il met à jour avancement.md et envoie à Cortex les fichiers modifiés (sync_course).",
+      "after": "La séance suivante, même dans une nouvelle conversation, repart exactement de là."
+    },
+    "storage": {
+      "title": "Tes fichiers, chez toi",
+      "body": "Quand ton assistant peut écrire sur ton ordinateur, le dossier vit là, et c’est ta version qui fait foi. Cortex n’en garde qu’une copie : pour te l’afficher dans l’app, et pour les séances sans accès à tes fichiers, sur ton téléphone par exemple.",
+      "export": "Tu peux télécharger toute la copie en .zip depuis le dossier de chaque matière, même sans Pro."
+    },
+    "install": {
+      "title": "Installation",
+      "status": {
+        "none": "Pas encore installée",
+        "started": "Commencée",
+        "done": "Installée"
+      },
+      "intro": "Deux étapes, dans ton assistant.",
+      "connectTitle": "Branche Cortex sur Claude ou ChatGPT",
+      "connectBody": "Ajoute un connecteur avec cette adresse :",
+      "connectGuide": "Pas à pas pour chaque assistant",
+      "copyAddress": "Copier l’adresse du connecteur",
+      "sayTitle": "Lance l’installation",
+      "sayBody": "Dans une nouvelle conversation, dis-lui :",
+      "sayAfter": "Il crée ta fiche et un dossier par matière, en te posant une ou deux questions à la fois.",
+      "phrase": "Installe Cortex.",
+      "copyPhrase": "Copier la phrase",
+      "startedBody": "Ton installation a commencé. Pour la reprendre, dis à ton assistant :",
+      "resumePhrase": "Reprends l’installation de Cortex.",
+      "copyResume": "Copier la phrase pour reprendre",
+      "doneBody": "Ton assistant a terminé l’installation.",
+      "folderLabel": "Dossier sur ton ordinateur",
+      "copyPath": "Copier le chemin du dossier",
+      "finder": "Pour l’ouvrir sur Mac : Finder › Aller › Aller au dossier… (⇧⌘G), puis colle le chemin.",
+      "noFolder": "Ta fiche n’indique pas de dossier sur ton ordinateur : ton assistant travaille sur la copie gardée par Cortex.",
+      "coursesLabel": "Matières",
+      "noCourses": "Aucune matière dans ta fiche pour l’instant.",
+      "lastSync": "Synchronisée le {date}",
+      "neverSynced": "Jamais synchronisée",
+      "notOnCortex": "Pas encore sur Cortex",
+      "viewCopy": "Voir la copie",
+      "viewCopyOf": "Voir la copie de {name}"
+    },
+    "lock": {
+      "title": "La méthode fait partie de Pro",
+      "body": "Séances suivies, notes synchronisées et fiche étudiant viennent avec l’abonnement Pro. Les notes déjà copiées restent lisibles.",
+      "cta": "Voir l’offre Pro"
+    }
   }
 }

@@ -85,7 +85,7 @@ export function CourseList() {
         await refresh(courseId);
       }
       setEditing(null);
-      if (datingFromHome.current === id) router.push("/");
+      if (datingFromHome.current === id) router.push("/tableau-de-bord");
     } catch (e) {
       setError((e as Error).message);
     } finally {

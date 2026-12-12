@@ -1,4 +1,5 @@
 import {
+  BookOpenText,
   LayoutDashboard,
   Search,
   ListTree,
@@ -14,7 +15,7 @@ import {
 
 export type NavItem = {
   href: string;
-  labelKey: "home" | "search" | "syllabus" | "weakPoints" | "exams" | "practice" | "folder" | "semester" | "sources" | "account";
+  labelKey: "method" | "dashboard" | "search" | "syllabus" | "weakPoints" | "exams" | "practice" | "folder" | "semester" | "sources" | "account";
   Icon: LucideIcon;
 };
 
@@ -24,11 +25,14 @@ export type NavItem = {
  * grille (vue d'ensemble) · loupe · liste hiérarchisée (syllabus) · cible ·
  * presse-papiers coché (examens) · haltère · dossier SIMPLE (le FolderTree
  * doublait la métaphore arbre de Programme et lisait « deux dossiers »).
+ * Méthode (accueil) : livre ouvert à texte (des fichiers texte, pas le carnet du Dossier),
+ * puis le tableau de bord (grille).
  * Méthode (B24-B25) : carnet (la copie des notes de l'étudiant, pas un
  * dossier de fichiers) · calendrier à plage (toutes les matières jusqu'aux examens).
  */
 export const NAV: NavItem[] = [
-  { href: "/", labelKey: "home", Icon: LayoutDashboard },
+  { href: "/", labelKey: "method", Icon: BookOpenText },
+  { href: "/tableau-de-bord", labelKey: "dashboard", Icon: LayoutDashboard },
   { href: "/recherche", labelKey: "search", Icon: Search },
   { href: "/programme", labelKey: "syllabus", Icon: ListTree },
   { href: "/faiblesses", labelKey: "weakPoints", Icon: Target },

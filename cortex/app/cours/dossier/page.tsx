@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download, FileText, Plug } from "lucide-react";
+import { Download, FileText, Lock, Plug } from "lucide-react";
 import { useTranslations } from "use-intl/react";
 import { NoteBlocks } from "@/components/method/NoteBlocks";
 import { Badge } from "@/components/ui/Badge";
@@ -11,6 +11,7 @@ import { MathText } from "@/components/ui/MathText";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/primitives";
 import { useFmt } from "@/lib/i18n/use-fmt";
+import { dossierState } from "@/lib/method/dossier-state";
 import type { FolderEntry, FolderView, NoteFolder } from "@/lib/method/folder-view";
 import { useApi, useCourse, withCourse } from "@/lib/ux/api";
 import { cn } from "@/lib/ux/cn";
@@ -28,7 +29,8 @@ export default function DossierPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const { data, loading, error, refetch } = useApi<FolderView>(`/api/notes${selected ? `?path=${encodeURIComponent(selected)}` : ""}`);
   const current = data?.file?.path ?? null;
-  const empty = (ready && !courseId) || data?.notes.length === 0;
+  const state = dossierState(ready, courseId, data);
+  const empty = state !== "loaded";
 
   return (
     <div className="flex flex-col gap-8">
@@ -46,8 +48,23 @@ export default function DossierPage() {
         )}
       </PageHeader>
 
-      {/* Sans cours choisi ou sans note : le même état vide, qui mène à la connexion de l'assistant. */}
-      {empty ? (
+      {/* Ancien abonné sans méthode : ses notes déjà synchronisées restent lisibles (state "loaded"
+          implique data.notes non vide), seule une prochaine synchro manquerait — un rappel discret
+          suffit, pas le même écran bloquant. */}
+      {state === "loaded" && data && !data.method.allowed && (
+        <p className="text-[0.8rem] text-ink-3">{t("proBanner")}</p>
+      )}
+
+      {/* Sans cours choisi : l'état vide mène à la connexion de l'assistant. Sans note ET sans
+          méthode (D9) : le dossier matière est présenté comme Pro, sans lien de paiement direct. */}
+      {state === "pro_locked" ? (
+        <Panel className="flex flex-col items-start gap-3 p-6 sm:p-8">
+          <Lock className="size-6 text-ink-3" strokeWidth={2} aria-hidden="true" />
+          <h2 className="text-lg font-semibold text-ink-1">{t("proTitle")}</h2>
+          <p className="max-w-xl text-[0.92rem] leading-relaxed text-ink-2">{t("proBody")}</p>
+          <Button variant="primary" href="/compte">{t("proCta")}</Button>
+        </Panel>
+      ) : empty ? (
         <Panel className="flex flex-col items-start gap-3 p-6 sm:p-8">
           <FileText className="size-6 text-ink-3" strokeWidth={2} aria-hidden="true" />
           <h2 className="text-lg font-semibold text-ink-1">{t("emptyTitle")}</h2>
