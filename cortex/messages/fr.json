@@ -2120,7 +2120,11 @@
   "method": {
     "metaTitle": "Méthode",
     "title": "La méthode",
-    "lead": "Pour Claude ou ChatGPT, tout est du texte. La méthode range donc ton semestre en simples fichiers Markdown, un dossier par matière : ton assistant y suit tes avancées, tes faiblesses et ce qui tombe à l’examen, d’une séance à l’autre.",
+    "lead": "Toute l’IA, comme toute la théorie avant elle, repose sur du texte : des preuves, des chiffres, des raisonnements. Pour organiser ce que tu apprends, rien de plus simple que des fichiers Markdown. Pas besoin d’outil compliqué : Einstein s’en sortait avec une feuille et un stylo.",
+    "idea": {
+      "notTool": "Cortex n’est pas un outil de plus à ouvrir, et il ne remplace ni ton cours ni ton travail. Il encadre tes matières, les range et suit où tu en es, dans l’assistant où tu travailles déjà.",
+      "noExtra": "Tu ne passes pas une seconde de plus à le tenir à jour : ton assistant lit ces fichiers à chaque séance, et Cortex les remplit à ta place."
+    },
     "folder": {
       "title": "Un dossier par matière",
       "body": "Chaque matière a le même dossier : tes documents d’un côté, et dans notes/ les fichiers que l’assistant relit et tient à jour.",
@@ -2190,7 +2194,7 @@
     },
     "lock": {
       "title": "La méthode fait partie de Pro",
-      "body": "Séances suivies, notes synchronisées et fiche étudiant viennent avec l’abonnement Pro. Les notes déjà copiées restent lisibles.",
+      "body": "Pro te donne l’ensemble des fichiers .md qui organisent tout pour ton assistant, et c’est Cortex qui les remplit à ta place : avancement, erreurs, faiblesses, ce qui tombe à l’examen. Les notes déjà copiées restent lisibles.",
       "cta": "Voir l’offre Pro"
     }
   }
