@@ -70,11 +70,16 @@ test("aucun établissement nommé dans les consignes générales ; préréglage 
   assert.ok(nightTaskText().length > 100);
 });
 
-test("journal d'erreurs : la ligne de reveal_solution n'a pas de règle (⇒ ?), le playbook fait écrire la règle avant de la coller", () => {
+test("journal d'erreurs : c'est l'assistant qui écrit l'entrée, règle comprise ; il ne fait jamais formuler la règle par l'étudiant (décision du 15/12)", () => {
   const line = journalEntry({ day: "2026-12-02", sheet: { title: "Serie 1" }, n: 2, wrote: "0.6", expected: "0.4", rule: "" });
   assert.match(line, /⇒ \? \(×1\)$/);
-  assert.deepEqual(rankedRules(line), [], "telle quelle, la ligne ne compte pas dans le journal");
-  assert.match(playbookFor("exercises"), /“⇒ \?”[^.]*rule[^.]*with the student/i, "le playbook dit de remplacer ⇒ ? par la règle");
+  assert.deepEqual(rankedRules(line), [], "telle quelle, la ligne de reveal_solution ne compte pas dans le journal");
+  const ex = playbookFor("exercises");
+  assert.match(ex, /“⇒ \?”[^.]*rule[^.]*yourself/i, "le playbook fait remplacer ⇒ ? par la règle que l'assistant écrit lui-même");
+  assert.match(ex, /you write (the whole line|it) yourself, rule included/i);
+  assert.match(ex, /never ask the\s+student to (formulate|word|write) (it|the rule)/i);
+  assert.doesNotMatch(ex, /rule[^.\n]*with the student|with the student[^.\n]*rule/i, "plus aucune règle écrite « avec l'étudiant »");
+  assert.match(ex, /record_attempt\(sheet, exercise, verdict, mistake, rule\)/);
 });
 
 test("journal d'erreurs : la ligne modèle du playbook est exactement celle que Cortex relit", () => {
@@ -114,6 +119,26 @@ test("séance d'exercices : l'étape 3 fait enregistrer chaque réponse jugée p
   const step3 = /^3\. When the student answers[\s\S]*?(?=^4\. )/m.exec(ex)?.[0] ?? "";
   assert.match(step3, /record_attempt/);
   assert.match(step3, /check_answer[^.]*paid/);
+});
+
+test("onboarding : la tâche de nuit est une tâche planifiée durable (app Claude sur l'ordinateur ou cloud), jamais liée à la session (décision du 15/12)", () => {
+  const full = playbookFor("onboarding");
+  const ob = full.slice(full.indexOf("# Role: onboarding"));
+  const steps = [...ob.matchAll(/^(\d+)\. \*\*([^*]+)\*\*/gm)].map((m) => ({ n: Number(m[1]), at: m.index!, title: m[2] }));
+  const night = steps.find((s) => /night task/i.test(s.title))!;
+  const nightText = ob.slice(night.at, steps.find((s) => s.n === night.n + 1)?.at).replace(/\s+/g, " ");
+  // Rejeu du 15/12 : créée en cron de session Claude Code, elle mourait à la fermeture de la session (et au bout de 30 jours).
+  assert.match(nightText, /lasting scheduled task, one that survives the end of this conversation/i);
+  assert.match(nightText, /Claude app on the student's computer/i);
+  assert.match(nightText, /in the cloud/i);
+  assert.match(nightText, /Never a task tied to this session/i);
+  assert.match(nightText, /cannot schedule a lasting task/i, "un client sans tâche durable le dit, et dit où la créer");
+  assert.match(nightText, /created: cloud/, "le résultat dit où vit la tâche");
+  // Le texte de la tâche marche aussi dans le cloud, sans le dossier local : sur la copie de Cortex.
+  const text = nightTaskText();
+  assert.match(text, /outside any conversation/);
+  assert.match(text, /without (it|the local folder)[^.]*get_course_file[^.]*write_course_file/i);
+  assert.doesNotMatch(text, /^1\. For each course in `Cortex\/`/m, "plus de première étape qui suppose le dossier local");
 });
 
 test("onboarding : la tâche de nuit est une étape numérotée, toujours annoncée, son résultat noté ; « installé » seulement à la dernière étape, après missing", () => {

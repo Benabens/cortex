@@ -168,7 +168,7 @@ test("dossier : le cours d'un autre compte reste invisible", async () => {
 const course = (over: Partial<CourseOverview>): CourseOverview => ({
   course: { cortex_id: "c", profile_id: "c", name: "C", code: null },
   exam: { date: "2027-01-20", days_left: 30 },
-  sheets: { total: 4, worked: 2, missed_exercises: 0, next_sheet: { id: 3, title: "Série 3" } },
+  sheets: { total: 4, worked: 2, missed_exercises: 0, next_sheet: { id: 3, title: "Série 3", next_exercise: 1, exercises_done: 0, exercises_total: 4 } },
   last_exercise: null, weeks: { current: 10, covered: 9, behind: 1 }, hours_needed: 6,
   risk: "low", points_per_hour: null, credits: null, grade_goal: null,
   ...over,
@@ -179,7 +179,23 @@ test("prochaine action : l'ordre de B18, de l'examen imminent aux annales", () =
   assert.deepEqual(nextAction(course({ exam: { date: "2026-12-05", days_left: 3 }, sheets: null })), { kind: "exam_soon", days: 3 });
   assert.deepEqual(nextAction(course({ exam: { date: "2026-12-06", days_left: 4 }, sheets: null })), { kind: "not_on_cortex" });
   assert.deepEqual(nextAction(course({ sheets: sheets({ total: 0, worked: 0 }) })), { kind: "no_sheets" });
-  assert.deepEqual(nextAction(course({ sheets: sheets({ missed_exercises: 2, next_sheet: { id: 3, title: "Série 3" } }) })), { kind: "next_sheet", sheet: { id: 3, title: "Série 3" } });
+  const serie3 = { id: 3, title: "Série 3", next_exercise: 1, exercises_done: 0, exercises_total: 4 };
+  assert.deepEqual(nextAction(course({ sheets: sheets({ missed_exercises: 2, next_sheet: serie3 }) })), { kind: "next_sheet", sheet: { id: 3, title: "Série 3" }, exercise: 1 });
   assert.deepEqual(nextAction(course({ sheets: sheets({ missed_exercises: 2 }) })), { kind: "redo_missed", missed: 2 });
   assert.deepEqual(nextAction(course({ exam: { date: null, days_left: null }, sheets: sheets({}) })), { kind: "past_exams" });
+});
+
+test("prochaine action : une feuille commencée se finit avant la suivante (décision de Ben du 15/12), et la page Semestre le dit dans les deux langues", async () => {
+  const started = { id: 3, title: "Série 3", next_exercise: 2, exercises_done: 1, exercises_total: 3 };
+  const c = course({ sheets: { total: 4, worked: 2, missed_exercises: 1, next_sheet: started } });
+  assert.deepEqual(nextAction(c), { kind: "continue_sheet", sheet: { id: 3, title: "Série 3" }, exercise: 2, done: 1, total: 3 });
+  // Numérotation continue : la feuille suivante commence à son premier exercice, pas forcément au 1.
+  const serie4 = { id: 4, title: "Série 4", next_exercise: 6, exercises_done: 0, exercises_total: 3 };
+  assert.deepEqual(nextAction(course({ sheets: { total: 4, worked: 3, missed_exercises: 0, next_sheet: serie4 } })), { kind: "next_sheet", sheet: { id: 4, title: "Série 4" }, exercise: 6 });
+  for (const locale of ["fr", "en"]) {
+    const messages = JSON.parse(fs.readFileSync(path.join(process.cwd(), "messages", `${locale}.json`), "utf8"));
+    const { continue_sheet: cont, next_sheet: next } = messages.semester.action as Record<string, string>;
+    for (const v of ["title", "n", "done", "total"]) assert.match(cont ?? "", new RegExp(`\\{${v}[,}]`), `${locale} : ${v} dans « ${cont} »`);
+    for (const v of ["title", "n"]) assert.match(next ?? "", new RegExp(`\\{${v}[,}]`), `${locale} : ${v} dans « ${next} »`);
+  }
 });

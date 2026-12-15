@@ -31,7 +31,8 @@ function actionText(c: CourseOverview, t: T): string {
   const a = nextAction(c);
   switch (a.kind) {
     case "exam_soon": return t("action.exam_soon", { days: a.days });
-    case "next_sheet": return t("action.next_sheet", { title: a.sheet.title });
+    case "next_sheet": return t("action.next_sheet", { title: a.sheet.title, n: a.exercise });
+    case "continue_sheet": return t("action.continue_sheet", { title: a.sheet.title, n: a.exercise, done: a.done, total: a.total });
     case "redo_missed": return t("action.redo_missed", { n: a.missed });
     default: return t(`action.${a.kind}`);
   }

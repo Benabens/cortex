@@ -78,7 +78,7 @@ test("MCP OAuth appelle chaque outil et lie les confirmations au bon compte", as
     import_exam_calendar: { ics: "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Exam E2E\r\nDTSTART:20270120T080000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" },
     get_exercise: { course: alice.course, sheet: "1", exercise: 1 }, reveal_solution: { course: alice.course, sheet: "1", exercise: 1 },
     get_hint: { course: alice.course, sheet: "1", exercise: 1, level: 1 }, prepare_series: { course: alice.course, sheet: "1" },
-    record_attempt: { course: alice.course, sheet: "1", exercise: 1, verdict: "wrong", mistake: "Signe oublié dans la dérivée." },
+    record_attempt: { course: alice.course, sheet: "1", exercise: 1, verdict: "wrong", mistake: "Signe oublié dans la dérivée.", rule: "Dériver le signe avec le reste du terme." },
     generate_figure: { course: alice.course, notion: "E2E notion" }, get_semester_overview: {},
     build_revision_page: { course: alice.course, format: "error_log" }, render_cheat_sheet: { course: alice.course, markdown: "# Fiche E2E\n- $E[X] = np$" },
   };

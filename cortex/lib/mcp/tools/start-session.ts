@@ -33,7 +33,7 @@ const output = z.object({
   to_pull_total: z.number(),
   courses: z.array(z.object({ course: courseRef, files: z.number(), last_copy: z.string().nullable() })).describe("All the student's courses with their notes (roles without a course)."),
   preset: z.string().nullable().describe("Collection preset for the student's institution, when one is known (onboarding only)."),
-  night_task: z.string().nullable().describe("Text of the scheduled night task to create in the client (onboarding only)."),
+  night_task: z.string().nullable().describe("Text of the night task, to create as a lasting scheduled task (Claude app on the student's computer, or in the cloud), not a task tied to this session (onboarding only)."),
 });
 
 export default defineTool({
