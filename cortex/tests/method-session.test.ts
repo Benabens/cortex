@@ -235,7 +235,7 @@ test("refus fichier par fichier : chemin hors du dossier, PDF, binaire, en-tête
     { path: "fiches/bayes.md", content: "\u0000\u0001\u0002\u0003\u0004binaire" },
     { path: "/Users/alice/Cortex/PROB-1/notes/x.md", content: "x" },
     { path: "fiches/bayes-v2.md", content: "# Bayes\nsans en-tête" },
-    { path: "fiches/bayes-v3.md", content: "---\nmatiere: PROB-1\ntype: fiche\nmaj: 2026-12-01\n---\n\n# Bayes\n" },
+    { path: "fiches/bayes-v3.md", content: "---\nmatiere: PROB-1\ntype: fiche\nsemaine: la troisième\nmaj: 2026-12-01\n---\n\n# Bayes\n" },
     { path: "notes/ce-qui-tombe.md", content: note("fiche", "- Bayes à chaque examen") },
   ] }));
   assert.deepEqual(r.rejected.map((p) => p.code), ["path_invalid", "not_markdown", "binary", "path_invalid", "header_missing", "header_invalid"]);
@@ -356,4 +356,101 @@ test("suppression du compte : la fiche part avec lui", async () => {
   const { deleteAccount } = await import("../lib/account-deletion");
   await deleteAccount(BOB);
   assert.equal(await authGet(`SELECT 1 FROM student_profiles WHERE user_id = ?`, BOB), undefined);
+});
+
+test("sync_course : un journal d'erreurs non vide dont Cortex ne lit aucune règle est copié avec un avertissement et la ligne modèle", async () => {
+  const { ERROR_LOG_LINE } = await import("../lib/method/error-log");
+  const unreadable = note("journal-erreurs", "# Journal\n- ✗ L = 0 · ✓ L = 6 · recopier toute la récurrence\n");
+  const r = out<Omit<Sync, "warnings"> & { warnings: Array<{ path: string; code: string; message: string }> }>(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: "notes/journal-erreurs.md", content: unreadable }] }));
+  assert.deepEqual(r.stored, ["notes/journal-erreurs.md"], "copié quand même : le fichier local reste la source de vérité");
+  const w = r.warnings.find((x) => x.code === "error_log_unreadable");
+  assert.ok(w, "avertissement attendu");
+  assert.ok(w.message.includes(ERROR_LOG_LINE), "avec la ligne modèle exacte");
+  const readable = note("journal-erreurs", `# Journal\n${ERROR_LOG_LINE}\n`);
+  const ok = out<Sync>(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: "notes/journal-erreurs.md", content: readable }] }));
+  assert.ok(!ok.warnings.some((x) => x.code === "error_log_unreadable"));
+  const empty = out<Sync>(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: "notes/journal-erreurs.md", content: note("journal-erreurs", "# Journal d'erreurs\n\n(vide pour l'instant)") }] }));
+  assert.ok(!empty.warnings.some((x) => x.code === "error_log_unreadable"), "un journal encore vide ne déclenche rien");
+});
+
+test("en-tête : « semaine » absent, vide ou « - » est accepté (pas de semaine) ; le premier sync ne refuse plus les notes (test d'installation du 14/12)", async () => {
+  const head = (semaine: string | null) => `---\nmatiere: PROB-1\ntype: avancement\n${semaine === null ? "" : `semaine: ${semaine}\n`}maj: 2026-12-01\n---\n\n# Avancement\n`;
+  for (const [i, semaine] of [null, "", "-", "7"].entries()) {
+    const r = out<Sync & { rejected: unknown[] }>(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: `notes/sem-${i}.md`, content: head(semaine) }] }));
+    assert.deepEqual(r.rejected, [], `semaine ${JSON.stringify(semaine)}`);
+    assert.deepEqual(r.stored, [`notes/sem-${i}.md`]);
+  }
+  const { checkNote } = await import("../lib/method/note-format");
+  const sem = (c: string) => { const r = checkNote("notes/x.md", c); return "header" in r ? r.header.semaine : r.problem.code; };
+  assert.deepEqual([null, "", "-", "7"].map((v) => sem(head(v))), [null, null, null, 7]);
+});
+
+test("fin d'installation : tech.onboarding_steps_done n'est posé que quand plus rien d'essentiel ne manque ; sinon update_student_profile rend ce qui manque (test d'installation du 14/12, rejeu du 15/12)", async () => {
+  type Upd = { changed: string[]; kept: string[]; missing: string[] };
+  type Fiche = { fields: Array<{ key: string; value: unknown }> };
+  const stepsDone = async () => out<Fiche>(await call(alice, "get_student_profile", {})).fields.find((f) => f.key === "tech.onboarding_steps_done")?.value;
+  const before = out<Upd>(await call(alice, "update_student_profile", { changes: [
+    { key: "courses.ana-1.name", value: "Analyse I", provenance: "declared" },
+    { key: "courses.ana-1.credits", value: 6, provenance: "declared" },
+    { key: "courses.phy-1.name", value: "Physique", provenance: "declared" },
+    { key: "courses.phy-1.status", value: "audit", provenance: "declared" },
+    { key: "courses.old-1.name", value: "Ancien cours", provenance: "declared" },
+    { key: "courses.old-1.status", value: "dropped", provenance: "declared" },
+    { key: "student.semester_start", value: "2026-09-08", provenance: "declared" },
+    { key: "work.hint_level", value: "light", provenance: "declared" },
+  ] }));
+  assert.deepEqual(before.missing, [], "rien à signaler tant que l'installation n'est pas déclarée finie");
+  const done = await call(alice, "update_student_profile", { changes: [
+    { key: "work.figures", value: "oui", provenance: "declared" },
+    { key: "tech.onboarding_steps_done", value: true, provenance: "declared" },
+  ] });
+  const r = out<Upd>(done);
+  for (const k of ["student.semester_end", "work.weekly_availability", "tech.night_task", "courses.ana-1.exam.date", "courses.ana-1.exam.weight", "courses.ana-1.cortex_course"]) {
+    assert.ok(r.missing.includes(k), `${k} manque : ${r.missing.join(", ")}`);
+  }
+  for (const k of ["student.semester_start", "work.hint_level", "courses.ana-1.credits"]) assert.ok(!r.missing.includes(k), `${k} est rempli`);
+  assert.ok(!r.missing.some((k) => k.startsWith("courses.phy-1.exam.") || k === "courses.phy-1.credits"), "suivi sans examen : ni examen ni crédits");
+  assert.ok(!r.missing.some((k) => k.startsWith("courses.old-1.")), "cours abandonné : rien à demander");
+  assert.deepEqual(r.changed, ["work.figures"], "le reste de l'appel est écrit");
+  assert.ok(r.kept.includes("tech.onboarding_steps_done"), "l'installation n'est pas marquée finie");
+  assert.equal(await stepsDone(), undefined, "le premier contact et l'état « en cours » restent actifs");
+  assert.match(done.content?.[0]?.text ?? "", /not finished[\s\S]*student\.semester_end[\s\S]*Do not tell the student[\s\S]*"unknown"/i);
+
+  // Ce que l'étudiant ne sait pas se note « unknown » : l'installation peut alors finir.
+  const fill = r.missing.map((key) => ({ key, value: key.endsWith(".exam.weight") || key === "student.timezone" ? "unknown" : "2027-01-18", provenance: "declared" }));
+  const finished = out<Upd>(await call(alice, "update_student_profile", { changes: [...fill, { key: "tech.onboarding_steps_done", value: true, provenance: "declared" }] }));
+  assert.deepEqual(finished.missing, []);
+  assert.ok(finished.changed.includes("tech.onboarding_steps_done"));
+  assert.equal(await stepsDone(), true);
+});
+
+test("jour de l'étudiant : 23 h 30 UTC le 14/12 est déjà le 15/12 à Zurich ; le fuseau de la fiche s'il est valide, sinon celui de l'app (test d'installation du 14/12)", async (t) => {
+  const { today } = await import("../lib/method/note-format");
+  const { studentToday } = await import("../lib/method/profile");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-14T23:30:00Z") });
+  try {
+    assert.equal(today(), "2026-12-15", "fuseau de l'app, plus l'UTC");
+    assert.equal(today("America/New_York"), "2026-12-14");
+    assert.equal(today("Pas/UnFuseau"), "2026-12-15");
+    type Fiche = Parameters<typeof studentToday>[0];
+    const fiche = (tz?: string): Fiche => ({ fields: tz ? { "student.timezone": { value: tz, provenance: "declared", at: "2026-12-01" } } : {}, updated_at: null });
+    assert.equal(studentToday(fiche("Asia/Tokyo")), "2026-12-15");
+    assert.equal(studentToday(fiche("America/Los_Angeles")), "2026-12-14");
+    assert.equal(studentToday(fiche()), "2026-12-15");
+    // Écritures datées hors d'un outil (jobs : correction, série, ce-qui-tombe) : jour de l'utilisateur courant.
+    const { currentStudentToday, patchProfile } = await import("../lib/method/profile");
+    const { runWithUser } = await import("../db/context");
+    await patchProfile(ALICE, [{ key: "student.timezone", value: "America/Los_Angeles", provenance: "declared" }]);
+    assert.equal(await runWithUser(ALICE, () => currentStudentToday()), "2026-12-14");
+    assert.equal(await runWithUser("personne-sans-fiche", () => currentStudentToday()), "2026-12-15");
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test("« Ensuite » (étiquette française des notes) donne la suite de la séance, comme « Next » et « Suite »", async () => {
+  const { nextOf } = await import("../lib/method/session");
+  const entry = (label: string) => `## 2026-12-15 — séance\n**Fait** : série 1, ex. 1-2\n**${label}** : série 1, ex. 3\n**Blocages** : aucun`;
+  for (const label of ["Ensuite", "Next", "Suite", "Prochaine étape"]) assert.equal(nextOf(entry(label)), "série 1, ex. 3", label);
+  assert.equal(nextOf("- Ensuite : réviser les suites"), "réviser les suites");
 });

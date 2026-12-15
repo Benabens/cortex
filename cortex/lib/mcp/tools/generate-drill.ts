@@ -73,7 +73,8 @@ export default defineTool({
       const running = await activeAssistantJob("drill");
       if (running) return { ...base, concept: clip(conceptOfJob(running) ?? concept, FIELD_LIMITS.concept), status: "already_running" as const, job: track(running.id) };
       const decision = await ctx.confirm(
-        { bucket: "assist", kind: "drill", costCenti: creditCost("assist"), summary: `Generate one practice question with five hints and a worked solution on “${clip(concept, 80)}” for ${courseLabel(c)}.` },
+        { bucket: "assist", kind: "drill", costCenti: creditCost("assist"), summary: `Generate one practice question with five hints and a worked solution on “${clip(concept, 80)}” for ${courseLabel(c)}.`,
+          about: { course: courseLabel(c), concept: clip(concept, 80) } },
         { course: c.id, concept },
         args.confirmation_token,
       );

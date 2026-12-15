@@ -928,8 +928,32 @@
     "approve": "Autoriser",
     "deny": "Refuser"
   },
+  "mcpConfirm": {
+    "action": {
+      "exam": "Générer un examen blanc écrit pour {course} (10 à 35 min).",
+      "qcm": "Générer un examen blanc QCM pour {course} (10 à 35 min).",
+      "drill": "Générer une question d'entraînement avec cinq indices et un corrigé sur « {concept} » pour {course}.",
+      "check": "Corriger ta réponse avec le barème de {course}.",
+      "checkSheet": "Corriger ta réponse à l'exercice {exercise} de {sheet} avec le corrigé officiel.",
+      "figure": "Dessiner un schéma pour une notion de {course}.",
+      "figureSheet": "Dessiner un schéma pour l'exercice {exercise} de {sheet}.",
+      "prepare": "Préparer {course} : lire ses documents et le format des annales, puis construire le plan. Compte plusieurs minutes.",
+      "series": "Préparer {sheet} ({exercises} exercices) : sections du cours, méthode sans résultats, pièges."
+    },
+    "cost": "Coût exact : {cost}",
+    "credits": "{n, plural, one {# crédit} other {# crédits}}",
+    "billingOff": "0 crédit (facturation désactivée sur cette instance)",
+    "balance": " (solde {before, number} → {after, number})",
+    "quota": "{label} aujourd'hui : {used}/{limit}",
+    "noQuota": "pas de quota journalier",
+    "generations": "générations",
+    "assistance": "assistances",
+    "stale": "La confirmation précédente a expiré ou n'est plus valable. Rien n'a été lancé ni débité.",
+    "ask": "Confirmer ?"
+  },
   "mcpTools": {
     "getAccountStatus": "Lit ton solde de crédits, les coûts et tes limites du jour.",
+    "recordAttempt": "Note un exercice que ton assistant a corrigé lui-même, et l'erreur à retenir.",
     "reportQuestion": "Signale une question générée fausse, hors programme, en double ou ambiguë.",
     "getWeakPoints": "Lit tes points faibles, du plus grave au moins grave.",
     "generateDrill": "Génère une question d’entraînement, avec indices et corrigé.",

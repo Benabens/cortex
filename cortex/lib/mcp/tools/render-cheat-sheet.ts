@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 import { CHEAT_SHEET_MAX_CHARS, CHEAT_SHEETS_PER_DAY, renderCheatSheet } from "@/lib/method/cheat-sheet";
-import { today } from "@/lib/method/note-format";
+import { getProfile, studentToday } from "@/lib/method/profile";
 import { clip } from "../content";
 import { courseLabel } from "../courses";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
@@ -32,9 +32,10 @@ export default defineTool({
   output,
   async run(args, ctx) {
     await requireMethodTool(ctx.principal.userId);
+    const day = studentToday(await getProfile(ctx.principal.userId));
     return ctx.inCourse(args.course, async (c) => {
       try {
-        const sheet = await renderCheatSheet(args.markdown, clip(args.title?.trim() || `Cheat sheet — ${courseLabel(c)}`, 120), today());
+        const sheet = await renderCheatSheet(args.markdown, clip(args.title?.trim() || `Cheat sheet — ${courseLabel(c)}`, 120), day);
         return {
           course: courseRefOf(c), cheat_sheet_id: sheet.id, title: sheet.title,
           pdf_url: `${ctx.appOrigin}/exam/${encodeURIComponent(sheet.file)}?course=${encodeURIComponent(c.id)}`,

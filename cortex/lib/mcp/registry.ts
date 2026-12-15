@@ -21,6 +21,7 @@ import buildRevisionPage from "./tools/build-revision-page";
 import listCourses from "./tools/list-courses";
 import prepareCourse from "./tools/prepare-course";
 import prepareSeries from "./tools/prepare-series";
+import recordAttempt from "./tools/record-attempt";
 import renderCheatSheet from "./tools/render-cheat-sheet";
 import reportQuestion from "./tools/report-question";
 import revealSolution from "./tools/reveal-solution";
@@ -44,7 +45,7 @@ import type { ToolDef } from "./tool";
 const ALL: ToolDef[] = [
   addCourseSource, buildRevisionPage, checkAnswer, compareWithPrevious, createCourse, exportCourse, generateDrill, generateFigure, generateMockExam, getAccountStatus,
   getCourseFile, getExercise, getHint, getJobStatus, getResults, getSemesterOverview, getStudentProfile, getStudyPlan, getWeakPoints, importExamCalendar,
-  listCourses, prepareCourse, prepareSeries, renderCheatSheet, reportQuestion, requestUpload, revealSolution, searchCourseMaterials, sendUploadChunk, setExamFormat,
+  listCourses, prepareCourse, prepareSeries, recordAttempt, renderCheatSheet, reportQuestion, requestUpload, revealSolution, searchCourseMaterials, sendUploadChunk, setExamFormat,
   startSession, syncCourse, updateStudentProfile, writeCourseFile,
 ] as unknown as ToolDef[];
 

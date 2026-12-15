@@ -99,8 +99,13 @@ export type Cost = {
   kind: Exclude<LaunchKind, "exercise" | "hint">;
   /** Coût en centièmes de crédit (unité du ledger). */
   costCenti: number;
-  /** Ce qui sera fait, en une phrase (affiché dans la confirmation). */
+  /** Ce qui sera fait, en une phrase (devis lu par l'assistant, en anglais). */
   summary: string;
+  /**
+   * De quoi parle l'action, pour le dialogue de confirmation que le client montre tel quel à la personne,
+   * dans la langue de son compte (messages `mcpConfirm.action.*`). Absent : le dialogue reprend `summary`.
+   */
+  about?: { course: string; concept?: string; sheet?: string; exercise?: number; exercises?: number };
 };
 
 /** Issue d'une demande de confirmation. */

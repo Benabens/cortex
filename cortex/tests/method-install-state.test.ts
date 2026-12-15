@@ -2,7 +2,8 @@
  * L'ÉTAT D'INSTALLATION DE LA MÉTHODE (page Méthode, box « Installation ») — calculé depuis la fiche et
  * les copies de notes, sans nouvelle source de vérité.
  *
- * Verrouillé : fiche vide = rien d'installé ; `tech.onboarding_started_at` seul = commencée ;
+ * Verrouillé : fiche vide = rien d'installé ; une réponse « student. » ou « tech. » = commencée (même règle que
+ * le premier contact, lib/method/first-contact) ;
  * `tech.onboarding_steps_done` vrai (booléen ou chaîne "true") = installée ; chemin du dossier local
  * rendu tel que la fiche le dit, ou null ; les matières sont celles de la fiche, reliées à leur cours
  * Cortex (par `cortex_course` ou par le même nom), avec la date de dernière synchro (null = jamais) ;
@@ -38,15 +39,17 @@ test("onboarding commencé mais pas fini : « started », même avec des répons
   assert.equal(s.status, "started");
 });
 
-test("des réponses sans date de début ne font pas une installation commencée", () => {
-  assert.equal(installState(profile({ "student.first_name": "Léa" }), []).status, "none");
+test("une première réponse de l'étudiant suffit à faire une installation commencée, comme pour le premier contact (test d'installation du 14/12 : rien n'écrit onboarding_started_at)", () => {
+  assert.equal(installState(profile({ "student.first_name": "Léa" }), []).status, "started");
+  assert.equal(installState(profile({ "tech.assistants": "Claude Code" }), []).status, "started");
+  assert.equal(installState(profile({ "work.hint_level": "light" }), []).status, "none", "ni « student. » ni « tech. » : pas encore l'onboarding");
 });
 
 test("onboarding fini : booléen true ou chaîne \"true\", le chemin du dossier tel quel", () => {
   assert.deepEqual(installState(profile({ "tech.onboarding_steps_done": true, "tech.local_folder": "~/Cortex/" }), []),
     { status: "done", localFolder: "~/Cortex/", courses: [] });
   assert.equal(installState(profile({ "tech.onboarding_steps_done": "true", "tech.onboarding_started_at": "2026-12-10" }), []).status, "done");
-  assert.equal(installState(profile({ "tech.onboarding_steps_done": "yes" }), []).status, "none");
+  assert.equal(installState(profile({ "tech.onboarding_steps_done": "yes" }), []).status, "started", "« yes » n'est pas fini, mais l'installation a commencé");
 });
 
 test("chemin absent ou vide : null (Cortex n'invente pas ~/Cortex/)", () => {

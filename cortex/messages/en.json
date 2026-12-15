@@ -928,8 +928,32 @@
     "approve": "Authorise",
     "deny": "Deny"
   },
+  "mcpConfirm": {
+    "action": {
+      "exam": "Generate a written mock exam for {course} (10–35 min).",
+      "qcm": "Generate a multiple-choice mock exam for {course} (10–35 min).",
+      "drill": "Generate one practice question with five hints and a worked solution on “{concept}” for {course}.",
+      "check": "Grade your answer using {course}’s rubric.",
+      "checkSheet": "Grade your answer to exercise {exercise} of {sheet} against its official solution.",
+      "figure": "Draw a diagram for a notion of {course}.",
+      "figureSheet": "Draw a diagram for exercise {exercise} of {sheet}.",
+      "prepare": "Prepare {course}: read its materials and the past-exam format, then build the plan. This takes several minutes.",
+      "series": "Prepare {sheet} ({exercises} exercises): course sections, method without results, traps."
+    },
+    "cost": "Exact cost: {cost}",
+    "credits": "{n, plural, one {# credit} other {# credits}}",
+    "billingOff": "0 credits (billing is disabled on this instance)",
+    "balance": " (balance {before, number} → {after, number})",
+    "quota": "{label} today: {used}/{limit}",
+    "noQuota": "no daily quota",
+    "generations": "generations",
+    "assistance": "assistance calls",
+    "stale": "The previous confirmation expired or is no longer valid. Nothing was started or charged.",
+    "ask": "Confirm?"
+  },
   "mcpTools": {
     "getAccountStatus": "Reads your credit balance, costs and daily limits.",
+    "recordAttempt": "Records an exercise your assistant graded itself, and the mistake to remember.",
     "reportQuestion": "Reports a generated question that is wrong, off-syllabus, duplicated or ambiguous.",
     "getWeakPoints": "Reads your weak points, from most to least serious.",
     "generateDrill": "Generates a practice question with hints and a solution.",

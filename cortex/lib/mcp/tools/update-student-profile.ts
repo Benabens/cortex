@@ -1,12 +1,13 @@
 import * as z from "zod/v4";
-import { COURSE_KEYS, PROFILE_KEYS, PROVENANCES, patchProfile } from "@/lib/method/profile";
+import { COURSE_KEYS, PROFILE_KEYS, PROVENANCES, updateProfile } from "@/lib/method/profile";
 import { defineTool } from "../tool";
 import { methodToolError, requireMethodTool } from "./method-errors";
 
 const output = z.object({
   changed: z.array(z.string()),
-  kept: z.array(z.string()).describe("Fields NOT changed: they were declared or confirmed, and the change was only deduced."),
+  kept: z.array(z.string()).describe("Fields NOT changed: they were declared or confirmed, and the change was only deduced; or tech.onboarding_steps_done while `missing` is not empty."),
   fields: z.number(),
+  missing: z.array(z.string()).describe("Set when this call marks tech.onboarding_steps_done true while essential keys are still unknown (semester dates, credits and exam weight per course, hint level, night task…): the onboarding is then NOT marked done. Empty otherwise."),
 });
 
 export default defineTool({
@@ -34,11 +35,15 @@ export default defineTool({
   async run(args, ctx) {
     await requireMethodTool(ctx.principal.userId);
     try {
-      const r = await patchProfile(ctx.principal.userId, args.changes);
-      return { changed: r.changed, kept: r.kept, fields: Object.keys(r.profile.fields).length };
+      const r = await updateProfile(ctx.principal.userId, args.changes);
+      return { changed: r.changed, kept: r.kept, fields: Object.keys(r.profile.fields).length, missing: r.missing };
     } catch (e) {
       throw methodToolError(e);
     }
   },
-  summarize: (o) => `Profile updated: ${o.changed.length} field(s) changed${o.kept.length ? `, ${o.kept.length} kept (confirmed or declared values are not overwritten by a deduction: ask the student)` : ""}.`,
+  summarize: (o) => {
+    const kept = o.kept.filter((k) => !(o.missing.length && k === "tech.onboarding_steps_done"));
+    return `Profile updated: ${o.changed.length} field(s) changed${kept.length ? `, ${kept.length} kept (confirmed or declared values are not overwritten by a deduction: ask the student)` : ""}.` +
+      (o.missing.length ? ` The install is not finished: tech.onboarding_steps_done was not recorded, because these are still missing: ${o.missing.join(", ")}. Do not tell the student the install is done. Ask for them now, one or two at a time; record "unknown" for any the student does not know. Then set tech.onboarding_steps_done to true again.` : "");
+  },
 });

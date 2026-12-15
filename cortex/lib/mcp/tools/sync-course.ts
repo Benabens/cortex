@@ -13,7 +13,7 @@ const output = z.object({
   conflicts: z.array(z.object({ path: z.string(), kept_as: z.string(), winner: z.enum(["local", "cortex"]) }))
     .describe("Both versions kept: the most recent stays at path, the other at kept_as. Bring both back locally (to_pull)."),
   rejected: z.array(problem),
-  warnings: z.array(problem).describe("Copied; the header type differs from the usual one for this path."),
+  warnings: z.array(problem).describe("Copied, with something to fix: the header type differs from the usual one for this path, or (code error_log_unreadable) Cortex reads no rule in the error log; the message gives the line format to use."),
   to_pull: z.array(z.object({ path: z.string(), hash: z.string(), updated_at: z.string() })).describe("Fetch with get_course_file and write locally."),
 });
 

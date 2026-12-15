@@ -2,6 +2,7 @@ import * as z from "zod/v4";
 import { creditCost } from "@/lib/billing/credits";
 import { getExercise } from "@/lib/method/exercises";
 import { figureFor } from "@/lib/method/figure";
+import { courseLabel } from "../courses";
 import { runAssist } from "../assist";
 import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, exerciseArg, generationStatus, quoteSchema, quoteSummary, sheetArg, sheetRef } from "../schemas";
 import { defineTool, paidCall, pendingResult, SPENDING_HINTS, ToolError } from "../tool";
@@ -48,13 +49,14 @@ export default defineTool({
       const base = { course: courseRefOf(c), confirmation: null, declined: null, result: null };
       const ex = args.sheet ? await getExercise(args.sheet, args.exercise!).catch((e) => { throw methodToolError(e); }) : null;
       const decision = await ctx.confirm(
-        { bucket: "assist", kind: "figure", costCenti: creditCost("assist"), summary: ex ? `Diagram for exercise ${ex.n} of sheet #${ex.sheet.id}.` : "Diagram for a notion of the course." },
+        { bucket: "assist", kind: "figure", costCenti: creditCost("assist"), summary: ex ? `Diagram for exercise ${ex.n} of sheet #${ex.sheet.id}.` : "Diagram for a notion of the course.",
+          about: ex ? { course: courseLabel(c), sheet: ex.sheet.title, exercise: ex.n } : { course: courseLabel(c) } },
         ex ? { course: c.id, sheet: ex.sheet.id, exercise: ex.n } : { course: c.id, notion: args.notion },
         args.confirmation_token,
       );
       const pending = pendingResult(decision, base);
       if (pending) return pending;
-      const fig = await runAssist("figure", () => figureFor(ex ? { sheetRef: String(ex.sheet.id), n: ex.n } : { notion: args.notion! }));
+      const fig = await runAssist("figure", () => figureFor(ex ? { sheetRef: ex.sheet.id, n: ex.n } : { notion: args.notion! }));
       return { ...base, status: "done" as const, result: fig };
     });
   },
