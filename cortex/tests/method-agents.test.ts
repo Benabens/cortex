@@ -161,10 +161,11 @@ const errorCode = (r: ToolResult) => (r._meta?.["com.cortexexam/error"] as { cod
 const out = <T>(r: ToolResult) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent as T; };
 
 /** Feuilles du cours telles que l'ingestion réelle les laisse : type « serie », année vide, une page = un item indexé. */
-async function seedSources(user: string, course: string, docs: Array<{ title: string; text: string; type?: string; path?: string }>): Promise<void> {
+async function seedSources(user: string, course: string, docs: Array<{ title: string; text: string; type?: string; path?: string }>): Promise<number[]> {
   const { inCourseOf } = await import("../lib/mcp/courses");
   const { q } = await import("../db/q");
   const { indexItemForSearch } = await import("../lib/search");
+  const ids: number[] = [];
   await inCourseOf(user, course, async () => {
     await q.ensureTable("sources");
     await q.ensureTable("items");
@@ -172,8 +173,10 @@ async function seedSources(user: string, course: string, docs: Array<{ title: st
       const sid = Number(await q.insert(`INSERT INTO sources (type, title, path, year, recency_weight) VALUES (?,?,?,?,1)`, d.type ?? "serie", d.title, d.path ?? `series/${d.title}.pdf`, null));
       const iid = await q.insert(`INSERT INTO items (source_id, type, title, text) VALUES (?,?,?,?)`, sid, "page", d.title, d.text);
       await indexItemForSearch(iid, sid, d.title, d.text);
+      ids.push(sid);
     }
   });
+  return ids;
 }
 
 /** Outil payant : le devis d'abord (rien n'est débité), puis le même appel avec son jeton. */
@@ -357,6 +360,8 @@ test("get_semester_overview : toutes les matières, retard réel, risque, et quo
   assert.equal(ana.risk, "unknown");
   assert.equal(o.today.length, 2);
   assert.match(o.today[0], /prepare_series/);
+  assert.match(o.today[0], /next sheet “Serie 4 2026”/, "le titre de la feuille, pas son numéro interne (test d'installation du 14/12)");
+  assert.doesNotMatch(o.today[0], /#\d/);
   assert.match(o.today[1], /not on Cortex yet/);
 });
 
@@ -496,4 +501,89 @@ test("D7, check_answer sur un exercice mal apparié : la solution écrite par le
   assert.equal((await finishCheckJob(ALICE, started)).ok, true);
   const st = await call(alice, "get_job_status", { course: "PROB-1", job_id: (started as { job: { job_id: number } }).job.job_id });
   assert.ok(!JSON.stringify(st.structuredContent).includes("4.8"), "la ligne « Il fallait trouver E[X] = 4.8 » du correcteur est retirée");
+});
+
+test("record_attempt : la tentative corrigée par l'assistant est notée sans modèle, sans crédit ni quota ; le point du semestre la compte ; une erreur rend sa ligne de journal", async () => {
+  const { authGet } = await import("../db/auth-store");
+  const { rankedRules } = await import("../lib/method/error-log");
+  type Ov = { today: string[]; courses: Array<{ course: { name: string }; sheets: { total: number; worked: number } | null; last_exercise: { sheet_id: number; exercise: number } | null }> };
+  const algebra = async () => out<Ov>(await call(bob, "get_semester_overview", {})).courses.find((c) => c.course.name === "Algèbre")!;
+  const events = async () => Number((await authGet<{ n: number }>(`SELECT count(*) n FROM gen_events WHERE user_id = ?`, BOB))?.n ?? 0);
+  const before = await algebra();
+  const eventsBefore = await events();
+  prompts.length = 0;
+
+  type Recorded = { sheet: { id: number; title: string }; exercise: number; verdict: string; attempts: number; journal_entry: string | null };
+  const ok = out<Recorded>(await call(bob, "record_attempt", { course: "ALG-1", sheet: "Serie 6 2026", exercise: 1, verdict: "correct" }));
+  assert.equal(ok.verdict, "correct");
+  assert.equal(ok.journal_entry, null, "rien à noter pour une réponse juste");
+  const wrong = out<Recorded>(await call(bob, "record_attempt", {
+    course: "ALG-1", sheet: "Serie 6 2026", exercise: 2, verdict: "wrong", mistake: "a additionné 9 et 8 en 18", rule: "Poser l'addition en colonnes avant de conclure",
+  }));
+  assert.match(wrong.journal_entry!, /^- \d{4}-\d{2}-\d{2} · Serie 6 2026, ex\. 2 — ✗ a additionné 9 et 8 en 18 · ✓ \(reveal_solution\) · ⇒ Poser l'addition en colonnes avant de conclure \(×1\)$/, "la ligne modèle du journal, ✓ compris");
+  assert.deepEqual(rankedRules(wrong.journal_entry!).map((r) => r.rule), ["Poser l'addition en colonnes avant de conclure"], "la ligne rendue compte dans le journal");
+  const partial = out<Recorded>(await call(bob, "record_attempt", { course: "ALG-1", sheet: "Serie 6 2026", exercise: 2, verdict: "partial", mistake: "unité oubliée" }));
+  assert.match(partial.journal_entry!, /⇒ \? \(×1\)$/, "sans règle : « ⇒ ? », à remplacer avec l'étudiant");
+  assert.equal(partial.attempts, 2);
+
+  assert.deepEqual(prompts, [], "aucun appel au modèle");
+  assert.equal(await events(), eventsBefore, "ni crédit ni quota du jour");
+  const after = await algebra();
+  assert.equal(after.sheets!.worked, before.sheets!.worked + 1, "la feuille compte comme travaillée");
+  assert.deepEqual([after.last_exercise!.sheet_id, after.last_exercise!.exercise], [wrong.sheet.id, 2]);
+  assert.equal(out<Exercise>(await call(bob, "get_exercise", { course: "ALG-1", sheet: "Serie 6 2026", exercise: 2 })).attempts, 2);
+
+  assert.equal(errorCode(await call(bob, "record_attempt", { course: "ALG-1", sheet: "Serie 6 2026", exercise: 2, verdict: "wrong" })), "invalid_input", "une erreur sans dire laquelle");
+  assert.equal(errorCode(await call(bob, "record_attempt", { course: "ALG-1", sheet: "Serie 6 2026", exercise: 9, verdict: "correct" })), "not_found");
+  process.env.BILLING_ENABLED = "1";
+  try {
+    assert.equal(errorCode(await call(alice, "record_attempt", { course: "PROB-1", sheet: "Serie 3 2026", exercise: 1, verdict: "correct" })), "plan_required", "réservé à Pro, comme la méthode");
+    assert.equal(errorCode(await call(alice, "record_attempt", { course: "PROB-1", sheet: "Serie 3 2026", exercise: 1, verdict: "wrong" })), "plan_required", "le plan avant la validation des arguments");
+  } finally {
+    delete process.env.BILLING_ENABLED;
+  }
+});
+
+test("titre de feuille sans extension : « serie-07.md » s'affiche « serie-07 » et se retrouve par ce titre (test d'installation du 14/12)", async () => {
+  await seedSources(BOB, "ALG-1", [{ title: "serie-07.md", path: "series/serie-07.md", text: "Exercice 1 : Calculer 2 + 2.\nExercice 2 : Calculer 3 × 3." }]);
+  const ex = out<{ sheet: { id: number; title: string } }>(await call(bob, "get_exercise", { course: "ALG-1", sheet: "serie-07", exercise: 1 }));
+  assert.equal(ex.sheet.title, "serie-07");
+  // La ligne de journal de record_attempt aussi (rejeu du 15/12 : « serie-01.md, ex. 1 »).
+  const rec = out<{ journal_entry: string }>(await call(bob, "record_attempt", { course: "ALG-1", sheet: "serie-07", exercise: 1, verdict: "wrong", mistake: "Somme fausse." }));
+  assert.match(rec.journal_entry, / · serie-07, ex\. 1 — /);
+});
+
+test("« série 1 » demandée par son numéro alors que le document #1 est le polycopié : c'est la série 1 qui est rendue (rejeu du 15/12)", async () => {
+  out(await call(bob, "create_course", { name: "Programmation", code: "PROG-1" }));
+  const [poly] = await seedSources(BOB, "PROG-1", [{ title: "poly-programmation.md", type: "course_pdf", path: "cours/poly-programmation.md", text: "# Polycopié\n## Chapitre 1. Listes\nUne liste s'indexe à partir de 0." }]);
+  const [, other] = await seedSources(BOB, "PROG-1", [
+    { title: `serie-0${poly}.md`, path: `series/serie-0${poly}.md`, text: "Exercice 1 : Valeur de [10, 20, 30][1:2] ?\nExercice 2 : Écrire somme(l)." },
+    { title: "serie-99.md", path: "series/serie-99.md", text: "Exercice 1 : Écrire maxi(l).\nExercice 2 : Écrire mini(l)." },
+  ]);
+  const ex = out<Exercise & { sheet: { title: string } }>(await call(bob, "get_exercise", { course: "PROG-1", sheet: String(poly), exercise: 1 }));
+  assert.equal(ex.sheet.title, `serie-0${poly}`);
+  assert.match(ex.statement, /\[10, 20, 30\]\[1:2\]/);
+  // Le numéro d'une vraie feuille reste son numéro de document ; « #n » désigne toujours le document n.
+  assert.equal(out<Exercise & { sheet: { title: string } }>(await call(bob, "get_exercise", { course: "PROG-1", sheet: String(other), exercise: 1 })).sheet.title, "serie-99");
+  assert.equal(out<Exercise & { sheet: { title: string } }>(await call(bob, "get_exercise", { course: "PROG-1", sheet: `#${poly}`, exercise: 1 })).sheet.title, "poly-programmation");
+});
+
+test("numéro nu : une annale reste l'annale (dissected_exam), le numéro peut suivre un code de cours, deux feuilles du même numéro font choisir", async () => {
+  type Titled = Exercise & { sheet: { title: string } };
+  const [exam] = await seedSources(BOB, "PROG-1", [{ title: "examen-janvier-2026.pdf", type: "final", path: "annales/examen-janvier-2026.pdf", text: "Exercice 1 : Trier une liste.\nExercice 2 : Inverser une liste." }]);
+  await seedSources(BOB, "PROG-1", [{ title: `serie-${exam}.md`, path: `series/serie-${exam}.md`, text: "Exercice 1 : Écrire f.\nExercice 2 : Écrire g." }]);
+  assert.equal(out<Titled>(await call(bob, "get_exercise", { course: "PROG-1", sheet: String(exam), exercise: 1 })).sheet.title, "examen-janvier-2026");
+
+  const [notes] = await seedSources(BOB, "PROG-1", [{ title: "notes-chapitre-2.md", type: "note", path: "notes/notes-chapitre-2.md", text: "Récursivité : un cas de base." }]);
+  await seedSources(BOB, "PROG-1", [{ title: `CS-111 serie ${notes}.pdf`, path: `series/CS-111 serie ${notes}.pdf`, text: "Exercice 1 : Écrire fact(n).\nExercice 2 : Écrire fib(n)." }]);
+  assert.equal(out<Titled>(await call(bob, "get_exercise", { course: "PROG-1", sheet: String(notes), exercise: 1 })).sheet.title, `CS-111 serie ${notes}`);
+
+  const [slides] = await seedSources(BOB, "PROG-1", [{ title: "slides-semaine-3.pdf", type: "course_pdf", path: "cours/slides-semaine-3.pdf", text: "Tris : insertion, fusion." }]);
+  await seedSources(BOB, "PROG-1", [
+    { title: `serie${slides}_2025.pdf`, path: `series/serie${slides}_2025.pdf`, text: "Exercice 1 : Tri par insertion.\nExercice 2 : Tri fusion." },
+    { title: `serie${slides}_2026.pdf`, path: `series/serie${slides}_2026.pdf`, text: "Exercice 1 : Tri rapide.\nExercice 2 : Tri par tas." },
+  ]);
+  const both = await call(bob, "get_exercise", { course: "PROG-1", sheet: String(slides), exercise: 1 });
+  assert.equal(errorCode(both), "conflict", both.content?.[0]?.text);
+  assert.match(both.content?.[0]?.text ?? "", new RegExp(`serie${slides}_2025.*serie${slides}_2026`));
 });

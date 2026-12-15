@@ -93,7 +93,12 @@ const call = async (c: Client, name: string, args: Record<string, unknown> = {})
 const text = (r: R) => r.content?.map((x) => x.text ?? "").join("\n") ?? "";
 const errorCode = (r: R) => (r._meta?.["com.cortexexam/error"] as { code?: string } | undefined)?.code ?? null;
 const hasFirstContact = (r: R) => text(r).startsWith("[first_contact]");
-const markDone = (c: Client) => call(c, "update_student_profile", { changes: [{ key: "tech.onboarding_steps_done", value: true, provenance: "declared" }] });
+// Fin d'installation réelle : Cortex ne pose l'onboarding fini qu'avec l'essentiel de la fiche (ce que l'étudiant ignore : « unknown »).
+const ESSENTIALS = ["student.semester_start", "student.semester_end", "student.exam_session_start", "student.timezone", "work.weekly_availability", "work.hint_level", "tech.night_task"];
+const markDone = (c: Client) => call(c, "update_student_profile", { changes: [
+  ...ESSENTIALS.map((key) => ({ key, value: "unknown", provenance: "declared" })),
+  { key: "tech.onboarding_steps_done", value: true, provenance: "declared" },
+] });
 
 test("fiche vide : le premier appel de la conversation porte first_contact, le deuxième non", async () => {
   const c = await connect(await newUser("fr"));

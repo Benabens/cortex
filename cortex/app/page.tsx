@@ -107,6 +107,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <div>
         <h1 className="text-3xl font-semibold leading-tight tracking-tight [text-wrap:balance] sm:text-4xl">{t("title")}</h1>
         <p className="mt-3 max-w-[65ch] text-[1rem] leading-relaxed text-ink-2 [text-wrap:pretty]">{t("lead")}</p>
+        <p className="mt-3 max-w-[65ch] text-[0.95rem] leading-relaxed text-ink-2 [text-wrap:pretty]">{t("idea.notTool")}</p>
+        <p className="mt-3 max-w-[65ch] text-[0.95rem] leading-relaxed text-ink-1 [text-wrap:pretty]">{t("idea.noExtra")}</p>
       </div>
       {access.allowed ? body : (
         <div className="relative">

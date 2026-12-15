@@ -119,6 +119,7 @@ export default defineTool({
           kind: jobType,
           costCenti: costForJob(jobType, target),
           summary: `Generate ${what}${focus ? " with the requested thematic emphasis" : ""} for ${courseLabel(c)} (10–35 min).`,
+          about: { course: courseLabel(c) },
         },
         // Le jeton est lié à la composition EXACTE du job : si elle change (annales ajoutées entre-temps), il faut un nouveau devis.
         { course: c.id, focus, format: base.format, count, target: target ?? null },

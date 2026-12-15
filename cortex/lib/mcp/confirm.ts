@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import {
-  CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, acceptedContent, createRequestStateCodec, inputRequired, inputResponse,
+  CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, createRequestStateCodec, inputRequired, inputResponse,
   type RequestStateCodec, type ServerContext,
 } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
@@ -12,6 +12,10 @@ import { isOwner } from "@/lib/billing/owner";
 import { llmUnavailableReason } from "@/lib/llm";
 import { log } from "@/lib/metrics";
 import type { Principal } from "@/lib/oauth/server";
+import { accountLocale } from "@/lib/i18n/account-locale";
+import type { Locale } from "@/lib/i18n/locale";
+import type { MESSAGES } from "@/lib/i18n/messages";
+import { translator } from "@/lib/i18n/translate";
 import { errorText } from "@/lib/i18n/user-error";
 import { QUOTE_TTL_S, argsHash, burnOpenQuotes, hasUnansweredQuote, issueQuote, quoteRef, redeemQuote, redeemQuoteRef } from "./quotes";
 import { QUOTA_LABEL, ToolError, codeForStatus, type Confirmation, type Cost, type Era } from "./tool";
@@ -90,7 +94,11 @@ export async function verifyRequestState(state: string, ctx: ServerContext): Pro
 /** Clé `_meta` des montants d'une confirmation interactive (coût, solde, ce qui reste, remise à zéro). */
 export const PAYMENT_META = "com.cortexexam/payment";
 
-const confirmSchema = z.object({ confirm: z.boolean().meta({ title: "Confirm" }) });
+/**
+ * Le dialogue ne demande rien d'autre que « Accepter » : aucun champ, donc aucune case à cocher en
+ * plus (test d'installation du 14/12). Ce qui lie l'accord à l'action reste le `requestState` signé, à usage unique.
+ */
+const confirmSchema = z.object({});
 
 function bucketLabel(bucket: Cost["bucket"]): "generations" | "assistance" {
   return bucket === "gen" ? "generations" : "assistance";
@@ -138,6 +146,32 @@ function showsElicitation(clientName: string | null): boolean {
 
 /** Au-delà, une demande restée sans réponse cède la place au devis à jeton. */
 const ELICITATION_FALLBACK_S = 30;
+
+/** Message `mcpConfirm.action.*` de l'action : la variante « Sheet » quand elle porte sur un exercice d'une feuille. */
+/** Clé du texte de l'action : un type de coût sans texte dans messages/*.json casse tsc ici. */
+type ActionKey = keyof (typeof MESSAGES)["en"]["mcpConfirm"]["action"];
+function actionKey(cost: Cost): ActionKey {
+  return (cost.kind === "check" || cost.kind === "figure") && cost.about?.sheet ? `${cost.kind}Sheet` : cost.kind;
+}
+
+/**
+ * Texte du dialogue de confirmation, dans la langue du compte : le client le montre tel quel à la personne.
+ * Le devis à jeton, lui, est lu par l'assistant (qui parle la langue de l'étudiant) et reste en anglais.
+ */
+function dialogText(
+  locale: Locale,
+  cost: Cost,
+  d: { costCenti: number; billing: boolean; balance: number | null; used: number; limit: number | null; usage: KindUsage; stale: boolean },
+): string {
+  const t = translator(locale) as unknown as (key: string, values?: Record<string, string | number>) => string;
+  const what = cost.about ? t(`mcpConfirm.action.${actionKey(cost)}`, { ...cost.about }) : cost.summary;
+  const price = d.billing ? t("mcpConfirm.credits", { n: fromCenti(d.costCenti) }) : t("mcpConfirm.billingOff");
+  const balance = d.balance === null ? "" : t("mcpConfirm.balance", { before: fromCenti(d.balance), after: fromCenti(d.balance - d.costCenti) });
+  const quota = d.limit === null ? t("mcpConfirm.noQuota") : t("mcpConfirm.quota", { label: t(`mcpConfirm.${bucketLabel(cost.bucket)}`), used: d.used, limit: d.limit });
+  const after = afterLine(d.usage, undefined, locale);
+  return [d.stale ? t("mcpConfirm.stale") : null, what, `${t("mcpConfirm.cost", { cost: price })}${balance}; ${quota}.`, after ? `${after}.` : null, t("mcpConfirm.ask")]
+    .filter(Boolean).join(" ");
+}
 
 function costPhrase(costCenti: number, billing: boolean, owner: boolean): string {
   if (!billing) return "0 credits (billing is disabled on this instance)";
@@ -205,22 +239,26 @@ export async function confirmCost(
       if (bound) await burnOpenQuotes(binding);
       return declined(answer.action === "cancel" ? "cancel" : "decline");
     }
-    const accepted = acceptedContent(p.mcpReq.inputResponses, "confirm", confirmSchema);
-    if (accepted?.confirm === true && bound) {
-      if ((await redeemQuoteRef(state.n, binding)) === "ok") return { kind: "confirmed" };
-      throw new ToolError("confirmation_invalid", "This confirmation has already been used or has expired. Nothing was charged. Start the request again for a new confirmation.");
+    if (answer.kind === "elicit" && answer.action === "accept") {
+      // « Accepter » suffit. Seul un « non » explicite (case décochée d'un client resté sur l'ancien dialogue) refuse.
+      if ((answer.content as { confirm?: unknown } | undefined)?.confirm === false) {
+        if (bound) await burnOpenQuotes(binding);
+        return declined("decline");
+      }
+      if (bound) {
+        if ((await redeemQuoteRef(state.n, binding)) === "ok") return { kind: "confirmed" };
+        throw new ToolError("confirmation_invalid", "This confirmation has already been used or has expired. Nothing was charged. Start the request again for a new confirmation.");
+      }
+      // Accord sans demande signée valide (forgé, périmé, autre action) : on redemande, rien ne part.
     }
-    if (accepted && accepted.confirm !== true) {
-      if (bound) await burnOpenQuotes(binding);
-      return declined("decline");
-    }
+    const locale = (await accountLocale(p.principal.userId).catch(() => null)) ?? "en";
     return {
       kind: "input_required",
       result: {
         ...inputRequired({
         inputRequests: {
           confirm: inputRequired.elicit({
-            message: stale ? `The previous confirmation expired or is no longer valid. Nothing was started or charged. ${message}` : message,
+            message: dialogText(locale, cost, { costCenti, billing, balance, used, limit, usage, stale }),
             requestedSchema: confirmSchema,
           }),
         },

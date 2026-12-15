@@ -79,7 +79,8 @@ export default defineTool({
       const running = await activeAssistantJob("check");
       if (running) throw busy(running.id, c.id);
       const decision = await ctx.confirm(
-        { bucket: "assist", kind: "check", costCenti: creditCost("assist"), summary: ex ? `Grade an answer to exercise ${ex.n} of sheet #${ex.sheet.id} against its official solution.` : `Grade an answer using ${courseLabel(c)}’s rubric.` },
+        { bucket: "assist", kind: "check", costCenti: creditCost("assist"), summary: ex ? `Grade an answer to exercise ${ex.n} of sheet #${ex.sheet.id} against its official solution.` : `Grade an answer using ${courseLabel(c)}’s rubric.`,
+          about: ex ? { course: courseLabel(c), sheet: ex.sheet.title, exercise: ex.n } : { course: courseLabel(c) } },
         ex ? { course: c.id, sheet: ex.sheet.id, exercise: ex.n, answer } : { course: c.id, statement, answer },
         args.confirmation_token,
       );

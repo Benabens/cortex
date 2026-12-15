@@ -40,7 +40,8 @@ export default defineTool({
       if (running) return { ...base, status: "already_running" as const, job: track(running.id) };
 
       const decision = await ctx.confirm(
-        { bucket: "gen", kind: "prepare", costCenti: costForJob("prepare"), summary: `Prepare ${courseLabel(c)}: ingest its materials, read the past-exam format, and build the plan. This takes several minutes.` },
+        { bucket: "gen", kind: "prepare", costCenti: costForJob("prepare"), summary: `Prepare ${courseLabel(c)}: ingest its materials, read the past-exam format, and build the plan. This takes several minutes.`,
+          about: { course: courseLabel(c) } },
         { course: c.id },
         args.confirmation_token,
       );

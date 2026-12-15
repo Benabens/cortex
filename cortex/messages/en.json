@@ -928,8 +928,32 @@
     "approve": "Authorise",
     "deny": "Deny"
   },
+  "mcpConfirm": {
+    "action": {
+      "exam": "Generate a written mock exam for {course} (10–35 min).",
+      "qcm": "Generate a multiple-choice mock exam for {course} (10–35 min).",
+      "drill": "Generate one practice question with five hints and a worked solution on “{concept}” for {course}.",
+      "check": "Grade your answer using {course}’s rubric.",
+      "checkSheet": "Grade your answer to exercise {exercise} of {sheet} against its official solution.",
+      "figure": "Draw a diagram for a notion of {course}.",
+      "figureSheet": "Draw a diagram for exercise {exercise} of {sheet}.",
+      "prepare": "Prepare {course}: read its materials and the past-exam format, then build the plan. This takes several minutes.",
+      "series": "Prepare {sheet} ({exercises} exercises): course sections, method without results, traps."
+    },
+    "cost": "Exact cost: {cost}",
+    "credits": "{n, plural, one {# credit} other {# credits}}",
+    "billingOff": "0 credits (billing is disabled on this instance)",
+    "balance": " (balance {before, number} → {after, number})",
+    "quota": "{label} today: {used}/{limit}",
+    "noQuota": "no daily quota",
+    "generations": "generations",
+    "assistance": "assistance calls",
+    "stale": "The previous confirmation expired or is no longer valid. Nothing was started or charged.",
+    "ask": "Confirm?"
+  },
   "mcpTools": {
     "getAccountStatus": "Reads your credit balance, costs and daily limits.",
+    "recordAttempt": "Records an exercise your assistant graded itself, and the mistake to remember.",
     "reportQuestion": "Reports a generated question that is wrong, off-syllabus, duplicated or ambiguous.",
     "getWeakPoints": "Reads your weak points, from most to least serious.",
     "generateDrill": "Generates a practice question with hints and a solution.",
@@ -2120,7 +2144,11 @@
   "method": {
     "metaTitle": "Method",
     "title": "The method",
-    "lead": "To Claude or ChatGPT, everything is text. So the method keeps your semester in plain Markdown files, one folder per course: your assistant tracks your progress, your weak points and what comes up in the exam there, from one session to the next.",
+    "lead": "All of AI, like all of theory before it, rests on text: proofs, figures, reasoning. To organise what you learn, nothing is simpler than Markdown files. No complicated tool needed: Einstein managed with a sheet of paper and a pen.",
+    "idea": {
+      "notTool": "Cortex isn’t one more tool to open, and it replaces neither your course nor your work. It frames your courses, keeps them in order and tracks where you stand, inside the assistant you already work in.",
+      "noExtra": "You don’t spend a second more keeping it up to date: your assistant reads these files every session, and Cortex fills them in for you."
+    },
     "folder": {
       "title": "One folder per course",
       "body": "Every course gets the same folder: your materials on one side, and in notes/ the files the assistant rereads and keeps up to date.",
@@ -2190,7 +2218,7 @@
     },
     "lock": {
       "title": "The method comes with Pro",
-      "body": "Guided sessions, synced notes and the student profile come with the Pro plan. Notes already copied stay readable.",
+      "body": "Pro gives your assistant the full set of .md files that organise everything, and Cortex fills them in for you: progress, mistakes, weak points, what comes up in the exam. Notes already copied stay readable.",
       "cta": "See the Pro plan"
     }
   }

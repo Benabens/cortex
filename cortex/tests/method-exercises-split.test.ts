@@ -101,3 +101,32 @@ test("longues suites de blancs (PDF mal extrait) : découpage et coupe en temps 
   stripInlineSolution(sheet);
   assert.ok(performance.now() - t < perfBudgetMs(500), `${Math.round(performance.now() - t)} ms`);
 });
+
+/** Une page de PDF telle que l'ingestion la rangeait avant le 15/12 : tout sur une ligne (scripts/ingest.ts, `clean`). */
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+const BODY = "\nExercice 1. Calculer la limite.\nExercice 2. Montrer que f est continue.\nExercice 3. Conclure.";
+
+test("titres de série courants, PDF sur une ligne (test d'installation du 14/12) : 3 exercices et 3 corrigés partout", () => {
+  for (const title of ["Analyse I, Série 1", "Analyse I, Série 1 : Suites", "Série 4 — Dérivées partielles", "Série 2\nProf. A. Exemple\nSemestre d'automne", "Série 1 (suites)"]) {
+    for (const text of [oneLine(title + BODY), title + BODY]) {
+      assert.deepEqual(splitExercises(text).map((p) => p.n), [1, 2, 3], `énoncé « ${text.slice(0, 40)} »`);
+    }
+  }
+  for (const title of ["Série 1, corrigé", "Série 1 — Solutions", "Corrigé de la série 1", "Série 1 (corrigé)", "Solutions, série 1 : Suites"]) {
+    for (const text of [oneLine(title + BODY), title + BODY]) {
+      const parts = splitSolutions(text, [1, 2, 3]);
+      assert.deepEqual(parts.map((p) => p.n), [1, 2, 3], `corrigé « ${text.slice(0, 40)} »`);
+      assert.match(parts[1].text, /^Exercice 2\. Montrer que f est continue\.$/);
+    }
+  }
+});
+
+test("repli sur une ligne : une référence après un mot (« Voir Exercice 2 de… », « as in Exercise 1, … ») ne coupe toujours rien", () => {
+  // Le premier titre suit un mot : seul le repli le trouve ; la référence en minuscules après lui ne coupe pas.
+  const sheet = oneLine("Série 3 : Intégrales Exercice 1. Calculer I. Voir Exercice 2 de la série 2 pour la méthode. Exercice 2. Calculer J, as in Exercise 1, then conclude. Exercice 3. Comparer I et J.");
+  const parts = splitExercises(sheet);
+  assert.deepEqual(parts.map((p) => p.n), [1, 2, 3]);
+  assert.match(parts[0].text, /Voir Exercice 2 de la série 2 pour la méthode\.$/);
+  // Des références seules, même en suite, ne font pas une feuille.
+  assert.equal(splitExercises(oneLine("Notes de cours. Comme dans Exercice 1, on pose x. Puis comme dans Exercice 2, on conclut.")).length, 1);
+});

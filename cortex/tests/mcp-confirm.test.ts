@@ -107,6 +107,9 @@ async function route(req: Request): Promise<Response> {
   return (req.method === "POST" ? POST : req.method === "GET" ? GET : DELETE)(req);
 }
 
+/** Schémas des dialogues reçus par les clients du harnais (le dernier en fin de liste). */
+const schemas: unknown[] = [];
+
 /**
  * Client 2026-07-28 qui DÉCLARE l'élicitation. `answer` = sa réponse ; "never" = il ne
  * l'affiche jamais (la promesse ne se résout pas : un appel qui en dépendrait pendrait).
@@ -116,8 +119,10 @@ async function modernClient(name: string, token: string, answer: "accept" | "dec
     { capabilities: { elicitation: { form: {} } }, versionNegotiation: { mode: { pin: "2026-07-28" } } } as ConstructorParameters<typeof Client>[1]);
   client.setRequestHandler("elicitation/create", (r) => {
     dialogs.push(String((r.params as { message?: string }).message ?? ""));
+    schemas.push((r.params as { requestedSchema?: unknown }).requestedSchema);
     if (answer === "never") return new Promise(() => {});
-    return Promise.resolve(answer === "accept" ? { action: "accept" as const, content: { confirm: true } } : { action: "decline" as const });
+    // Le dialogue n'a aucun champ : « Accepter » rend un contenu vide (rien à cocher).
+    return Promise.resolve(answer === "accept" ? { action: "accept" as const, content: {} } : { action: "decline" as const });
   });
   await client.connect(new StreamableHTTPClientTransport(new URL(MCP_URL), {
     fetch: (url, init) => route(new Request(url, init)), authProvider: { token: async () => token },
@@ -301,4 +306,50 @@ test("facturation désactivée : un compte ordinaire confirme quand même (seul 
   } finally {
     process.env.BILLING_ENABLED = "1";
   }
+});
+
+test("compte en français : le dialogue de Claude Code est en français et sans case à cocher ; « Accepter » seul lance (test d'installation du 14/12)", async () => {
+  const LEA = "usr_lea_confirm";
+  const { authRun } = await import("../db/auth-store");
+  const { insertCourse } = await import("../db/courses-store");
+  const { buildCourseRow } = await import("../lib/course-create");
+  const { reloadCourses } = await import("../lib/courses");
+  await authRun(`INSERT INTO users (id, email, name, locale) VALUES (?,?,?,?)`, LEA, "lea@example.com", LEA, "fr");
+  await insertCourse(buildCourseRow({ name: "Cours LEA-1", code: "LEA-1" }, LEA));
+  await reloadCourses();
+  await topUp(LEA, 100, "t:lea:1");
+  const dialogs: string[] = [];
+  const c = await modernClient("claude-code", await tokenFor(LEA), "accept", dialogs);
+  const before = await balance(LEA);
+  const r = await call(c, "generate_drill", { course: "LEA-1", concept: "séries entières" });
+  await ranAsJob(LEA, r);
+  assert.equal(await balance(LEA), before - 30, "confirmée d'un seul « Accepter »");
+  assert.equal(dialogs.length, 1);
+  assert.match(dialogs[0], /^Générer une question d'entraînement .*« séries entières »/);
+  assert.match(dialogs[0], /Coût exact : 0,3 crédit \(solde 1 → 0,7\)/);
+  assert.match(dialogs[0], /Confirmer \?$/);
+  assert.doesNotMatch(dialogs[0], /Exact cost|Confirm\?/);
+  const schema = schemas.at(-1) as { type: string; properties: Record<string, unknown>; required?: string[] };
+  assert.equal(schema.type, "object");
+  assert.deepEqual(Object.keys(schema.properties), [], "aucune case à cocher en plus d'Accepter");
+  assert.equal((schema.required ?? []).length, 0);
+  await c.close();
+});
+
+test("réponse « accept » sans contenu : lance ; « accept » avec confirm:false (clients de l'ancien dialogue) : refus, rien ne part", async () => {
+  await topUp(ALICE, 100, "t:alice:7");
+  const token = await tokenFor(ALICE);
+  const args = { name: "generate_drill", arguments: { course: "ALI-1", concept: "suites de Cauchy" } };
+  const before = await balance(ALICE);
+  const first = await modernRaw(token, "claude-code", args);
+  assert.equal(first.result?.resultType, "input_required");
+  const no = await modernRaw(token, "claude-code", { ...args, requestState: (first.result as { requestState?: string }).requestState, inputResponses: { confirm: { action: "accept", content: { confirm: false } } } });
+  assert.match(JSON.stringify(no.result), /declined/);
+  assert.equal(await balance(ALICE), before, "un « non » coché n'est pas un oui");
+  const second = await modernRaw(token, "claude-code", args);
+  assert.equal(second.result?.resultType, "input_required");
+  const yes = await modernRaw(token, "claude-code", { ...args, requestState: (second.result as { requestState?: string }).requestState, inputResponses: { confirm: { action: "accept" } } });
+  assert.equal((yes.result?.structuredContent as { status?: string } | undefined)?.status, "started", JSON.stringify(yes).slice(0, 300));
+  assert.ok((await finishDrillJob(ALICE, yes.result!.structuredContent)).ok);
+  assert.equal(await balance(ALICE), before - 30);
 });

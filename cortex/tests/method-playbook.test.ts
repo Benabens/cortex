@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { journalEntry, rankedRules } from "../lib/method/error-log";
+import { ERROR_LOG_LINE, journalEntry, rankedRules, unreadableErrorLog } from "../lib/method/error-log";
 import { ROLES, nightTaskText, playbookFor, presetFor } from "../lib/method/playbook";
 import { TOOLS } from "../lib/mcp/registry";
 
@@ -18,7 +18,7 @@ const DIR = path.join(process.cwd(), "lib", "method", "playbook");
 const files = fs.readdirSync(DIR).filter((f) => f.endsWith(".md"));
 
 /** Identifiants snake_case du playbook qui ne sont pas des outils (champs de sortie, noms de fichiers). */
-const NOT_TOOLS = new Set(["night_task", "to_pull", "base_hash", "next_offset", "upload_url", "confirmation_token", "cortex_course", "genere_par", "journal_entry", "error_log", "what_comes_up", "onboarding_steps_done"]);
+const NOT_TOOLS = new Set(["night_task", "to_pull", "base_hash", "next_offset", "upload_url", "confirmation_token", "cortex_course", "genere_par", "journal_entry", "error_log", "what_comes_up", "onboarding_steps_done", "error_log_unreadable", "not_supported"]);
 
 test("chaque rôle a le contenu minimal de la spec, et le compte rendu standard est commun", () => {
   for (const role of ROLES) {
@@ -75,4 +75,86 @@ test("journal d'erreurs : la ligne de reveal_solution n'a pas de règle (⇒ ?),
   assert.match(line, /⇒ \? \(×1\)$/);
   assert.deepEqual(rankedRules(line), [], "telle quelle, la ligne ne compte pas dans le journal");
   assert.match(playbookFor("exercises"), /“⇒ \?”[^.]*rule[^.]*with the student/i, "le playbook dit de remplacer ⇒ ? par la règle");
+});
+
+test("journal d'erreurs : la ligne modèle du playbook est exactement celle que Cortex relit", () => {
+  // Constat du 14/12 : l'assistant écrivait « ✗ … · ✓ … · Règle : … (compteur : 1) », 0 règle lue.
+  const exercises = playbookFor("exercises");
+  assert.ok(exercises.includes(ERROR_LOG_LINE), "exercises.md porte la ligne modèle telle quelle");
+  assert.ok(fs.readFileSync(path.join(DIR, "common.md"), "utf8").includes(ERROR_LOG_LINE), "common.md aussi");
+  const [rule] = rankedRules(ERROR_LOG_LINE);
+  assert.ok(rule, "la ligne modèle donne une règle");
+  assert.equal(rule.count, 1);
+  assert.ok(rule.where, "et dit d'où vient l'erreur");
+});
+
+test("journal d'erreurs : une ligne écrite à la main avec « Règle : » et « (compteur : N) » compte aussi", () => {
+  const line = "- ✗ « L = ½·L, donc L = 0 » · ✓ L = ½·L + 3, donc L = 6 · Règle : recopier toute la récurrence, terme constant compris (compteur : 2)";
+  assert.deepEqual(rankedRules(line).map((r) => [r.rule, r.count]), [["recopier toute la récurrence, terme constant compris", 2]]);
+  assert.deepEqual(rankedRules("- 2026-12-15 · Sheet 1, ex. 3 — ✗ a · ✓ b · Rule: state the theorem first (count: 3)").map((r) => [r.rule, r.count]), [["state the theorem first", 3]]);
+  // Un paragraphe ou un titre qui décrit le format n'est toujours pas une entrée.
+  assert.deepEqual(rankedRules("## Format\nChaque entrée : ✗ écrit · ✓ attendu · Règle : la règle"), []);
+});
+
+test("journal d'erreurs : la ligne modèle recopiée dans un commentaire HTML n'est pas une erreur (rejeu du 15/12 : « règle pour la prochaine fois » comptée)", () => {
+  const header = "---\nmatiere: CS-199\ntype: journal-erreurs\nsemaine: -\nmaj: 2026-12-15\n---\n# Journal d'erreurs · CS-199\n\n" +
+    "<!-- une erreur par ligne :\n- AAAA-MM-JJ · série, ex. n — ✗ ce que j'ai écrit · ✓ ce qui était attendu · ⇒ règle pour la prochaine fois (×1)\n-->\n";
+  const entry = "- 2026-12-15 · Série 1, ex. 1 — ✗ [10, 20, 30, 40][1:3] = [20, 30, 40] · ✓ [20, 30] · ⇒ Dans l[i:j], la borne j n'est jamais incluse (×1)\n";
+  assert.deepEqual(rankedRules(header + entry).map((r) => r.rule), ["Dans l[i:j], la borne j n'est jamais incluse"]);
+  // Encore vide : le modèle en commentaire seul n'appelle pas l'avertissement de sync_course.
+  assert.equal(unreadableErrorLog(header), false);
+  assert.equal(unreadableErrorLog(`<!-- ${ERROR_LOG_LINE} -->\n- 2026-12-15 · Série 1, ex. 1 — sans règle`), true);
+  // Le classement par récence garde les vrais numéros de ligne.
+  const two = `<!--\n${ERROR_LOG_LINE}\n-->\n- 2026-12-01 · S1, ex. 1 — ✗ a · ✓ b · ⇒ règle ancienne (×1)\n- 2026-12-02 · S1, ex. 2 — ✗ a · ✓ b · ⇒ règle récente (×1)`;
+  assert.deepEqual(rankedRules(two).map((r) => [r.rule, r.line]), [["règle récente", 4], ["règle ancienne", 3]]);
+});
+
+test("séance d'exercices : l'étape 3 fait enregistrer chaque réponse jugée par record_attempt (gratuit), check_answer reste l'option payante", () => {
+  const ex = playbookFor("exercises");
+  const step3 = /^3\. When the student answers[\s\S]*?(?=^4\. )/m.exec(ex)?.[0] ?? "";
+  assert.match(step3, /record_attempt/);
+  assert.match(step3, /check_answer[^.]*paid/);
+});
+
+test("onboarding : la tâche de nuit est une étape numérotée, toujours annoncée, son résultat noté ; « installé » seulement à la dernière étape, après missing", () => {
+  const full = playbookFor("onboarding");
+  const ob = full.slice(full.indexOf("# Role: onboarding"));
+  const steps = [...ob.matchAll(/^(\d+)\. \*\*([^*]+)\*\*/gm)].map((m) => ({ n: Number(m[1]), title: m[2], at: m.index! }));
+  const night = steps.find((s) => /night task/i.test(s.title));
+  assert.ok(night, "étape numérotée « Night task »");
+  const nightText = ob.slice(night.at, steps.find((s) => s.n === night.n + 1)?.at);
+  assert.match(nightText, /always announce/i);
+  assert.match(nightText, /tech\.night_task/);
+  assert.match(nightText, /cannot schedule|can't schedule/i);
+  assert.doesNotMatch(ob, /otherwise skip, nothing breaks/);
+  const last = steps.at(-1)!;
+  assert.ok(last.n > night.n, "la fin vient après la tâche de nuit");
+  const lastText = ob.slice(last.at);
+  assert.match(lastText, /onboarding_steps_done/);
+  assert.match(lastText, /`missing`/);
+  assert.match(lastText, /records it only when nothing essential is\s+missing/i);
+  assert.match(lastText, /"unknown"/);
+  assert.match(lastText, /only once it is\s+recorded/i);
+  assert.equal(ob.slice(0, last.at).match(/\binstall(ed|ation) is (done|finished)|« installé »/gi), null, "rien ne dit « installé » avant la dernière étape");
+});
+
+test("règles communes (test d'installation du 14/12) : outil d'édition du client plutôt que des scripts ; changer d'activité sans nouvelle session ; étiquettes dans la langue de l'étudiant", () => {
+  const common = fs.readFileSync(path.join(DIR, "common.md"), "utf8");
+  assert.match(common, /file-editing tool/);
+  assert.match(common, /not (with )?(shell|Python)[^.]*scripts/i);
+  const p4 = /^4\. \*\*[^\n]*(\n {3}[^\n]*)*/m.exec(common)?.[0] ?? "";
+  assert.doesNotMatch(p4, /hand over otherwise/);
+  assert.match(p4, /start_session/);
+  assert.match(p4, /only when (this|the) conversation is long/i);
+  assert.match(common, /in the student's language[^.]*(labels|headings)/i);
+});
+
+test("en-tête YAML : common.md l'exige pour chaque .md synchronisé, README.md compris, comme sync_course (rejeu du 15/12 : README refusé au premier sync)", async () => {
+  const common = fs.readFileSync(path.join(DIR, "common.md"), "utf8");
+  const rule = common.split("\n").find((l) => /starts with a YAML header/.test(l)) ?? "";
+  assert.match(rule, /README\.md/, rule);
+  assert.doesNotMatch(rule, /Every `\.md` in `notes\/`/, "pas seulement notes/");
+  const { checkNote } = await import("../lib/method/note-format");
+  const readme = checkNote("README.md", "# MATH-199\n\nCarte du dossier");
+  assert.equal("problem" in readme && readme.problem.code, "header_missing", "le serveur l'exige bien pour README.md");
 });

@@ -6,6 +6,7 @@ import { sheetOf } from "@/lib/method/exercises";
 import { seriesPrepPath } from "@/lib/method/series-prep";
 import { log } from "@/lib/metrics";
 import { redactMessage } from "@/lib/observability";
+import { courseLabel } from "../courses";
 import { confirmationTokenArg, courseArg, courseRef, courseRefOf, declinedSchema, declinedSummary, quoteSchema, quoteSummary, sheetArg } from "../schemas";
 import { codeForStatus, defineTool, paidCall, pendingResult, SPENDING_HINTS, ToolError } from "../tool";
 import { methodToolError, requireMethodTool } from "./method-errors";
@@ -45,7 +46,8 @@ export default defineTool({
       if (running) return { ...base, status: "already_running" as const, job: track(running.id) };
       const target = JSON.stringify({ sheetId: ex.sheet.id });
       const decision = await ctx.confirm(
-        { bucket: "gen", kind: "series", costCenti: costForJob("series", target), summary: `Prepare exercise sheet #${ex.sheet.id} (${ex.exercises.length} exercises): course sections, method without results, traps.` },
+        { bucket: "gen", kind: "series", costCenti: costForJob("series", target), summary: `Prepare exercise sheet #${ex.sheet.id} (${ex.exercises.length} exercises): course sections, method without results, traps.`,
+          about: { course: courseLabel(c), sheet: ex.sheet.title, exercises: ex.exercises.length } },
         { course: c.id, sheet: ex.sheet.id },
         args.confirmation_token,
       );
