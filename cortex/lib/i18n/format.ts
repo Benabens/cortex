@@ -29,6 +29,10 @@ export function fmt(locale: Locale) {
     tag,
     number: (n: number, maxFraction = 2, minFraction = 0) =>
       new Intl.NumberFormat(tag, { minimumFractionDigits: Math.min(minFraction, maxFraction), maximumFractionDigits: maxFraction }).format(n),
+    /** Taille d'un fichier : « 1,5 Mo », « 12 ko » (jamais « 0 ko »). */
+    bytes: (n: number) => n >= 1024 * 1024
+      ? new Intl.NumberFormat(tag, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 }).format(n / 1024 / 1024)
+      : new Intl.NumberFormat(tag, { style: "unit", unit: "kilobyte", maximumFractionDigits: 0 }).format(Math.max(1, n / 1024)),
     /** « 14,90 € », « 119 € » : pas de décimales inutiles. */
     price: (amount: number, currency: string) => {
       const cents = Math.round(amount * 100) % 100 !== 0;

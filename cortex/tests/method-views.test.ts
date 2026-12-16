@@ -159,6 +159,44 @@ test("dossier : un chemin hors du dossier (conflit, traversée, inconnu) ne rend
   }
 });
 
+async function localRead(user: string, course: string, body: unknown): Promise<Response> {
+  const { POST } = await import("../app/api/notes/local/route");
+  return POST(new NextRequest(`http://cortex.test/api/notes/local?course=${encodeURIComponent(course)}`, {
+    method: "POST", headers: { "x-cortex-user": user, "content-type": "application/json" }, body: JSON.stringify(body),
+  }));
+}
+
+test("dossier local : le drapeau CORTEX_LOCAL_FOLDER est dit à la page, coupé par défaut", async () => {
+  assert.equal(((await (await view(ALICE, COURSE)).json()) as FolderView).method.local_folder, false);
+  process.env.CORTEX_LOCAL_FOLDER = "1";
+  try {
+    assert.equal(((await (await view(ALICE, COURSE)).json()) as FolderView).method.local_folder, true);
+  } finally {
+    delete process.env.CORTEX_LOCAL_FOLDER;
+  }
+});
+
+test("dossier local : l'app note la date de lecture du dossier, sans aucun contenu ; une par heure au plus", async () => {
+  process.env.CORTEX_LOCAL_FOLDER = "1";
+  try {
+    assert.equal((await localRead(ALICE, COURSE, { files: 12, content: "# mes notes" })).status, 400, "un contenu de note n'est jamais accepté");
+    assert.equal((await localRead(ALICE, COURSE, { files: -1 })).status, 400);
+    assert.equal((await localRead(ALICE, BOB_COURSE, { files: 3 })).status, 404, "le cours d'un autre compte");
+    const first = await localRead(ALICE, COURSE, { files: 12 });
+    assert.equal(first.status, 200);
+    const { read_at } = (await first.json()) as { read_at: string };
+    assert.match(read_at, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    assert.equal((await localRead(ALICE, COURSE, { files: 13 })).status, 200);
+    const { inCourseOf } = await import("../lib/mcp/courses");
+    const { q } = await import("../db/q");
+    const rows = await inCourseOf(ALICE, "PROB-1", () => q.all<{ files: number }>(`SELECT files FROM notes_local_reads`));
+    assert.deepEqual(rows.map((r) => r.files), [12], "relu dans l'heure : rien de plus en base");
+  } finally {
+    delete process.env.CORTEX_LOCAL_FOLDER;
+  }
+  assert.equal((await localRead(ALICE, COURSE, { files: 1 })).status, 404, "drapeau coupé : la route n'existe pas");
+});
+
 test("dossier : le cours d'un autre compte reste invisible", async () => {
   assert.equal((await view(BOB, COURSE)).status, 404);
   const empty = (await (await view(BOB, BOB_COURSE)).json()) as FolderView;

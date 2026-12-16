@@ -557,6 +557,16 @@ export const TABLES: TableSpec[] = [
     ],
   },
   {
+    // Lectures du dossier de l'ordinateur par l'app (local-first, docs/LOCAL-FIRST.md) : la date seule et le
+    // nombre de notes lues, jamais un contenu ni un nom de fichier. start_session la rend à l'assistant.
+    name: "notes_local_reads",
+    cols: [
+      { name: "id", type: "int", pk: true, ai: true },
+      { name: "at", type: "text", nn: true, def: now },
+      { name: "files", type: "int", nn: true, def: 0 },
+    ],
+  },
+  {
     // Cache LLM par hash de contenu — dédup des appels identiques.
     name: "llm_cache",
     cols: [

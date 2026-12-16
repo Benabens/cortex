@@ -320,6 +320,7 @@
     "exam_topics_not_found": "This analysis doesn't exist.",
     "intro_event_invalid": "Unknown intro step.",
     "first_steps_invalid": "Invalid hide request.",
+    "local_read_invalid": "Folder read: only the number of notes read is accepted.",
     "method_pro_required": "The Cortex method (sessions, sheets, profile) comes with the Pro plan; this account is on the free plan. Reading your work stays available.",
     "exercise_skip_invalid": "Invalid request: a sheet, an exercise number and, if needed, skip true or false."
   },
@@ -2084,6 +2085,50 @@
       "annales": "Past exams",
       "fiches": "Sheets",
       "other": "Other"
+    },
+    "local": {
+      "description": "Your notes, read straight from your folder on this computer. Read-only: files are edited on your side.",
+      "connectTitle": "Read your notes from this computer",
+      "connectBody": "Chrome or Edge reads your Cortex folder straight from your disk: your notes show here without going through your assistant or Cortex’s servers.",
+      "connectCta": "Choose my Cortex folder",
+      "reopenBody": "Your Cortex folder is remembered; the browser asks you to confirm access.",
+      "reopenCta": "Reopen access to the folder",
+      "reading": "Reading the folder…",
+      "source": "Read on this computer · folder “{name}”",
+      "localOnly": "Your notes stay on your computer: nothing is sent to display them.",
+      "reload": "Read again",
+      "forget": "Forget this folder",
+      "notFound": "No folder for this course in “{name}”. The course folder must carry its code or its name.",
+      "notFoundList": "Course folders found: {list}",
+      "pickOther": "Choose another folder",
+      "readFailed": "The folder could not be read: it may have been moved or deleted.",
+      "unsupported": "To read your folder straight from your computer, open Cortex in Chrome or Edge on a computer. Here you see the copy sent by your assistant.",
+      "truncated": "Very large folder: part of it was not read (notes over 1 MB, folders nested too deep).",
+      "emptyLocal": "No .md note in this folder yet.",
+      "modified": "Modified {when}",
+      "send": {
+        "title": "Send documents to Cortex",
+        "body": "Mock exams and practice need the past exams, sheets and lectures on Cortex. Tick the ones to send: only these files leave, your notes stay on this computer.",
+        "onCortex": "already on Cortex",
+        "tooLarge": "too large (30 MB max)",
+        "cta": "{n, plural, =0 {Send} one {Send # file} other {Send # files}}",
+        "sending": "Sending…",
+        "done": "{n, plural, one {# file sent} other {# files sent}}: Cortex is reading them now.",
+        "failed": "Refused for {file}: {error}",
+        "none": "No PDF in annales/, series/ or cours/.",
+        "category": {
+          "past_exam": "Past exam",
+          "exercises": "Sheet",
+          "lecture": "Lecture"
+        }
+      },
+      "semester": {
+        "title": "From your folder",
+        "hint": "Read on this computer, nothing is sent.",
+        "plan": "Today’s plan (README of your Cortex folder)",
+        "next": "Next: {next}",
+        "noProgress": "No progress yet"
+      }
     }
   },
   "semester": {

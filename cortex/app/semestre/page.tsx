@@ -10,6 +10,8 @@ import { ensureCoursesLoaded } from "@/lib/courses";
 import { fmt } from "@/lib/i18n/format";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { methodAccess } from "@/lib/method/access";
+import { localFolderEnabled } from "@/lib/method/local-reads";
+import { LocalSemester } from "@/components/method/LocalSemester";
 import { needsOnboarding, nextAction, semesterOverview, type CourseOverview, type Risk } from "@/lib/method/overview";
 import type { Tone } from "@/lib/ux/labels";
 
@@ -128,6 +130,9 @@ export default async function SemestrePage() {
         {header}
         {meta.length > 0 && <p className="mt-3 text-[0.85rem] text-ink-3">{meta.join(" · ")}</p>}
       </div>
+
+      {/* Dossier de l'ordinateur connecté (local-first) : plan du jour et avancement, lus dans le navigateur. */}
+      {localFolderEnabled() && <LocalSemester />}
 
       <section className="d2-card p-5 sm:p-6" aria-labelledby="today-title">
         <h2 id="today-title" className="text-xl font-semibold text-ink-1">{t("todayTitle")}</h2>

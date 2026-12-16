@@ -8,6 +8,7 @@ import { PublicFetchError, readPublicHttps, type PublicFetcher } from "@/lib/pub
 import { checkStorage } from "@/lib/storage-quota";
 import { storage as files } from "@/lib/storage";
 import { storeOriginal } from "@/lib/originals/intake";
+import { safeStem, SOURCE_MAX_BYTES } from "@/lib/source-name";
 import { checkIndexQuota } from "@/lib/originals/index-quota";
 import type { OriginalsHome } from "@/lib/originals/policy";
 import type { OriginalOrigin } from "@/lib/originals/registry";
@@ -62,8 +63,7 @@ export const SOURCE_CATEGORY_LABEL: Record<SourceCategory, string> = {
 /** Fichiers acceptés en dépôt (app, connecteur, envoi par ticket). */
 export const SOURCE_FILE_EXTENSIONS = [".pdf", ".md", ".txt", ".html", ".htm"] as const;
 
-/** Même plafond par fichier que l'import de l'app. */
-export const SOURCE_MAX_BYTES = 30 * 1024 * 1024;
+export { SOURCE_MAX_BYTES };
 const FETCH_TIMEOUT_MS = 30_000;
 
 export class SourceError extends Error implements UserError {
@@ -100,7 +100,7 @@ function fileName(title: string | undefined, url: string | null, ext: string): s
   if (!base && url) {
     try { base = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() ?? ""); } catch { base = ""; }
   }
-  base = base.replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^[._]+|_+$/g, "").slice(0, 80);
+  base = safeStem(base);
   return `${base || "support"}${ext}`;
 }
 

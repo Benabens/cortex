@@ -320,6 +320,7 @@
     "exam_topics_not_found": "Cette analyse n'existe pas.",
     "intro_event_invalid": "Étape de l’intro inconnue.",
     "first_steps_invalid": "Demande de masquage invalide.",
+    "local_read_invalid": "Lecture du dossier : seul le nombre de notes lues est accepté.",
     "method_pro_required": "La méthode Cortex (séances, séries, fiche) est comprise dans l’offre Pro ; ce compte est au plan gratuit. Lire ton travail reste possible.",
     "exercise_skip_invalid": "Demande invalide : une série, un numéro d’exercice et, si besoin, skip vrai ou faux."
   },
@@ -2084,6 +2085,50 @@
       "annales": "Annales",
       "fiches": "Fiches",
       "other": "Autres"
+    },
+    "local": {
+      "description": "Tes notes, lues directement dans ton dossier sur cet ordinateur. Lecture seule : les fichiers se modifient chez toi.",
+      "connectTitle": "Lire tes notes depuis cet ordinateur",
+      "connectBody": "Chrome ou Edge lit ton dossier Cortex directement sur ton disque : tes notes s’affichent ici sans passer par ton assistant ni par les serveurs de Cortex.",
+      "connectCta": "Choisir mon dossier Cortex",
+      "reopenBody": "Ton dossier Cortex est mémorisé ; le navigateur demande de confirmer l’accès.",
+      "reopenCta": "Rouvrir l’accès au dossier",
+      "reading": "Lecture du dossier…",
+      "source": "Lu sur cet ordinateur · dossier « {name} »",
+      "localOnly": "Tes notes restent sur ton ordinateur : rien n’est envoyé pour les afficher.",
+      "reload": "Relire",
+      "forget": "Oublier ce dossier",
+      "notFound": "Aucun dossier pour ce cours dans « {name} ». Le dossier du cours doit porter son code ou son nom.",
+      "notFoundList": "Dossiers de cours trouvés : {list}",
+      "pickOther": "Choisir un autre dossier",
+      "readFailed": "Le dossier n’a pas pu être lu : il a peut-être été déplacé ou supprimé.",
+      "unsupported": "Pour lire ton dossier directement depuis l’ordinateur, ouvre Cortex dans Chrome ou Edge sur ordinateur. Ici, tu vois la copie envoyée par ton assistant.",
+      "truncated": "Dossier très gros : une partie n’a pas été lue (notes de plus de 1 Mo, dossiers trop profonds).",
+      "emptyLocal": "Aucune note .md dans ce dossier pour l’instant.",
+      "modified": "Modifiée le {when}",
+      "send": {
+        "title": "Envoyer des documents à Cortex",
+        "body": "Les examens blancs et les exercices ont besoin des annales, séries et cours sur Cortex. Coche ceux à envoyer : seuls ces fichiers partent, tes notes restent sur cet ordinateur.",
+        "onCortex": "déjà sur Cortex",
+        "tooLarge": "trop gros (30 Mo max)",
+        "cta": "{n, plural, =0 {Envoyer} one {Envoyer # fichier} other {Envoyer # fichiers}}",
+        "sending": "Envoi en cours…",
+        "done": "{n, plural, one {# fichier envoyé} other {# fichiers envoyés}} : Cortex les lit maintenant.",
+        "failed": "Envoi refusé pour {file} : {error}",
+        "none": "Aucun PDF dans annales/, series/ ou cours/.",
+        "category": {
+          "past_exam": "Annale",
+          "exercises": "Série",
+          "lecture": "Cours"
+        }
+      },
+      "semester": {
+        "title": "Depuis ton dossier",
+        "hint": "Lu sur cet ordinateur, rien n’est envoyé.",
+        "plan": "Plan du jour (README de ton dossier Cortex)",
+        "next": "Ensuite : {next}",
+        "noProgress": "Pas encore d’avancement"
+      }
     }
   },
   "semester": {

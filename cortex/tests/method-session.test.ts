@@ -95,8 +95,9 @@ const sha = (s: string) => crypto.createHash("sha256").update(s, "utf8").digest(
 const note = (type: string, body: string, day = "2026-12-01") => `---\nmatiere: PROB-1\ntype: ${type}\nsemaine: -\nmaj: ${day}\n---\n\n${body}\n`;
 
 type Session = {
+  app_reads_folder: string | null;
   instructions: string; profile_empty: boolean; next_step: string; progress: string | null; night_task: string | null; preset: string | null;
-  files: Array<{ path: string; hash: string; copied_at: string; origin: string }>; to_pull: Array<{ path: string }>; courses: Array<{ course: { id: string } }>;
+  files: Array<{ path: string; hash: string; copied_at: string; origin: string }>; to_pull: Array<{ path: string }>; courses: Array<{ course: { id: string }; app_reads_folder: string | null }>;
 };
 type Sync = { stored: string[]; unchanged: string[]; conflicts: Array<{ path: string; kept_as: string; winner: string }>; rejected: Array<{ path: string; code: string }>; warnings: Array<{ code: string }>; to_pull: Array<{ path: string; hash: string }> };
 
@@ -111,6 +112,37 @@ test("start_session sans fiche : consigne du rôle (playbook), fiche vide → on
   assert.ok(o.night_task && o.night_task.length > 100);
   assert.equal(o.preset, null, "aucun établissement déclaré : pas de préréglage");
   assert.equal((await call(alice, "start_session", { role: "tutor" })).isError, true, "rôle inconnu refusé par le schéma");
+});
+
+test("start_session dit quand l'app lit le dossier de l'ordinateur : l'assistant ne recopie plus les notes pour l'affichage", async () => {
+  process.env.CORTEX_LOCAL_FOLDER = "1";
+  try {
+    const before = out<Session>(await call(alice, "start_session", { role: "exercises", course: "PROB-1" }));
+    assert.equal(before.app_reads_folder, null);
+    const { inCourseOf } = await import("../lib/mcp/courses");
+    const { recordLocalRead, LOCAL_READ_FRESH_MS } = await import("../lib/method/local-reads");
+    await inCourseOf(ALICE, "PROB-1", () => recordLocalRead(7));
+    const s = out<Session>(await call(alice, "start_session", { role: "exercises", course: "PROB-1" }));
+    assert.match(s.app_reads_folder ?? "", /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    assert.match(s.instructions, /app_reads_folder/, "le playbook dit quoi faire de ce champ");
+    const all = out<Session>(await call(alice, "start_session", { role: "orchestrator" }));
+    assert.equal(all.app_reads_folder, null, "sans cours : rien d'global, un cours jamais lu garde sa synchro");
+    const prob = all.courses.find((c) => c.app_reads_folder);
+    assert.equal(prob?.app_reads_folder, s.app_reads_folder, "la date est donnée cours par cours");
+    assert.equal(all.courses.filter((c) => c.app_reads_folder).length, 1);
+    const other = out<Session>(await call(bob, "start_session", { role: "orchestrator" }));
+    assert.ok(other.courses.every((c) => c.app_reads_folder === null), "un autre compte ne la voit pas");
+    // Une lecture ancienne ne coupe plus la synchro (l'étudiant travaille peut-être sur iPad depuis).
+    const old = new Date(Date.now() - LOCAL_READ_FRESH_MS - 60_000).toISOString().slice(0, 19).replace("T", " ");
+    await inCourseOf(ALICE, "PROB-1", async () => { const { q } = await import("../db/q"); await q.run(`UPDATE notes_local_reads SET at = ?`, old); });
+    assert.equal(out<Session>(await call(alice, "start_session", { role: "exercises", course: "PROB-1" })).app_reads_folder, null);
+    // Drapeau coupé : jamais de date (le playbook garde la synchro), et rien n'est créé en base.
+    await inCourseOf(ALICE, "PROB-1", () => recordLocalRead(3));
+    delete process.env.CORTEX_LOCAL_FOLDER;
+    assert.equal(out<Session>(await call(alice, "start_session", { role: "exercises", course: "PROB-1" })).app_reads_folder, null);
+  } finally {
+    delete process.env.CORTEX_LOCAL_FOLDER;
+  }
 });
 
 test("fiche : provenance gardée, une déduction n'écrase pas ce que l'étudiant a dit, clé inconnue = rejetée seule, le reste écrit", async () => {
@@ -461,3 +493,4 @@ test("« Ensuite » (étiquette française des notes) donne la suite de la séan
   for (const label of ["Ensuite", "Next", "Suite", "Prochaine étape"]) assert.equal(nextOf(entry(label)), "série 1, ex. 3", label);
   assert.equal(nextOf("- Ensuite : réviser les suites"), "réviser les suites");
 });
+

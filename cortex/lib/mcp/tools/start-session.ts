@@ -2,6 +2,7 @@ import * as z from "zod/v4";
 import { listCoursesOf } from "@/lib/courses";
 import { getProfile, profileCoursesFor, profileSummary } from "@/lib/method/profile";
 import { PLAYBOOK_VERSION, ROLES, nightTaskText, playbookFor, presetFor, type Role } from "@/lib/method/playbook";
+import { appReadsFolder, appReadsFolderOf } from "@/lib/method/local-reads";
 import { courseState, coursesNotesOverview } from "@/lib/method/session";
 import { clip } from "../content";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
@@ -31,7 +32,13 @@ const output = z.object({
   files_total: z.number(),
   to_pull: z.array(z.object({ path: z.string(), updated_at: z.string() })).describe("Files to fetch with get_course_file and write locally before anything else."),
   to_pull_total: z.number(),
-  courses: z.array(z.object({ course: courseRef, files: z.number(), last_copy: z.string().nullable() })).describe("All the student's courses with their notes (roles without a course)."),
+  courses: z.array(z.object({ course: courseRef, files: z.number(), last_copy: z.string().nullable(), app_reads_folder: z.string().nullable() }))
+    .describe("All the student's courses with their notes (roles without a course); app_reads_folder as below, per course."),
+  app_reads_folder: z.string().nullable().describe(
+    "UTC date the Cortex web app last read this course's folder directly on the student's computer, within the last 7 days (null otherwise, " +
+    "and always null without a course: see courses). When set, the app displays the local notes itself: do not copy notes with sync_course " +
+    "for display (see the method).",
+  ),
   preset: z.string().nullable().describe("Collection preset for the student's institution, when one is known (onboarding only)."),
   night_task: z.string().nullable().describe("Text of the night task, to create as a lasting scheduled task (Claude app on the student's computer, or in the cloud), not a task tied to this session (onboarding only)."),
 });
@@ -70,11 +77,13 @@ export default defineTool({
     };
     if (!args.course) {
       const courses = await coursesNotesOverview(ctx.principal.userId);
+      const appReads = await appReadsFolderOf(courses.map((c) => c.course.id));
       return {
         ...base,
         profile_summary: clip(profileSummary(profile), 6000),
         course: null, progress: null, files: [], files_total: 0, to_pull: [], to_pull_total: 0,
-        courses: courses.map((c) => ({ course: courseRefOf(c.course), files: c.files, last_copy: c.lastCopy })),
+        app_reads_folder: null,
+        courses: courses.map((c) => ({ course: courseRefOf(c.course), files: c.files, last_copy: c.lastCopy, app_reads_folder: appReads.get(c.course.id) ?? null })),
         next_step: profileEmpty && !onboarding
           ? "The student profile is empty: start the onboarding (start_session with role onboarding)."
           : role === "lecture" || role === "exercises" || role === "preparer"
@@ -83,7 +92,7 @@ export default defineTool({
       };
     }
     return ctx.inCourse(args.course, async (c) => {
-      const st = await courseState();
+      const [st, appRead] = await Promise.all([courseState(), appReadsFolder()]);
       return {
         ...base,
         profile_summary: clip(profileSummary(profile, profileCoursesFor(profile, c)), 6000),
@@ -95,6 +104,7 @@ export default defineTool({
         to_pull: st.toPull.slice(0, SESSION_LIST).map((f) => ({ path: f.path, updated_at: f.updated_at })),
         to_pull_total: st.toPull.length,
         courses: [],
+        app_reads_folder: appRead,
         next_step: st.toPull.length
           ? `First bring back ${st.toPull.length} file(s) written without local files: get_course_file for each path of to_pull, write it locally, then sync_course.`
           : profileEmpty && !onboarding ? "The student profile is empty: suggest the onboarding (start_session with role onboarding) after this session."

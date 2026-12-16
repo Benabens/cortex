@@ -89,11 +89,12 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function savedFolder(courseId: string): Promise<DirHandle | null> {
+/** Le dossier gardé sous cette clé (un id de cours, ou `method:root` pour le dossier Cortex entier). */
+export async function savedFolder(key: string): Promise<DirHandle | null> {
   try {
     const db = await openDb();
     return await new Promise((resolve) => {
-      const req = db.transaction(STORE).objectStore(STORE).get(courseId);
+      const req = db.transaction(STORE).objectStore(STORE).get(key);
       req.onsuccess = () => resolve((req.result as DirHandle | undefined) ?? null);
       req.onerror = () => resolve(null);
     });
@@ -102,16 +103,29 @@ export async function savedFolder(courseId: string): Promise<DirHandle | null> {
   }
 }
 
-export async function saveFolder(courseId: string, dir: DirHandle): Promise<void> {
+export async function saveFolder(key: string, dir: DirHandle): Promise<void> {
   try {
     const db = await openDb();
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(dir, courseId);
+      tx.objectStore(STORE).put(dir, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
   } catch { /* navigation privée : le dossier sera redemandé */ }
+}
+
+/** Oublie le dossier gardé pour cette clé (l'accès du navigateur part avec lui). */
+export async function forgetFolder(key: string): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch { /* rien de gardé */ }
 }
 
 /** Fenêtre de choix du dossier (geste de l'utilisateur requis). null si annulé. */
