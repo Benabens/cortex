@@ -2095,7 +2095,7 @@
       "reopenCta": "Reopen access to the folder",
       "reading": "Reading the folder…",
       "source": "Read on this computer · folder “{name}”",
-      "localOnly": "Your notes stay on your computer: nothing is sent to display them.",
+      "localOnly": "Your notes stay on your computer: nothing is sent to display them. Only your progress log and your error log are copied to Cortex by your assistant, for the semester plan, search and targeted practice.",
       "reload": "Read again",
       "forget": "Forget this folder",
       "notFound": "No folder for this course in “{name}”. The course folder must carry its code or its name.",
@@ -2108,7 +2108,7 @@
       "modified": "Modified {when}",
       "send": {
         "title": "Send documents to Cortex",
-        "body": "Mock exams and practice need the past exams, sheets and lectures on Cortex. Tick the ones to send: only these files leave, your notes stay on this computer.",
+        "body": "Mock exams and practice need the past exams, sheets and lectures on Cortex. Tick the ones to send: only these files leave. Your notes stay on this computer, except your progress log and your error log, which your assistant copies to Cortex.",
         "onCortex": "already on Cortex",
         "tooLarge": "too large (30 MB max)",
         "cta": "{n, plural, =0 {Send} one {Send # file} other {Send # files}}",

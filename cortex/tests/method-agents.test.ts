@@ -366,6 +366,14 @@ test("get_semester_overview : toutes les matières, retard réel, risque, et quo
   assert.match(o.today[1], /not on Cortex yet/);
 });
 
+test("get_semester_overview : en synchro légère, la semaine de l'en-tête d'avancement.md donne la semaine couverte (cours-sXX.md reste sur le disque)", async () => {
+  const avancement = "---\nmatiere: PROB-1\ntype: avancement\nsemaine: 11\nmaj: 2026-12-09\n---\n\n## 2026-12-09 — lecture\n**Done**: cours 11\n**Next**: série 11\n";
+  out(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: "notes/avancement.md", content: avancement }] }));
+  type Ov = { courses: Array<{ course: { name: string }; weeks: { current: number | null; covered: number | null; behind: number | null } }> };
+  const prob = out<Ov>(await call(alice, "get_semester_overview", { day: "2026-12-10" })).courses.find((c) => c.course.name === "Probabilités")!;
+  assert.deepEqual(prob.weeks, { current: 13, covered: 11, behind: 2 });
+});
+
 test("get_semester_overview sans date d'examen ni fiche : une fiche, une checklist, une visualisation ne sont pas des séries ; l'onboarding d'abord, aucun job payant", async () => {
   out(await call(bob, "create_course", { name: "Visualisations", code: "VIZ-1" }));
   // Tels que la prod les avait : le type fourre-tout `exercise`, des pages web, avant la vraie série.

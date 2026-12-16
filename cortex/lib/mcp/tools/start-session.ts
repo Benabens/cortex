@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import { listCoursesOf } from "@/lib/courses";
 import { getProfile, profileCoursesFor, profileSummary } from "@/lib/method/profile";
 import { PLAYBOOK_VERSION, ROLES, nightTaskText, playbookFor, presetFor, type Role } from "@/lib/method/playbook";
-import { appReadsFolder, appReadsFolderOf } from "@/lib/method/local-reads";
+import { appReadsFolder, appReadsFolderOf, syncOnlyFor } from "@/lib/method/local-reads";
 import { courseState, coursesNotesOverview } from "@/lib/method/session";
 import { clip } from "../content";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
@@ -19,6 +19,11 @@ const fileOut = z.object({
   origin: z.enum(["local", "cortex"]).describe("cortex = written without local files (or kept aside by a conflict): bring it back locally."),
 });
 
+const syncOnly = z.array(z.string()).nullable().describe(
+  "Set when app_reads_folder is: the only note files to push with sync_course for this course (light sync: the app reads the rest " +
+  "from the disk, sync_course refuses it with local_only). null = push every changed .md, as usual.",
+);
+
 const output = z.object({
   role: z.enum(ROLES),
   playbook_version: z.string(),
@@ -32,13 +37,14 @@ const output = z.object({
   files_total: z.number(),
   to_pull: z.array(z.object({ path: z.string(), updated_at: z.string() })).describe("Files to fetch with get_course_file and write locally before anything else."),
   to_pull_total: z.number(),
-  courses: z.array(z.object({ course: courseRef, files: z.number(), last_copy: z.string().nullable(), app_reads_folder: z.string().nullable() }))
-    .describe("All the student's courses with their notes (roles without a course); app_reads_folder as below, per course."),
+  courses: z.array(z.object({ course: courseRef, files: z.number(), last_copy: z.string().nullable(), app_reads_folder: z.string().nullable(), sync_only: syncOnly }))
+    .describe("All the student's courses with their notes (roles without a course); app_reads_folder and sync_only as below, per course."),
   app_reads_folder: z.string().nullable().describe(
     "UTC date the Cortex web app last read this course's folder directly on the student's computer, within the last 7 days (null otherwise, " +
-    "and always null without a course: see courses). When set, the app displays the local notes itself: do not copy notes with sync_course " +
-    "for display (see the method).",
+    "and always null without a course: see courses). When set, the app displays the local notes itself: push only the files of sync_only " +
+    "(see the method).",
   ),
+  sync_only: syncOnly,
   preset: z.string().nullable().describe("Collection preset for the student's institution, when one is known (onboarding only)."),
   night_task: z.string().nullable().describe("Text of the night task, to create as a lasting scheduled task (Claude app on the student's computer, or in the cloud), not a task tied to this session (onboarding only)."),
 });
@@ -82,8 +88,11 @@ export default defineTool({
         ...base,
         profile_summary: clip(profileSummary(profile), 6000),
         course: null, progress: null, files: [], files_total: 0, to_pull: [], to_pull_total: 0,
-        app_reads_folder: null,
-        courses: courses.map((c) => ({ course: courseRefOf(c.course), files: c.files, last_copy: c.lastCopy, app_reads_folder: appReads.get(c.course.id) ?? null })),
+        app_reads_folder: null, sync_only: null,
+        courses: courses.map((c) => {
+          const appRead = appReads.get(c.course.id) ?? null;
+          return { course: courseRefOf(c.course), files: c.files, last_copy: c.lastCopy, app_reads_folder: appRead, sync_only: syncOnlyFor(appRead) };
+        }),
         next_step: profileEmpty && !onboarding
           ? "The student profile is empty: start the onboarding (start_session with role onboarding)."
           : role === "lecture" || role === "exercises" || role === "preparer"
@@ -105,6 +114,7 @@ export default defineTool({
         to_pull_total: st.toPull.length,
         courses: [],
         app_reads_folder: appRead,
+        sync_only: syncOnlyFor(appRead),
         next_step: st.toPull.length
           ? `First bring back ${st.toPull.length} file(s) written without local files: get_course_file for each path of to_pull, write it locally, then sync_course.`
           : profileEmpty && !onboarding ? "The student profile is empty: suggest the onboarding (start_session with role onboarding) after this session."

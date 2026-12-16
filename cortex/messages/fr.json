@@ -2095,7 +2095,7 @@
       "reopenCta": "Rouvrir l’accès au dossier",
       "reading": "Lecture du dossier…",
       "source": "Lu sur cet ordinateur · dossier « {name} »",
-      "localOnly": "Tes notes restent sur ton ordinateur : rien n’est envoyé pour les afficher.",
+      "localOnly": "Tes notes restent sur ton ordinateur : rien n’est envoyé pour les afficher. Seuls ton avancement et ton journal d’erreurs sont copiés sur Cortex par ton assistant, pour le plan du semestre, la recherche et les exercices ciblés.",
       "reload": "Relire",
       "forget": "Oublier ce dossier",
       "notFound": "Aucun dossier pour ce cours dans « {name} ». Le dossier du cours doit porter son code ou son nom.",
@@ -2108,7 +2108,7 @@
       "modified": "Modifiée le {when}",
       "send": {
         "title": "Envoyer des documents à Cortex",
-        "body": "Les examens blancs et les exercices ont besoin des annales, séries et cours sur Cortex. Coche ceux à envoyer : seuls ces fichiers partent, tes notes restent sur cet ordinateur.",
+        "body": "Les examens blancs et les exercices ont besoin des annales, séries et cours sur Cortex. Coche ceux à envoyer : seuls ces fichiers partent. Tes notes restent sur cet ordinateur, sauf ton avancement et ton journal d’erreurs, que ton assistant copie sur Cortex.",
         "onCortex": "déjà sur Cortex",
         "tooLarge": "trop gros (30 Mo max)",
         "cta": "{n, plural, =0 {Envoyer} one {Envoyer # fichier} other {Envoyer # fichiers}}",

@@ -184,6 +184,70 @@ test("préréglage : servi à l'onboarding quand l'établissement déclaré en e
   assert.doesNotMatch(o.preset!, /^aliases:/m);
 });
 
+test("synchro légère : quand l'app lit le dossier, seuls avancement.md et journal-erreurs.md partent chez Cortex, le reste reste sur le disque", async () => {
+  assert.equal((await call(alice, "create_course", { name: "Statistique", code: "STAT-2" })).isError, undefined);
+  const avancement = note("avancement", "## 2026-12-16 — exercises\n**Done**: série 3\n**Next**: série 4").replace("PROB-1", "STAT-2");
+  const journal = note("journal-erreurs", "- ✗ E[XY] = E[X]E[Y] · ✓ seulement si indépendants · règle : vérifier l'indépendance").replace("PROB-1", "STAT-2");
+  const cours = note("cours", "Semaine 12 : tests d'hypothèses.").replace("PROB-1", "STAT-2");
+  process.env.CORTEX_LOCAL_FOLDER = "1";
+  try {
+    const { inCourseOf } = await import("../lib/mcp/courses");
+    const { recordLocalRead } = await import("../lib/method/local-reads");
+    const plain = out<Session & { sync_only: string[] | null }>(await call(alice, "start_session", { role: "exercises", course: "STAT-2" }));
+    assert.equal(plain.sync_only, null, "sans lecture du dossier : toutes les notes changées partent, comme avant");
+    await inCourseOf(ALICE, "STAT-2", () => recordLocalRead(3));
+    const s = out<Session & { sync_only: string[] | null }>(await call(alice, "start_session", { role: "exercises", course: "STAT-2" }));
+    assert.deepEqual(s.sync_only, ["notes/avancement.md", "notes/journal-erreurs.md"]);
+    assert.match(s.instructions, /sync_only/, "le playbook dit quoi en faire");
+    const all = out<{ sync_only: string[] | null; courses: Array<{ course: { id: string }; sync_only: string[] | null }> }>(await call(alice, "start_session", { role: "orchestrator" }));
+    const stat = await inCourseOf(ALICE, "STAT-2", async (c) => c.id);
+    assert.deepEqual(all.courses.find((c) => c.course.id === stat)?.sync_only, ["notes/avancement.md", "notes/journal-erreurs.md"], "dit cours par cours");
+    assert.equal(all.sync_only, null, "sans cours : rien de global");
+
+    const r = out<Sync>(await call(alice, "sync_course", { course: "STAT-2", files: [
+      { path: "notes/avancement.md", content: avancement },
+      { path: "notes/journal-erreurs.md", content: journal },
+      { path: "notes/cours-s12.md", content: cours },
+    ] }));
+    assert.deepEqual(r.stored.sort(), ["notes/avancement.md", "notes/journal-erreurs.md"]);
+    assert.deepEqual(r.rejected.map((p) => [p.path, p.code]), [["notes/cours-s12.md", "local_only"]]);
+    const after = out<Session>(await call(alice, "start_session", { role: "exercises", course: "STAT-2" }));
+    assert.deepEqual(after.files.map((f) => f.path).sort(), ["notes/avancement.md", "notes/journal-erreurs.md"], "la note de cours n'est pas chez Cortex");
+    assert.match(after.progress ?? "", /\*\*Next\*\*: série 4/, "l'avancement suit toujours");
+  } finally {
+    delete process.env.CORTEX_LOCAL_FOLDER;
+  }
+});
+
+test("synchro légère : une note écrite sans fichiers locaux, rapatriée, sort de to_pull sans que sa version locale reparte", async () => {
+  assert.equal((await call(alice, "create_course", { name: "Analyse", code: "ANA-3" })).isError, undefined);
+  const phone = note("cours", "Semaine 13 : séries entières, notes prises sur le téléphone.").replace("PROB-1", "ANA-3");
+  out(await call(alice, "write_course_file", { course: "ANA-3", path: "notes/cours-s13.md", content: phone }));
+  out(await call(alice, "write_course_file", { course: "ANA-3", path: "notes/a-revoir.md", content: note("a-revoir", "- rayon : ×1").replace("PROB-1", "ANA-3") }));
+  process.env.CORTEX_LOCAL_FOLDER = "1";
+  try {
+    const { inCourseOf } = await import("../lib/mcp/courses");
+    const { recordLocalRead } = await import("../lib/method/local-reads");
+    await inCourseOf(ALICE, "ANA-3", () => recordLocalRead(2));
+    const s = out<Session>(await call(alice, "start_session", { role: "lecture", course: "ANA-3" }));
+    assert.deepEqual(s.to_pull.map((f) => f.path).sort(), ["notes/a-revoir.md", "notes/cours-s13.md"]);
+    const copy = s.files.find((f) => f.path === "notes/a-revoir.md")!;
+    const edited = `${note("a-revoir", "- rayon : ×2").replace("PROB-1", "ANA-3")}`;
+    const ack = out<Sync>(await call(alice, "sync_course", { course: "ANA-3", files: [
+      { path: "notes/cours-s13.md", content: phone },
+      { path: "notes/a-revoir.md", content: edited, base_hash: copy.hash },
+    ] }));
+    assert.deepEqual(ack.unchanged.sort(), ["notes/a-revoir.md", "notes/cours-s13.md"], "accusés reçus, rien de recopié");
+    assert.equal(ack.to_pull.length, 0, "plus rien à rapatrier");
+    const g = out<{ file: { content: string } }>(await call(alice, "get_course_file", { course: "ANA-3", path: "notes/a-revoir.md" }));
+    assert.doesNotMatch(g.file.content, /×2/, "la version retouchée en local n'est pas partie");
+    const later = out<Sync>(await call(alice, "sync_course", { course: "ANA-3", files: [{ path: "notes/a-revoir.md", content: `${edited}- Abel : ×1\n` }] }));
+    assert.deepEqual(later.rejected.map((p) => p.code), ["local_only"], "rapatriée, elle redevient une note locale comme les autres");
+  } finally {
+    delete process.env.CORTEX_LOCAL_FOLDER;
+  }
+});
+
 test("synchro : le dernier compte rendu de l'avancement et sa ligne Next arrivent dans start_session", async () => {
   const avancement = note("avancement", "## 2026-11-28 — lecture\n**Done**: cours 9\n**Next**: série 9, ex. 3\n\n## 2026-11-30 — exercises\n**Done**: série 9\n**Next**: préparer le cours 10\n**Blockers**: none");
   const r = out<Sync>(await call(alice, "sync_course", { course: "PROB-1", files: [
