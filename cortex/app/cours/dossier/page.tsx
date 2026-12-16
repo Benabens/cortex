@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Download, FileText, Lock, Plug } from "lucide-react";
 import { useTranslations } from "use-intl/react";
+import { LocalFolderBar, SendToCortex, useLocalCourse } from "@/components/method/LocalFolder";
 import { NoteBlocks } from "@/components/method/NoteBlocks";
+import { useLocalFolder } from "@/components/method/useLocalFolder";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { LoadError } from "@/components/ui/LoadError";
@@ -11,8 +13,12 @@ import { MathText } from "@/components/ui/MathText";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/primitives";
 import { useFmt } from "@/lib/i18n/use-fmt";
+import { localFolderView } from "@/lib/local-folder";
 import { dossierState } from "@/lib/method/dossier-state";
+import type { ErrorRule } from "@/lib/method/error-log";
 import type { FolderEntry, FolderView, NoteFolder } from "@/lib/method/folder-view";
+import type { Block } from "@/lib/method/md-blocks";
+import type { SourcesResp } from "@/lib/ux/sources";
 import { useApi, useCourse, withCourse } from "@/lib/ux/api";
 import { cn } from "@/lib/ux/cn";
 
@@ -21,21 +27,40 @@ type KeyNote = "readme" | "avancement" | "a-revoir" | "journal-erreurs" | "ce-qu
 type Group = "key" | NoteFolder | "other";
 const groupOf = (n: FolderEntry): Group => (n.key ? "key" : n.folder || "other");
 
-/** Vue du dossier matière (B24) : la copie des notes synchronisées, en lecture seule (D8). */
+/**
+ * Vue du dossier matière (B24) : la copie des notes synchronisées, en lecture seule (D8) — ou, avec le dossier
+ * de l'ordinateur connecté (local-first, `CORTEX_LOCAL_FOLDER=1`, Chrome/Edge), les notes lues directement sur
+ * le disque, dans le navigateur, sans passer par le serveur ni par l'assistant.
+ */
 export default function DossierPage() {
   const t = useTranslations("folder");
   const f = useFmt();
-  const { courseId, ready } = useCourse();
+  const { courseId, ready, course } = useCourse();
   const [selected, setSelected] = useState<string | null>(null);
   const { data, loading, error, refetch } = useApi<FolderView>(`/api/notes${selected ? `?path=${encodeURIComponent(selected)}` : ""}`);
-  const current = data?.file?.path ?? null;
-  const state = dossierState(ready, courseId, data);
+  const local = useLocalFolder(data ? data.method.local_folder : error ? false : null);
+  const courseRef = useMemo(() => (course ? { code: course.code, name: course.name } : null), [course]);
+  const { read, reload } = useLocalCourse(local.state, courseRef, courseId);
+  const localFolder = read.status === "found" ? read.folder : null;
+  const localView = useMemo(() => (localFolder ? localFolderView(localFolder, selected) : null), [localFolder, selected]);
+  const sources = useApi<SourcesResp>(localFolder ? "/api/sources" : null);
+  const [sent, setSent] = useState<string[]>([]);
+  const onCortex = useMemo(
+    () => [...(sources.data?.sources ?? []).map((s) => s.path), ...(sources.data?.unread ?? []).map((u) => u.path), ...sent],
+    [sources.data, sent],
+  );
+  // Dossier connecté pas encore lu : ni la copie Cortex, ni un état vide trompeur, le squelette.
+  const localPending = (local.state.kind === "checking" && !!data?.method.local_folder)
+    || (local.state.kind === "ready" && (read.status === "idle" || read.status === "reading"));
+  const current = (localView ? localView.file?.path : data?.file?.path) ?? null;
+  const state = localView ? "loaded" : dossierState(ready, courseId, data);
   const empty = state !== "loaded";
+  const actions = { connect: () => void local.connect(), reopen: () => void local.reopen(), forget: () => void local.forget(), reload };
 
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title={t("title")} description={t("description")}>
-        {data && data.notes.length > 0 && courseId && (
+      <PageHeader title={t("title")} description={localView ? t("local.description") : t("description")}>
+        {!localView && data && data.notes.length > 0 && courseId && (
           <div className="flex flex-col items-start gap-2 sm:items-end">
             <p className="text-[0.85rem] text-ink-3">
               {data.last_sync ? t("lastSync", { when: f.dateTime(data.last_sync) }) : t("neverSynced")}
@@ -51,13 +76,33 @@ export default function DossierPage() {
       {/* Ancien abonné sans méthode : ses notes déjà synchronisées restent lisibles (state "loaded"
           implique data.notes non vide), seule une prochaine synchro manquerait — un rappel discret
           suffit, pas le même écran bloquant. */}
-      {state === "loaded" && data && !data.method.allowed && (
+      {/* D9 : proposer de connecter le dossier suit l'accès à la méthode ; un dossier déjà connecté reste lisible. */}
+      {!(local.state.kind === "none" && state === "pro_locked") && <LocalFolderBar state={local.state} read={read} actions={actions} />}
+
+      {!localView && state === "loaded" && data && !data.method.allowed && (
         <p className="text-[0.8rem] text-ink-3">{t("proBanner")}</p>
       )}
 
       {/* Sans cours choisi : l'état vide mène à la connexion de l'assistant. Sans note ET sans
           méthode (D9) : le dossier matière est présenté comme Pro, sans lien de paiement direct. */}
-      {state === "pro_locked" ? (
+      {localView && localFolder ? (
+        <>
+          {localView.notes.length === 0 ? (
+            <p className="text-[0.92rem] text-ink-3">{t("local.emptyLocal")}</p>
+          ) : (
+            <NoteReader
+              notes={localView.notes} current={current} onPick={setSelected}
+              file={localView.file && { ...localView.file, stamp: t("local.modified", { when: f.dateTime(localView.file.modified) }), toPull: false }}
+            />
+          )}
+          <SendToCortex
+            folder={localFolder} courseId={courseId} onCortex={onCortex}
+            onSent={(names) => { setSent((s) => [...s, ...names]); sources.refetch(); }}
+          />
+        </>
+      ) : localPending ? (
+        <ReaderSkeleton label={t("loading")} />
+      ) : state === "pro_locked" ? (
         <Panel className="flex flex-col items-start gap-3 p-6 sm:p-8">
           <Lock className="size-6 text-ink-3" strokeWidth={2} aria-hidden="true" />
           <h2 className="text-lg font-semibold text-ink-1">{t("proTitle")}</h2>
@@ -75,50 +120,74 @@ export default function DossierPage() {
           </Button>
         </Panel>
       ) : loading && !data ? (
-        <div className="grid gap-5 md:grid-cols-[15rem_minmax(0,1fr)]" aria-busy="true" aria-label={t("loading")}>
-          <div className="hidden flex-col gap-2 md:flex">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="skeleton h-9 rounded-lg" />)}</div>
-          <div className="d2-card flex flex-col gap-3 p-6">
-            <div className="skeleton h-6 w-1/3" />
-            {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-4 w-full" />)}
-          </div>
-        </div>
+        <ReaderSkeleton label={t("loading")} />
       ) : error || !data ? (
         <LoadError title={t("loadFailed")} hint={t("loadHint")} onRetry={refetch} />
       ) : (
+        <NoteReader
+          notes={data.notes} current={current} onPick={setSelected} loading={loading}
+          file={data.file && { ...data.file, stamp: t("updated", { when: f.dateTime(data.file.updated_at) }), toPull: data.file.origin === "cortex" }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ReaderSkeleton({ label }: { label: string }) {
+  return (
+    <div className="grid gap-5 md:grid-cols-[15rem_minmax(0,1fr)]" aria-busy="true" aria-label={label}>
+      <div className="hidden flex-col gap-2 md:flex">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="skeleton h-9 rounded-lg" />)}</div>
+      <div className="d2-card flex flex-col gap-3 p-6">
+        <div className="skeleton h-6 w-1/3" />
+        {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-4 w-full" />)}
+      </div>
+    </div>
+  );
+}
+
+type ReaderFile = { path: string; stamp: string; toPull: boolean; blocks: Block[]; rules: ErrorRule[] | null };
+
+/** La liste des notes et la note choisie : même rendu pour la copie Cortex et pour le dossier de l'ordinateur. */
+function NoteReader({ notes, current, onPick, file, loading = false }: {
+  notes: FolderEntry[]; current: string | null; onPick: (p: string) => void; file: ReaderFile | null; loading?: boolean;
+}) {
+  const t = useTranslations("folder");
+  const f = useFmt();
+  return (
         <div className="grid items-start gap-5 md:grid-cols-[15rem_minmax(0,1fr)]">
           <label className="md:hidden">
             <span className="sr-only">{t("pick")}</span>
             <select
               value={current ?? ""}
-              onChange={(e) => setSelected(e.target.value)}
+              onChange={(e) => onPick(e.target.value)}
               className="h-11 w-full rounded-lg border border-line-strong bg-surface-2 px-3 text-[0.92rem] text-ink-1"
             >
-              {data.notes.map((n) => <option key={n.path} value={n.path}>{n.path}</option>)}
+              {notes.map((n) => <option key={n.path} value={n.path}>{n.path}</option>)}
             </select>
           </label>
           <FileList
-            notes={data.notes} current={current} onPick={setSelected} when={(s) => f.date(s, "short")}
+            notes={notes} current={current} onPick={onPick} when={(s) => f.date(s, "short")}
             label={(n) => (n.key ? t(`key.${n.type as KeyNote}`) : nameOf(n.path))}
             groupLabel={(g) => t(`group.${g}`)}
             listLabel={t("listLabel")} week={(n) => t("week", { n })}
           />
 
           <article className="d2-card min-w-0 p-5 sm:p-7" aria-busy={loading}>
-            {data.file ? (
+            {file ? (
               <>
                 <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line pb-4">
-                  <code className="min-w-0 break-all font-mono text-[0.82rem] text-ink-3">{data.file.path}</code>
+                  <code className="min-w-0 break-all font-mono text-[0.82rem] text-ink-3">{file.path}</code>
                   <span className="flex items-center gap-2 text-[0.8rem] text-ink-3">
-                    {data.file.origin === "cortex" && <Badge size="xs" tone="info">{t("toPull")}</Badge>}
-                    {t("updated", { when: f.dateTime(data.file.updated_at) })}
+                    {file.toPull && <Badge size="xs" tone="info">{t("toPull")}</Badge>}
+                    {file.stamp}
                   </span>
                 </header>
-                {data.file.rules && data.file.rules.length > 0 && (
+                {file.rules && file.rules.length > 0 && (
                   <section aria-labelledby="retest-title" className="mt-5 rounded-lg bg-surface-2/50 p-4">
                     <h2 id="retest-title" className="text-[0.95rem] font-semibold text-ink-1">{t("retestTitle")}</h2>
                     <p className="mt-0.5 text-[0.8rem] text-ink-3">{t("retestHint")}</p>
                     <ol className="mt-3 flex flex-col gap-2">
-                      {data.file.rules.slice(0, 5).map((r, i) => (
+                      {file.rules.slice(0, 5).map((r, i) => (
                         <li key={r.rule} className="grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-baseline gap-x-2 text-[0.9rem]">
                           <span className="font-mono text-[0.78rem] text-ink-4" aria-hidden="true">{i + 1}.</span>
                           <span className="min-w-0 text-ink-1">
@@ -133,15 +202,13 @@ export default function DossierPage() {
                     </ol>
                   </section>
                 )}
-                <div className="mt-5"><NoteBlocks blocks={data.file.blocks} /></div>
+                <div className="mt-5"><NoteBlocks blocks={file.blocks} /></div>
               </>
             ) : (
               <p className="text-[0.92rem] text-ink-3">{t("pickHint")}</p>
             )}
           </article>
         </div>
-      )}
-    </div>
   );
 }
 

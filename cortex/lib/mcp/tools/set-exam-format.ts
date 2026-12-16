@@ -48,7 +48,7 @@ export default defineTool({
           throw e;
         }
       }
-      if (!(await updateCourseRow(c.id, ctx.principal.userId, { exam_format: column }))) throw new ToolError("not_found", "Course not found.");
+      if (!(await updateCourseRow(c.id, ctx.principal.userId, { exam_format: column, exam_format_note: null }))) throw new ToolError("not_found", "Course not found.");
       await reloadCourses();
       return { status: "updated" as const, course: courseRefOf(c), exam_format: examFormatOf(await resolveExamFormat()) };
     });

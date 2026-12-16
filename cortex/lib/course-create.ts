@@ -1,5 +1,5 @@
 import { listCourses } from "@/lib/courses";
-import type { CourseRow } from "@/db/courses-store";
+import type { CoursePatch, CourseRow } from "@/db/courses-store";
 import { nowStr } from "@/db/q";
 import { InvalidFormatError, LANGUAGES, parseDeclaredFormat, type DeclaredFormat } from "@/lib/exam-format";
 import { UserFacingError, type UserError } from "@/lib/i18n/user-error";
@@ -79,16 +79,34 @@ export function parseTeachers(v: unknown): string[] {
   return out;
 }
 
-/** Slug ASCII, sans accent ni ponctuation — il devient un segment de chemin et de schéma SQL. */
+const SLUG_MAX = 40;
+
+/** Le slug entier, sans limite de longueur. */
+const fullSlug = (raw: string): string => raw
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "") // accents
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, "-")
+  .replace(/^-+|-+$/g, "");
+
+/**
+ * Slug ASCII, sans accent ni ponctuation — il devient un segment de chemin et de schéma SQL. Coupé net à 40
+ * caractères : NE PAS changer cette coupe, des chemins rangés en dépendent (préparations de série payées,
+ * figures, kit de révision).
+ */
 export function slugify(raw: string): string {
-  return raw
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "") // accents
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/g, "");
+  return fullSlug(raw).slice(0, SLUG_MAX).replace(/-+$/g, "");
+}
+
+/**
+ * Id d'un nouveau cours : comme slugify, mais coupé à la fin d'un mot (retour d'un agent du 16/12 :
+ * « …-pour-la-phy ») ; un seul mot plus long que la limite est coupé faute de mieux.
+ */
+export function courseIdSlug(raw: string): string {
+  const s = fullSlug(raw);
+  if (s.length <= SLUG_MAX) return s;
+  const end = s.slice(0, SLUG_MAX + 1).lastIndexOf("-");
+  return (end > 0 ? s.slice(0, end) : s.slice(0, SLUG_MAX)).replace(/-+$/g, "");
 }
 
 /**
@@ -151,9 +169,10 @@ export function buildCourseRow(input: CourseInput, ownerUserId: string): CourseR
   }
 
   const taken = new Set(listCourses().map((c) => c.id));
-  // Le slug vient du NOM (« Analyse 3 » → « analyse-3 ») ; le code n'entre en jeu
-  // que pour départager deux intitulés identiques.
-  const id = uniqueSlug(slugify(name) || slugify(code), taken);
+  // Le slug vient du NOM (« Analyse 3 » → « analyse-3 ») ; un nom trop long pour tenir en entier prend le
+  // code quand il y en a un (« phys-441 » plutôt que six mots tronqués) ; sans nom utilisable, le code.
+  const base = fullSlug(name).length > SLUG_MAX && courseIdSlug(code) ? courseIdSlug(code) : courseIdSlug(name) || courseIdSlug(code);
+  const id = uniqueSlug(base, taken);
 
   return {
     id,
@@ -181,4 +200,55 @@ export function buildCourseRow(input: CourseInput, ownerUserId: string): CourseR
     created_at: nowStr(),
     exam_format: declaredFormatColumn(input.examFormat),
   };
+}
+
+/**
+ * MODIFICATION d'un cours (page du cours, outil update_course) : les champs donnés, validés comme à la création ;
+ * un champ absent ne bouge pas, une date ou un format vide (null, "") l'efface. Jette InvalidCourseError.
+ */
+export function coursePatchOf(body: Record<string, unknown>): CoursePatch {
+  const patch: CoursePatch = {};
+  const text = (v: unknown, max: number, field: CourseField): string => {
+    if (typeof v !== "string") throw new InvalidCourseError({ code: "course_field_must_be_text", params: { field } });
+    const s = v.trim().replace(/\s+/g, " ");
+    noTexCommand(s, field);
+    if (s.length > max) throw new InvalidCourseError({ code: "course_field_too_long", params: { field, max } });
+    return s;
+  };
+  if (body.name !== undefined) {
+    const name = text(body.name, 80, "name");
+    if (name.length < 2) throw new InvalidCourseError({ code: "course_name_too_short" });
+    patch.name = name;
+    patch.exam_name = name;
+  }
+  if (body.code !== undefined) {
+    const code = text(body.code, 24, "code");
+    patch.code = code || null;
+    patch.short = code || undefined;
+  }
+  if (body.university !== undefined) {
+    const uni = text(body.university, 80, "university");
+    patch.university = uni || null;
+    patch.university_lines = JSON.stringify(uni ? [uni] : []);
+  }
+  if (body.teachers !== undefined) patch.teachers = JSON.stringify(parseTeachers(body.teachers));
+  if (body.examDate !== undefined) {
+    const d = body.examDate === null ? "" : text(body.examDate, 10, "examDate");
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new InvalidCourseError({ code: "course_exam_date_expected" });
+    patch.exam_date = d || null;
+    // Dite par l'étudiant (page du cours, update_course) : plus la provenance d'une date venue de la fiche.
+    patch.exam_date_meta = null;
+  }
+  // Format d'examen déclaré : objet {kind, questionCount, durationMin, language}, ou null pour l'effacer.
+  if (body.examFormat !== undefined) {
+    patch.exam_format = declaredFormatColumn(body.examFormat);
+    // Le format structuré dit (app, update_course) remplace la description libre venue de la fiche.
+    patch.exam_format_note = null;
+  }
+  if (body.durationMin !== undefined) {
+    const n = Number(body.durationMin);
+    if (!Number.isFinite(n) || n < 15 || n > 600) throw new InvalidCourseError({ code: "course_duration_expected" });
+    patch.duration_min = Math.round(n);
+  }
+  return patch;
 }

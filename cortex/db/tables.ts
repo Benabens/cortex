@@ -524,6 +524,18 @@ export const TABLES: TableSpec[] = [
     ],
   },
   {
+    // Exercices d'une série que l'étudiant a choisi de sauter (lib/method/exercises, décision de Ben du 16/12) :
+    // ils ne bloquent plus la série, ne comptent jamais comme faits ; dé-sauter = effacer la ligne.
+    name: "exercise_skips",
+    cols: [
+      { name: "id", type: "int", pk: true, ai: true },
+      { name: "sheet_id", type: "int", nn: true },
+      { name: "n", type: "int", nn: true },
+      { name: "created_at", type: "text", def: now },
+    ],
+    uniqueIndexes: [{ name: "exercise_skips_unique", cols: ["sheet_id", "n"] }],
+  },
+  {
     // Cheat sheets composées en PDF (lib/method/cheat-sheet, B23) : le fichier `fiche-<id>.pdf` du
     // dossier des examens du cours n'est servi que si sa ligne existe dans le tenant du demandeur.
     name: "cheat_sheets",
@@ -538,6 +550,16 @@ export const TABLES: TableSpec[] = [
     // Appels de synchro des notes (lib/method/notes, B6, B24) : la date de la dernière synchro depuis
     // l'ordinateur, même quand rien n'a changé (une note inchangée ne touche pas course_notes).
     name: "notes_syncs",
+    cols: [
+      { name: "id", type: "int", pk: true, ai: true },
+      { name: "at", type: "text", nn: true, def: now },
+      { name: "files", type: "int", nn: true, def: 0 },
+    ],
+  },
+  {
+    // Lectures du dossier de l'ordinateur par l'app (local-first, docs/LOCAL-FIRST.md) : la date seule et le
+    // nombre de notes lues, jamais un contenu ni un nom de fichier. start_session la rend à l'assistant.
+    name: "notes_local_reads",
     cols: [
       { name: "id", type: "int", pk: true, ai: true },
       { name: "at", type: "text", nn: true, def: now },

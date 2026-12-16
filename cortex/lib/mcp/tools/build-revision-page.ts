@@ -17,7 +17,7 @@ const output = z.object({
   exercises: z.array(z.object({
     n: z.number(), label: z.string(), statement: z.string(),
     solution: z.string().nullable().describe("Only for an exercise solved or already revealed; otherwise null (D7)."),
-    status: z.enum(["solved", "revealed", "attempted", "not_attempted"]),
+    status: z.enum(["solved", "revealed", "attempted", "skipped", "not_attempted"]),
   })).nullable().describe("commented_solution and dissected_exam: the exercises of the sheet or past exam."),
   error_log: z.array(z.object({ rule: z.string(), count: z.number(), where: z.string().nullable() }))
     .describe("Top 5 rules of notes/journal-erreurs.md, ranked by cost (counter, then most recent)."),

@@ -47,6 +47,12 @@ export type CourseRow = {
   created_at: string;
   /** Format d'examen déclaré (JSON, cf. lib/exam-format DeclaredFormat) ; NULL = rien de déclaré. */
   exam_format?: string | null;
+  /** Archivé (update_course) : quand ; NULL = actif. Le cours reste joignable, seules les listes le masquent. */
+  archived_at?: string | null;
+  /** Provenance de exam_date quand elle vient de la fiche (JSON {provenance, at}) ; NULL = dite (app, outil). */
+  exam_date_meta?: string | null;
+  /** Description libre du format venue de la fiche (JSON {value, provenance, at}) ; le générateur suit exam_format. */
+  exam_format_note?: string | null;
 };
 
 export class CourseCreationLimitError extends UserFacingError {
@@ -60,7 +66,8 @@ const COLUMNS = [
   "id", "owner_user_id", "name", "short", "code", "exam_name", "exam_kind",
   "university", "university_lines", "faculty", "teachers", "language",
   "profile_id", "duration_min", "exam_date", "db_file", "refs_rel",
-  "exams_rel", "uploads_rel", "content_rel", "created_at", "exam_format",
+  "exams_rel", "uploads_rel", "content_rel", "created_at", "exam_format", "archived_at",
+  "exam_date_meta", "exam_format_note",
 ] as const;
 
 const SELECT_ALL = `SELECT ${COLUMNS.join(", ")} FROM courses ORDER BY created_at, id`;
@@ -194,7 +201,7 @@ async function insertCourseIfAbsent(row: CourseRow): Promise<void> {
 
 /** Champs modifiables depuis l'interface (le slug et le propriétaire, eux, ne bougent pas). */
 export type CoursePatch = Partial<
-  Pick<CourseRow, "name" | "short" | "code" | "exam_name" | "university" | "university_lines" | "teachers" | "language" | "exam_date" | "duration_min" | "exam_format">
+  Pick<CourseRow, "name" | "short" | "code" | "exam_name" | "university" | "university_lines" | "teachers" | "language" | "exam_date" | "duration_min" | "exam_format" | "archived_at" | "exam_date_meta" | "exam_format_note">
 >;
 
 export async function updateCourseRow(id: string, ownerUserId: string, patch: CoursePatch): Promise<number> {

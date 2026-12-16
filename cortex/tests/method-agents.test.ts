@@ -341,7 +341,7 @@ test("get_semester_overview : toutes les matières, retard réel, risque, et quo
   ] }));
   type Overview = { semester_week: number; rhythm: string; weekly_hours: number; today: string[]; courses: Array<{
     course: { cortex_id: string | null; name: string }; exam: { days_left: number | null }; risk: string; points_per_hour: number | null; hours_needed: number | null;
-    sheets: { total: number; worked: number; missed_exercises: number; next_sheet: { title: string } | null } | null;
+    sheets: { total: number; worked: number; missed_exercises: number; next_sheet: { id: number; title: string; next_exercise: number; exercises_done: number; exercises_total: number } | null } | null;
   }> };
   const o = out<Overview>(await call(alice, "get_semester_overview", { day: "2026-12-10" }));
   assert.equal(o.semester_week, 13);
@@ -349,20 +349,29 @@ test("get_semester_overview : toutes les matières, retard réel, risque, et quo
   assert.equal(o.weekly_hours, 10);
   assert.deepEqual(o.courses.map((c) => c.course.name), ["Probabilités", "Analyse"], "la matière abandonnée sort du point");
   const [prob, ana] = o.courses;
-  // Feuilles : Serie 3 et Serie 4 (le corrigé n'en est pas une) ; Serie 3 travaillée, son exercice 2 révélé.
-  assert.deepEqual(prob.sheets, { total: 2, worked: 1, missed_exercises: 1, next_sheet: prob.sheets!.next_sheet });
-  assert.equal(prob.sheets!.next_sheet!.title, "Serie 4 2026");
+  // Feuilles : Serie 3 et Serie 4 (le corrigé n'en est pas une). Serie 3 commencée (exercice 2 tenté, corrigé
+  // révélé) mais pas finie : son exercice 1 n'a jamais été tenté, elle passe avant Serie 4 (décision du 15/12).
+  assert.deepEqual(prob.sheets, { total: 2, worked: 0, missed_exercises: 1, next_sheet: prob.sheets!.next_sheet });
+  assert.deepEqual(prob.sheets!.next_sheet, { id: prob.sheets!.next_sheet!.id, title: "Serie 3 2026", next_exercise: 1, exercises_done: 1, exercises_skipped: 0, exercises_total: 2 });
   assert.equal(prob.exam.days_left, 41);
-  assert.equal(prob.hours_needed, 3);
-  assert.equal(prob.risk, "low", "3 h pour 41 jours à 10 h par semaine");
+  assert.equal(prob.hours_needed, 6, "deux feuilles pas finies × 3 h");
+  assert.equal(prob.risk, "low", "6 h pour 41 jours à 10 h par semaine");
   assert.equal(prob.points_per_hour, 1, "6 crédits ÷ (2 feuilles × 3 h)");
   assert.equal(ana.course.cortex_id, null);
   assert.equal(ana.risk, "unknown");
   assert.equal(o.today.length, 2);
-  assert.match(o.today[0], /prepare_series/);
-  assert.match(o.today[0], /next sheet “Serie 4 2026”/, "le titre de la feuille, pas son numéro interne (test d'installation du 14/12)");
+  assert.match(o.today[0], /sheet “Serie 3 2026” in progress, 1 of its 2 exercises tried — exercise 1 \(get_exercise\)/, "le titre de la feuille, pas son numéro interne (test d'installation du 14/12)");
+  assert.doesNotMatch(o.today[0], /Serie 4|prepare_series/, "ni la feuille suivante, ni la préparation payante d'une feuille commencée");
   assert.doesNotMatch(o.today[0], /#\d/);
   assert.match(o.today[1], /not on Cortex yet/);
+});
+
+test("get_semester_overview : en synchro légère, la semaine de l'en-tête d'avancement.md donne la semaine couverte (cours-sXX.md reste sur le disque)", async () => {
+  const avancement = "---\nmatiere: PROB-1\ntype: avancement\nsemaine: 11\nmaj: 2026-12-09\n---\n\n## 2026-12-09 — lecture\n**Done**: cours 11\n**Next**: série 11\n";
+  out(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: "notes/avancement.md", content: avancement }] }));
+  type Ov = { courses: Array<{ course: { name: string }; weeks: { current: number | null; covered: number | null; behind: number | null } }> };
+  const prob = out<Ov>(await call(alice, "get_semester_overview", { day: "2026-12-10" })).courses.find((c) => c.course.name === "Probabilités")!;
+  assert.deepEqual(prob.weeks, { current: 13, covered: 11, behind: 2 });
 });
 
 test("get_semester_overview sans date d'examen ni fiche : une fiche, une checklist, une visualisation ne sont pas des séries ; l'onboarding d'abord, aucun job payant", async () => {
@@ -522,9 +531,17 @@ test("record_attempt : la tentative corrigée par l'assistant est notée sans mo
   }));
   assert.match(wrong.journal_entry!, /^- \d{4}-\d{2}-\d{2} · Serie 6 2026, ex\. 2 — ✗ a additionné 9 et 8 en 18 · ✓ \(reveal_solution\) · ⇒ Poser l'addition en colonnes avant de conclure \(×1\)$/, "la ligne modèle du journal, ✓ compris");
   assert.deepEqual(rankedRules(wrong.journal_entry!).map((r) => r.rule), ["Poser l'addition en colonnes avant de conclure"], "la ligne rendue compte dans le journal");
-  const partial = out<Recorded>(await call(bob, "record_attempt", { course: "ALG-1", sheet: "Serie 6 2026", exercise: 2, verdict: "partial", mistake: "unité oubliée" }));
-  assert.match(partial.journal_entry!, /⇒ \? \(×1\)$/, "sans règle : « ⇒ ? », à remplacer avec l'étudiant");
-  assert.equal(partial.attempts, 2);
+  // Décision du 15/12 : c'est l'assistant qui écrit l'entrée, règle comprise ; une erreur sans règle est refusée (plus de « ⇒ ? »).
+  const noRule = await call(bob, "record_attempt", { course: "ALG-1", sheet: "Serie 6 2026", exercise: 2, verdict: "partial", mistake: "unité oubliée" });
+  assert.equal(errorCode(noRule), "invalid_input");
+  assert.match(noRule.content?.[0]?.text ?? "", /rule/);
+  const partial = out<Recorded>(await call(bob, "record_attempt", { course: "ALG-1", sheet: "Serie 6 2026", exercise: 2, verdict: "partial", mistake: "unité oubliée", rule: "Écrire l'unité à côté de chaque résultat" }));
+  assert.match(partial.journal_entry!, /· ⇒ Écrire l'unité à côté de chaque résultat \(×1\)$/, "l'entrée complète, prête à coller");
+  assert.equal(partial.attempts, 2, "le refus n'a pas compté de tentative");
+  // Aucun outil ne demande plus que l'étudiant formule ou valide la règle.
+  const { tools } = await bob.listTools();
+  const journalTools = JSON.stringify(tools.filter((t) => ["record_attempt", "reveal_solution", "check_answer"].includes(t.name)));
+  assert.doesNotMatch(journalTools, /rule[^"]{0,80}with the student|with the student[^"]{0,40}rule|agreed with the student/i);
 
   assert.deepEqual(prompts, [], "aucun appel au modèle");
   assert.equal(await events(), eventsBefore, "ni crédit ni quota du jour");
@@ -544,12 +561,115 @@ test("record_attempt : la tentative corrigée par l'assistant est notée sans mo
   }
 });
 
+test("feuille finie = tous ses exercices tentés : la feuille suivante n'arrive qu'après la dernière tentative (décision de Ben du 15/12)", async () => {
+  out(await call(bob, "create_course", { name: "Mécanique", code: "MEC-1" }));
+  await seedSources(BOB, "MEC-1", [
+    { title: "serie-01.md", path: "series/serie-01.md", text: "Exercice 1 : Chute libre d'une bille.\nExercice 2 : Bloc sur un plan incliné.\nExercice 3 : Masse au bout d'un ressort." },
+    // Numérotation continue d'une série à l'autre : la série 2 commence à l'exercice 4.
+    { title: "serie-02.md", path: "series/serie-02.md", text: "Exercice 4 : Pendule simple.\nExercice 5 : Collision élastique." },
+  ]);
+  const d = (key: string, value: string | number) => ({ key, value, provenance: "declared" });
+  out(await call(bob, "update_student_profile", { changes: [d("courses.mec.cortex_course", "MEC-1"), d("courses.mec.exam.date", "2027-01-25"), d("courses.mec.credits", 30)] }));
+  type Next = { title: string; next_exercise: number; exercises_done: number; exercises_total: number };
+  type Ov = { today: string[]; courses: Array<{ course: { code: string | null }; hours_needed: number | null; sheets: { total: number; worked: number; next_sheet: Next | null } | null }> };
+  const overview = async () => {
+    const o = out<Ov>(await call(bob, "get_semester_overview", { day: "2026-12-16" }));
+    return { c: o.courses.find((c) => c.course.code === "MEC-1")!, line: o.today.find((l) => l.startsWith("MEC-1")) ?? o.today.join("\n") };
+  };
+  const tried = (sheet: string, exercise: number) => call(bob, "record_attempt", { course: "MEC-1", sheet, exercise, verdict: "correct" });
+  const next = (n: Next | null) => n && [n.title, n.next_exercise, n.exercises_done, n.exercises_total];
+
+  // Constat du rejeu du 15/12 : après un exercice sur trois, le plan proposait déjà la série 2.
+  out(await tried("serie-01", 1));
+  let { c, line } = await overview();
+  assert.equal(c.sheets!.worked, 0, "une tentative sur trois exercices : la feuille n'est pas finie");
+  assert.deepEqual(next(c.sheets!.next_sheet), ["serie-01", 2, 1, 3], "la feuille en cours, au premier exercice pas encore tenté");
+  assert.equal(c.hours_needed, 6, "deux feuilles pas finies × 3 h");
+  assert.match(line, /^MEC-1 .*“serie-01”.*exercise 2 \(get_exercise\)/);
+  assert.doesNotMatch(line, /serie-02|prepare_series/, "ni la série suivante, ni une préparation payante de la feuille déjà commencée");
+
+  // Le 3 avant le 2 : c'est le 2, le premier pas encore tenté, qui est proposé.
+  out(await tried("serie-01", 3));
+  ({ c } = await overview());
+  assert.deepEqual(next(c.sheets!.next_sheet), ["serie-01", 2, 2, 3]);
+
+  // Une erreur est une tentative comme une autre : la feuille est finie quand chaque exercice a été tenté.
+  out(await call(bob, "record_attempt", { course: "MEC-1", sheet: "serie-01", exercise: 2, verdict: "wrong", mistake: "Composante du poids prise en cos au lieu de sin.", rule: "Placer l'angle du plan sur le schéma avant de projeter le poids." }));
+  ({ c, line } = await overview());
+  assert.equal(c.sheets!.worked, 1, "les trois exercices tentés : la feuille est finie");
+  assert.deepEqual(next(c.sheets!.next_sheet), ["serie-02", 4, 0, 2]);
+  assert.equal(c.hours_needed, 3);
+  assert.match(line, /next sheet “serie-02” — prepare it \(prepare_series\), then exercise 4 \(get_exercise\)/, "son premier exercice, pas « exercise 1 » qui n'existe pas");
+});
+
+test("exercice sauté : il ne bloque plus la série, n'est jamais compté comme fait, se dé-saute ; une tentative l'emporte (décision de Ben du 16/12)", async () => {
+  out(await call(bob, "create_course", { name: "Thermodynamique", code: "THE-1" }));
+  await seedSources(BOB, "THE-1", [
+    // L'exercice 3 est un bonus que l'étudiant ne fera pas : depuis la règle du 15/12, il bloquait la série.
+    { title: "serie-01.md", path: "series/serie-01.md", text: "Exercice 1 : Gaz parfait.\nExercice 2 : Détente isotherme.\nExercice 3 (bonus) : Cycle de Stirling." },
+    { title: "serie-02.md", path: "series/serie-02.md", text: "Exercice 4 : Machine de Carnot.\nExercice 5 : Entropie d'un mélange." },
+  ]);
+  const d = (key: string, value: string | number) => ({ key, value, provenance: "declared" });
+  out(await call(bob, "update_student_profile", { changes: [d("courses.the.cortex_course", "THE-1"), d("courses.the.exam.date", "2027-01-26"), d("courses.the.credits", 5)] }));
+  type Next = { title: string; next_exercise: number; exercises_done: number; exercises_skipped: number; exercises_total: number };
+  type Ov = { today: string[]; courses: Array<{ course: { code: string | null }; hours_needed: number | null; sheets: { total: number; worked: number; next_sheet: Next | null } | null }> };
+  const overview = async () => {
+    const o = out<Ov>(await call(bob, "get_semester_overview", { day: "2026-12-16" }));
+    return { c: o.courses.find((c) => c.course.code === "THE-1")!, line: o.today.find((l) => l.startsWith("THE-1")) ?? o.today.join("\n") };
+  };
+  const next = (n: Next | null) => n && [n.title, n.next_exercise, n.exercises_done, n.exercises_skipped, n.exercises_total];
+  const skip = (exercise: number, skipped?: boolean) => call(bob, "skip_exercise", { course: "THE-1", sheet: "serie-01", exercise, ...(skipped === undefined ? {} : { skip: skipped }) });
+  const status = async (exercise: number) => out<{ status: string }>(await call(bob, "get_exercise", { course: "THE-1", sheet: "serie-01", exercise })).status;
+
+  out(await call(bob, "record_attempt", { course: "THE-1", sheet: "serie-01", exercise: 1, verdict: "correct" }));
+  // Sauté avant d'être tenté : le 2 est passé, le plan propose le 3 ; un sauté n'est pas un fait.
+  assert.equal(out<{ status: string }>(await skip(2)).status, "skipped");
+  const first = await overview();
+  let c = first.c;
+  const line = first.line;
+  assert.deepEqual(next(c.sheets!.next_sheet), ["serie-01", 3, 1, 1, 3]);
+  assert.match(line, /1 of its 3 exercises tried, 1 skipped/);
+  assert.equal(await status(2), "skipped", "il reste affiché sauté");
+
+  // Le bonus sauté : la série est finie, la suivante arrive, et la série finie ne compte que le travail fait.
+  out(await skip(3));
+  ({ c } = await overview());
+  assert.equal(c.sheets!.worked, 1, "plus rien à faire dans la série 1 : finie");
+  assert.deepEqual(next(c.sheets!.next_sheet), ["serie-02", 4, 0, 0, 2]);
+  assert.equal(c.hours_needed, 3);
+
+  // Dé-sauter : l'exercice redevient à faire et bloque de nouveau la série.
+  assert.equal(out<{ status: string }>(await skip(3, false)).status, "todo");
+  ({ c } = await overview());
+  assert.equal(c.sheets!.worked, 0);
+  assert.deepEqual(next(c.sheets!.next_sheet), ["serie-01", 3, 1, 1, 3]);
+
+  // Une tentative après un saut : l'exercice est tenté (le travail fait l'emporte sur la marque).
+  out(await call(bob, "record_attempt", { course: "THE-1", sheet: "serie-01", exercise: 2, verdict: "wrong", mistake: "Travail du gaz pris positif.", rule: "Orienter le travail reçu par le système avant de signer." }));
+  assert.equal(await status(2), "attempted");
+  assert.equal(await status(3), "todo");
+  ({ c } = await overview());
+  assert.deepEqual(next(c.sheets!.next_sheet), ["serie-01", 3, 2, 0, 3]);
+
+  // Une série entièrement sautée ne bloque plus rien, mais n'est pas une série travaillée (revue du 16/12).
+  out(await skip(3));
+  for (const exercise of [4, 5]) out(await call(bob, "skip_exercise", { course: "THE-1", sheet: "serie-02", exercise }));
+  ({ c } = await overview());
+  assert.equal(c.sheets!.next_sheet, null);
+  assert.equal(c.hours_needed, 0, "plus aucune série à faire");
+  assert.equal(c.sheets!.worked, 1, "la série 2, toute sautée, ne compte pas comme travaillée");
+
+  // Un numéro qui n'existe pas dans la série : refusé, rien n'est marqué.
+  const missing = await call(bob, "skip_exercise", { course: "THE-1", sheet: "serie-01", exercise: 9 });
+  assert.equal(errorCode(missing), "not_found");
+});
+
 test("titre de feuille sans extension : « serie-07.md » s'affiche « serie-07 » et se retrouve par ce titre (test d'installation du 14/12)", async () => {
   await seedSources(BOB, "ALG-1", [{ title: "serie-07.md", path: "series/serie-07.md", text: "Exercice 1 : Calculer 2 + 2.\nExercice 2 : Calculer 3 × 3." }]);
   const ex = out<{ sheet: { id: number; title: string } }>(await call(bob, "get_exercise", { course: "ALG-1", sheet: "serie-07", exercise: 1 }));
   assert.equal(ex.sheet.title, "serie-07");
   // La ligne de journal de record_attempt aussi (rejeu du 15/12 : « serie-01.md, ex. 1 »).
-  const rec = out<{ journal_entry: string }>(await call(bob, "record_attempt", { course: "ALG-1", sheet: "serie-07", exercise: 1, verdict: "wrong", mistake: "Somme fausse." }));
+  const rec = out<{ journal_entry: string }>(await call(bob, "record_attempt", { course: "ALG-1", sheet: "serie-07", exercise: 1, verdict: "wrong", mistake: "Somme fausse.", rule: "Vérifier la somme par un ordre de grandeur." }));
   assert.match(rec.journal_entry, / · serie-07, ex\. 1 — /);
 });
 

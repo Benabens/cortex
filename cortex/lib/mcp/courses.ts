@@ -34,9 +34,7 @@ export async function resolveCourse(userId: string, ref: string | undefined): Pr
 }
 
 /** Même code de cours à la ponctuation près (« CS 250 », « cs-250 », « CS_250 ») : create_course refuse le doublon. */
-export function sameCourseCode(a: string | null | undefined, b: string | null | undefined): boolean {
-  return !!norm(a) && norm(a) === norm(b);
-}
+export { sameCourseCode } from "@/lib/courses";
 
 const listOf = (courses: CourseConfig[]) => clip(courses.map((c) => `${courseLabel(c)} (id ${c.id})`).join("; "), 600);
 

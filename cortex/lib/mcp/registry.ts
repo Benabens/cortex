@@ -29,8 +29,10 @@ import requestUpload from "./tools/request-upload";
 import searchCourseMaterials from "./tools/search-course-materials";
 import sendUploadChunk from "./tools/send-upload-chunk";
 import setExamFormat from "./tools/set-exam-format";
+import skipExercise from "./tools/skip-exercise";
 import startSession from "./tools/start-session";
 import syncCourse from "./tools/sync-course";
+import updateCourse from "./tools/update-course";
 import updateStudentProfile from "./tools/update-student-profile";
 import writeCourseFile from "./tools/write-course-file";
 import type { ToolDef } from "./tool";
@@ -45,8 +47,8 @@ import type { ToolDef } from "./tool";
 const ALL: ToolDef[] = [
   addCourseSource, buildRevisionPage, checkAnswer, compareWithPrevious, createCourse, exportCourse, generateDrill, generateFigure, generateMockExam, getAccountStatus,
   getCourseFile, getExercise, getHint, getJobStatus, getResults, getSemesterOverview, getStudentProfile, getStudyPlan, getWeakPoints, importExamCalendar,
-  listCourses, prepareCourse, prepareSeries, recordAttempt, renderCheatSheet, reportQuestion, requestUpload, revealSolution, searchCourseMaterials, sendUploadChunk, setExamFormat,
-  startSession, syncCourse, updateStudentProfile, writeCourseFile,
+  listCourses, prepareCourse, prepareSeries, recordAttempt, renderCheatSheet, reportQuestion, requestUpload, revealSolution, searchCourseMaterials, sendUploadChunk, setExamFormat, skipExercise,
+  startSession, syncCourse, updateCourse, updateStudentProfile, writeCourseFile,
 ] as unknown as ToolDef[];
 
 export function validateTools(tools: readonly ToolDef[]): ToolDef[] {

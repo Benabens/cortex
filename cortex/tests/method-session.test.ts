@@ -95,8 +95,9 @@ const sha = (s: string) => crypto.createHash("sha256").update(s, "utf8").digest(
 const note = (type: string, body: string, day = "2026-12-01") => `---\nmatiere: PROB-1\ntype: ${type}\nsemaine: -\nmaj: ${day}\n---\n\n${body}\n`;
 
 type Session = {
+  app_reads_folder: string | null;
   instructions: string; profile_empty: boolean; next_step: string; progress: string | null; night_task: string | null; preset: string | null;
-  files: Array<{ path: string; hash: string; copied_at: string; origin: string }>; to_pull: Array<{ path: string }>; courses: Array<{ course: { id: string } }>;
+  files: Array<{ path: string; hash: string; copied_at: string; origin: string }>; to_pull: Array<{ path: string }>; courses: Array<{ course: { id: string }; app_reads_folder: string | null }>;
 };
 type Sync = { stored: string[]; unchanged: string[]; conflicts: Array<{ path: string; kept_as: string; winner: string }>; rejected: Array<{ path: string; code: string }>; warnings: Array<{ code: string }>; to_pull: Array<{ path: string; hash: string }> };
 
@@ -113,7 +114,38 @@ test("start_session sans fiche : consigne du rôle (playbook), fiche vide → on
   assert.equal((await call(alice, "start_session", { role: "tutor" })).isError, true, "rôle inconnu refusé par le schéma");
 });
 
-test("fiche : provenance gardée, une déduction n'écrase pas ce que l'étudiant a dit, clé inconnue = refus sans rien écrire", async () => {
+test("start_session dit quand l'app lit le dossier de l'ordinateur : l'assistant ne recopie plus les notes pour l'affichage", async () => {
+  process.env.CORTEX_LOCAL_FOLDER = "1";
+  try {
+    const before = out<Session>(await call(alice, "start_session", { role: "exercises", course: "PROB-1" }));
+    assert.equal(before.app_reads_folder, null);
+    const { inCourseOf } = await import("../lib/mcp/courses");
+    const { recordLocalRead, LOCAL_READ_FRESH_MS } = await import("../lib/method/local-reads");
+    await inCourseOf(ALICE, "PROB-1", () => recordLocalRead(7));
+    const s = out<Session>(await call(alice, "start_session", { role: "exercises", course: "PROB-1" }));
+    assert.match(s.app_reads_folder ?? "", /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    assert.match(s.instructions, /app_reads_folder/, "le playbook dit quoi faire de ce champ");
+    const all = out<Session>(await call(alice, "start_session", { role: "orchestrator" }));
+    assert.equal(all.app_reads_folder, null, "sans cours : rien d'global, un cours jamais lu garde sa synchro");
+    const prob = all.courses.find((c) => c.app_reads_folder);
+    assert.equal(prob?.app_reads_folder, s.app_reads_folder, "la date est donnée cours par cours");
+    assert.equal(all.courses.filter((c) => c.app_reads_folder).length, 1);
+    const other = out<Session>(await call(bob, "start_session", { role: "orchestrator" }));
+    assert.ok(other.courses.every((c) => c.app_reads_folder === null), "un autre compte ne la voit pas");
+    // Une lecture ancienne ne coupe plus la synchro (l'étudiant travaille peut-être sur iPad depuis).
+    const old = new Date(Date.now() - LOCAL_READ_FRESH_MS - 60_000).toISOString().slice(0, 19).replace("T", " ");
+    await inCourseOf(ALICE, "PROB-1", async () => { const { q } = await import("../db/q"); await q.run(`UPDATE notes_local_reads SET at = ?`, old); });
+    assert.equal(out<Session>(await call(alice, "start_session", { role: "exercises", course: "PROB-1" })).app_reads_folder, null);
+    // Drapeau coupé : jamais de date (le playbook garde la synchro), et rien n'est créé en base.
+    await inCourseOf(ALICE, "PROB-1", () => recordLocalRead(3));
+    delete process.env.CORTEX_LOCAL_FOLDER;
+    assert.equal(out<Session>(await call(alice, "start_session", { role: "exercises", course: "PROB-1" })).app_reads_folder, null);
+  } finally {
+    delete process.env.CORTEX_LOCAL_FOLDER;
+  }
+});
+
+test("fiche : provenance gardée, une déduction n'écrase pas ce que l'étudiant a dit, clé inconnue = rejetée seule, le reste écrit", async () => {
   out(await call(alice, "update_student_profile", { changes: [
     { key: "student.first_name", value: "Alice", provenance: "declared" },
     { key: "courses.prob-1.exam.date", value: "2027-01-20", provenance: "deduced" },
@@ -124,14 +156,20 @@ test("fiche : provenance gardée, une déduction n'écrase pas ce que l'étudian
   ] }));
   assert.deepEqual(kept.kept, ["student.first_name"]);
   assert.deepEqual(kept.changed, ["courses.prob-1.exam.date"]);
-  assert.equal(errorCode(await call(alice, "update_student_profile", { changes: [
+  // Retour d'un agent du 16/12 : plus de tout-ou-rien, la clé inconnue revient seule dans `rejected`.
+  const partial = out<{ changed: string[]; rejected: Array<{ key: string }> }>(await call(alice, "update_student_profile", { changes: [
     { key: "student.work_rhythm", value: "x", provenance: "declared" },
     { key: "work.rhythm", value: "2 h par jour", provenance: "declared" },
-  ] })), "invalid_input");
+  ] }));
+  assert.deepEqual(partial.rejected.map((r) => r.key), ["student.work_rhythm"]);
+  assert.deepEqual(partial.changed, ["work.rhythm"]);
   const p = out<{ fields: Array<{ key: string; value: unknown; provenance: string }> }>(await call(alice, "get_student_profile"));
+  // Source unique (16/12) : la date est sur le cours PROB-1 (même nom) ; la fiche garde le lien vers lui, par son id.
   assert.deepEqual(p.fields.map((f) => [f.key, f.value, f.provenance]), [
+    ["courses.prob-1.cortex_course", "probabilites", "deduced"],
     ["courses.prob-1.exam.date", "2027-01-22", "confirmed"],
     ["student.first_name", "Alice", "declared"],
+    ["work.rhythm", "2 h par jour", "declared"],
   ]);
   assert.equal(out<{ fields: unknown[] }>(await call(bob, "get_student_profile")).fields.length, 0, "la fiche d'Alice n'est pas celle de Bob");
 });
@@ -144,6 +182,70 @@ test("préréglage : servi à l'onboarding quand l'établissement déclaré en e
   const o = out<Session>(await call(bob, "start_session", { role: "onboarding" }));
   assert.ok(o.preset && o.preset.length > 100);
   assert.doesNotMatch(o.preset!, /^aliases:/m);
+});
+
+test("synchro légère : quand l'app lit le dossier, seuls avancement.md et journal-erreurs.md partent chez Cortex, le reste reste sur le disque", async () => {
+  assert.equal((await call(alice, "create_course", { name: "Statistique", code: "STAT-2" })).isError, undefined);
+  const avancement = note("avancement", "## 2026-12-16 — exercises\n**Done**: série 3\n**Next**: série 4").replace("PROB-1", "STAT-2");
+  const journal = note("journal-erreurs", "- ✗ E[XY] = E[X]E[Y] · ✓ seulement si indépendants · règle : vérifier l'indépendance").replace("PROB-1", "STAT-2");
+  const cours = note("cours", "Semaine 12 : tests d'hypothèses.").replace("PROB-1", "STAT-2");
+  process.env.CORTEX_LOCAL_FOLDER = "1";
+  try {
+    const { inCourseOf } = await import("../lib/mcp/courses");
+    const { recordLocalRead } = await import("../lib/method/local-reads");
+    const plain = out<Session & { sync_only: string[] | null }>(await call(alice, "start_session", { role: "exercises", course: "STAT-2" }));
+    assert.equal(plain.sync_only, null, "sans lecture du dossier : toutes les notes changées partent, comme avant");
+    await inCourseOf(ALICE, "STAT-2", () => recordLocalRead(3));
+    const s = out<Session & { sync_only: string[] | null }>(await call(alice, "start_session", { role: "exercises", course: "STAT-2" }));
+    assert.deepEqual(s.sync_only, ["notes/avancement.md", "notes/journal-erreurs.md"]);
+    assert.match(s.instructions, /sync_only/, "le playbook dit quoi en faire");
+    const all = out<{ sync_only: string[] | null; courses: Array<{ course: { id: string }; sync_only: string[] | null }> }>(await call(alice, "start_session", { role: "orchestrator" }));
+    const stat = await inCourseOf(ALICE, "STAT-2", async (c) => c.id);
+    assert.deepEqual(all.courses.find((c) => c.course.id === stat)?.sync_only, ["notes/avancement.md", "notes/journal-erreurs.md"], "dit cours par cours");
+    assert.equal(all.sync_only, null, "sans cours : rien de global");
+
+    const r = out<Sync>(await call(alice, "sync_course", { course: "STAT-2", files: [
+      { path: "notes/avancement.md", content: avancement },
+      { path: "notes/journal-erreurs.md", content: journal },
+      { path: "notes/cours-s12.md", content: cours },
+    ] }));
+    assert.deepEqual(r.stored.sort(), ["notes/avancement.md", "notes/journal-erreurs.md"]);
+    assert.deepEqual(r.rejected.map((p) => [p.path, p.code]), [["notes/cours-s12.md", "local_only"]]);
+    const after = out<Session>(await call(alice, "start_session", { role: "exercises", course: "STAT-2" }));
+    assert.deepEqual(after.files.map((f) => f.path).sort(), ["notes/avancement.md", "notes/journal-erreurs.md"], "la note de cours n'est pas chez Cortex");
+    assert.match(after.progress ?? "", /\*\*Next\*\*: série 4/, "l'avancement suit toujours");
+  } finally {
+    delete process.env.CORTEX_LOCAL_FOLDER;
+  }
+});
+
+test("synchro légère : une note écrite sans fichiers locaux, rapatriée, sort de to_pull sans que sa version locale reparte", async () => {
+  assert.equal((await call(alice, "create_course", { name: "Analyse", code: "ANA-3" })).isError, undefined);
+  const phone = note("cours", "Semaine 13 : séries entières, notes prises sur le téléphone.").replace("PROB-1", "ANA-3");
+  out(await call(alice, "write_course_file", { course: "ANA-3", path: "notes/cours-s13.md", content: phone }));
+  out(await call(alice, "write_course_file", { course: "ANA-3", path: "notes/a-revoir.md", content: note("a-revoir", "- rayon : ×1").replace("PROB-1", "ANA-3") }));
+  process.env.CORTEX_LOCAL_FOLDER = "1";
+  try {
+    const { inCourseOf } = await import("../lib/mcp/courses");
+    const { recordLocalRead } = await import("../lib/method/local-reads");
+    await inCourseOf(ALICE, "ANA-3", () => recordLocalRead(2));
+    const s = out<Session>(await call(alice, "start_session", { role: "lecture", course: "ANA-3" }));
+    assert.deepEqual(s.to_pull.map((f) => f.path).sort(), ["notes/a-revoir.md", "notes/cours-s13.md"]);
+    const copy = s.files.find((f) => f.path === "notes/a-revoir.md")!;
+    const edited = `${note("a-revoir", "- rayon : ×2").replace("PROB-1", "ANA-3")}`;
+    const ack = out<Sync>(await call(alice, "sync_course", { course: "ANA-3", files: [
+      { path: "notes/cours-s13.md", content: phone },
+      { path: "notes/a-revoir.md", content: edited, base_hash: copy.hash },
+    ] }));
+    assert.deepEqual(ack.unchanged.sort(), ["notes/a-revoir.md", "notes/cours-s13.md"], "accusés reçus, rien de recopié");
+    assert.equal(ack.to_pull.length, 0, "plus rien à rapatrier");
+    const g = out<{ file: { content: string } }>(await call(alice, "get_course_file", { course: "ANA-3", path: "notes/a-revoir.md" }));
+    assert.doesNotMatch(g.file.content, /×2/, "la version retouchée en local n'est pas partie");
+    const later = out<Sync>(await call(alice, "sync_course", { course: "ANA-3", files: [{ path: "notes/a-revoir.md", content: `${edited}- Abel : ×1\n` }] }));
+    assert.deepEqual(later.rejected.map((p) => p.code), ["local_only"], "rapatriée, elle redevient une note locale comme les autres");
+  } finally {
+    delete process.env.CORTEX_LOCAL_FOLDER;
+  }
 });
 
 test("synchro : le dernier compte rendu de l'avancement et sa ligne Next arrivent dans start_session", async () => {
@@ -417,7 +519,8 @@ test("fin d'installation : tech.onboarding_steps_done n'est posé que quand plus
   assert.match(done.content?.[0]?.text ?? "", /not finished[\s\S]*student\.semester_end[\s\S]*Do not tell the student[\s\S]*"unknown"/i);
 
   // Ce que l'étudiant ne sait pas se note « unknown » : l'installation peut alors finir.
-  const fill = r.missing.map((key) => ({ key, value: key.endsWith(".exam.weight") || key === "student.timezone" ? "unknown" : "2027-01-18", provenance: "declared" }));
+  // Un cours sans cours Cortex (pas encore créé) : « unknown » aussi ; une valeur qui ne désigne aucun cours est rejetée (16/12).
+  const fill = r.missing.map((key) => ({ key, value: key.endsWith(".exam.weight") || key.endsWith(".cortex_course") || key === "student.timezone" ? "unknown" : "2027-01-18", provenance: "declared" }));
   const finished = out<Upd>(await call(alice, "update_student_profile", { changes: [...fill, { key: "tech.onboarding_steps_done", value: true, provenance: "declared" }] }));
   assert.deepEqual(finished.missing, []);
   assert.ok(finished.changed.includes("tech.onboarding_steps_done"));
@@ -454,3 +557,4 @@ test("« Ensuite » (étiquette française des notes) donne la suite de la séan
   for (const label of ["Ensuite", "Next", "Suite", "Prochaine étape"]) assert.equal(nextOf(entry(label)), "série 1, ex. 3", label);
   assert.equal(nextOf("- Ensuite : réviser les suites"), "réviser les suites");
 });
+

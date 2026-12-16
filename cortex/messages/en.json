@@ -319,7 +319,10 @@
     "exam_topics_internal": "Something went wrong on our side. Try again.",
     "exam_topics_not_found": "This analysis doesn't exist.",
     "intro_event_invalid": "Unknown intro step.",
-    "first_steps_invalid": "Invalid hide request."
+    "first_steps_invalid": "Invalid hide request.",
+    "local_read_invalid": "Folder read: only the number of notes read is accepted.",
+    "method_pro_required": "The Cortex method (sessions, sheets, profile) comes with the Pro plan; this account is on the free plan. Reading your work stays available.",
+    "exercise_skip_invalid": "Invalid request: a sheet, an exercise number and, if needed, skip true or false."
   },
   "ingestReport": {
     "unreadable": "damaged file or unrecognised format: it could not be read. Export it again as a PDF, then upload it again.",
@@ -954,6 +957,7 @@
   "mcpTools": {
     "getAccountStatus": "Reads your credit balance, costs and daily limits.",
     "recordAttempt": "Records an exercise your assistant graded itself, and the mistake to remember.",
+    "skipExercise": "Skips an exercise of a sheet (a bonus, say) so it no longer holds the sheet back, or puts it back to do.",
     "reportQuestion": "Reports a generated question that is wrong, off-syllabus, duplicated or ambiguous.",
     "getWeakPoints": "Reads your weak points, from most to least serious.",
     "generateDrill": "Generates a practice question with hints and a solution.",
@@ -965,6 +969,7 @@
     "searchCourseMaterials": "Searches for a passage in your course materials.",
     "prepareCourse": "Prepares a course from its materials: exam format, then study plan.",
     "createCourse": "Creates a new course in your account, for free.",
+    "updateCourse": "Renames one of your courses, changes its exam date or format, or archives it, for free.",
     "generateMockExam": "Generates a mock exam in the format of your real exam.",
     "listCourses": "Lists your courses and their exam dates.",
     "setExamFormat": "Sets a course’s exam format: type, duration and number of questions.",
@@ -2080,6 +2085,50 @@
       "annales": "Past exams",
       "fiches": "Sheets",
       "other": "Other"
+    },
+    "local": {
+      "description": "Your notes, read straight from your folder on this computer. Read-only: files are edited on your side.",
+      "connectTitle": "Read your notes from this computer",
+      "connectBody": "Chrome or Edge reads your Cortex folder straight from your disk: your notes show here without going through your assistant or Cortex’s servers.",
+      "connectCta": "Choose my Cortex folder",
+      "reopenBody": "Your Cortex folder is remembered; the browser asks you to confirm access.",
+      "reopenCta": "Reopen access to the folder",
+      "reading": "Reading the folder…",
+      "source": "Read on this computer · folder “{name}”",
+      "localOnly": "Your notes stay on your computer: nothing is sent to display them. Only your progress log and your error log are copied to Cortex by your assistant, for the semester plan, search and targeted practice.",
+      "reload": "Read again",
+      "forget": "Forget this folder",
+      "notFound": "No folder for this course in “{name}”. The course folder must carry its code or its name.",
+      "notFoundList": "Course folders found: {list}",
+      "pickOther": "Choose another folder",
+      "readFailed": "The folder could not be read: it may have been moved or deleted.",
+      "unsupported": "To read your folder straight from your computer, open Cortex in Chrome or Edge on a computer. Here you see the copy sent by your assistant.",
+      "truncated": "Very large folder: part of it was not read (notes over 1 MB, folders nested too deep).",
+      "emptyLocal": "No .md note in this folder yet.",
+      "modified": "Modified {when}",
+      "send": {
+        "title": "Send documents to Cortex",
+        "body": "Mock exams and practice need the past exams, sheets and lectures on Cortex. Tick the ones to send: only these files leave. Your notes stay on this computer, except your progress log and your error log, which your assistant copies to Cortex.",
+        "onCortex": "already on Cortex",
+        "tooLarge": "too large (30 MB max)",
+        "cta": "{n, plural, =0 {Send} one {Send # file} other {Send # files}}",
+        "sending": "Sending…",
+        "done": "{n, plural, one {# file sent} other {# files sent}}: Cortex is reading them now.",
+        "failed": "Refused for {file}: {error}",
+        "none": "No PDF in annales/, series/ or cours/.",
+        "category": {
+          "past_exam": "Past exam",
+          "exercises": "Sheet",
+          "lecture": "Lecture"
+        }
+      },
+      "semester": {
+        "title": "From your folder",
+        "hint": "Read on this computer, nothing is sent.",
+        "plan": "Today’s plan (README of your Cortex folder)",
+        "next": "Next: {next}",
+        "noProgress": "No progress yet"
+      }
     }
   },
   "semester": {
@@ -2118,11 +2167,12 @@
       "exam_soon": "{days, plural, =0 {exam today} one {exam in # day} other {exam in # days}}: a mock exam, then the top 5 of the error log.",
       "not_on_cortex": "not on Cortex yet: create the course and collect its materials.",
       "no_sheets": "no exercise sheet on Cortex: add this week’s sheet and its solution.",
-      "next_sheet": "next sheet, {title}: prepare it, then exercise 1.",
+      "next_sheet": "next sheet, {title}: prepare it, then exercise {n}.",
+      "continue_sheet": "sheet {title} in progress, {done} of its {total} exercises tried{skipped, plural, =0 {} other {, # skipped}}: exercise {n}. The next sheet comes once every exercise of this one is tried or skipped.",
       "redo_missed": "{n, plural, one {redo the missed exercise without the solution.} other {redo the # missed exercises without the solution.}}",
       "past_exams": "sheets done: practise on past exams (mock exam)."
     },
-    "rules": "Hours left: sheets not worked yet × {h} h. Weight / h: the course’s credits ÷ the hours of all its sheets (0 when everything is done); at equal risk, the course worth the most per hour goes first. Risk: the hours left against your availability until the exam (your profile), shared between the courses still ahead; above 100% high, above 70% medium. Without an exam date or availability, the risk stays unknown.",
+    "rules": "Hours left: sheets not done yet × {h} h (a sheet is done once every exercise of it has been tried). Weight / h: the course’s credits ÷ the hours of all its sheets (0 when everything is done); at equal risk, the course worth the most per hour goes first. Risk: the hours left against your availability until the exam (your profile), shared between the courses still ahead; above 100% high, above 70% medium. Without an exam date or availability, the risk stays unknown.",
     "planTitle": "The semester view is part of Pro",
     "planBody": "It brings all your courses together from your profile and your work on Cortex.",
     "planCta": "See my account",
@@ -2133,7 +2183,41 @@
     "openFolder": "Open the folder of {name}",
     "sep": ": ",
     "noSheets": "no sheet",
-    "pointsPerHour": "Weight / h"
+    "pointsPerHour": "Weight / h",
+    "openSheet": "Open the sheet",
+    "sheetsOf": "Sheets of {name}: exercises tried, skipped, to do"
+  },
+  "sheet": {
+    "title": "Sheet",
+    "description": "The sheet’s exercises and where you stand. A skipped exercise (a bonus, a heading that is not a real exercise) no longer holds the sheet back and never counts as done.",
+    "back": "Semester",
+    "backLong": "Back to the semester overview",
+    "loading": "Loading the sheet",
+    "loadFailed": "Couldn’t load the sheet.",
+    "loadHint": "Check your connection, then try again.",
+    "noCourse": "No course yet: create one to add your sheets to it.",
+    "addCourse": "Add a course",
+    "emptyTitle": "No sheet in this course",
+    "emptyBody": "Add your exercise sheets (from the app or through your assistant): they will show up here with each of their exercises.",
+    "pick": "Choose a sheet",
+    "listLabel": "Sheets of the course",
+    "finished": "done",
+    "optionFinished": "{title} (done)",
+    "summary": "{attempted, plural, =0 {no exercise tried} one {# exercise tried} other {# exercises tried}} · {skipped, plural, =0 {none skipped} other {# skipped}} · {todo, plural, =0 {nothing left} other {# to do}}",
+    "skipHint": "The sheet is done once each of its exercises is tried or skipped. An exercise already tried counts as tried.",
+    "proHint": "Skipping an exercise is part of the Cortex method, included in the Pro plan. Your work stays readable here.",
+    "proCta": "See the Pro plan",
+    "status": {
+      "todo": "to do",
+      "attempted": "tried",
+      "skipped": "skipped"
+    },
+    "skip": "Skip",
+    "unskip": "Put back to do",
+    "skipAria": "Skip exercise {n}",
+    "unskipAria": "Put exercise {n} back to do",
+    "skipFailed": "The change wasn’t saved. Try again.",
+    "httpError": "Error {status}"
   },
   "mcpFirstContact": {
     "pitch": "Cortex is a study method, course by course. On your computer, one folder per course in plain Markdown files (no Obsidian needed; kept in Cortex if I can’t reach your files): your progress, what’s left to review with a weak-spot counter, your error log, what comes up in the exam. We gather your course material, I coach you through problem sets without ever giving the answer, you get a daily plan ranked by exam points, and at the end a mock exam (paid in credits).",

@@ -272,6 +272,14 @@ test("D7 : le corrigé commenté ne contient un corrigé qu'après réussite ou 
   assert.match(after.exercises?.[1].solution ?? "", /4\.8/);
   assert.deepEqual(leaks(after.exercises?.[0]), []);
 
+  // Exercice 1 sauté : le kit le dit « skipped » (jamais fait), et son corrigé reste fermé (D7).
+  out(await call(alice, "skip_exercise", { course: "PROB-1", sheet: "Serie 3 2026", exercise: 1 }));
+  const skipped = out<Kit>(await call(alice, "build_revision_page", { course: "PROB-1", format: "commented_solution", sheet: "Serie 3 2026" }));
+  assert.deepEqual(skipped.exercises?.map((e) => [e.n, e.status]), [[1, "skipped"], [2, "revealed"]]);
+  assert.equal(skipped.exercises?.[0].solution, null);
+  assert.deepEqual(leaks(skipped.exercises?.[0]), []);
+  out(await call(alice, "skip_exercise", { course: "PROB-1", sheet: "Serie 3 2026", exercise: 1, skip: false }));
+
   const dissected = out<Kit>(await call(alice, "build_revision_page", { course: "PROB-1", format: "dissected_exam", sheet: "Serie 3 2026", exercise: 1 }));
   assert.equal(dissected.path, "annales/serie-3-2026-ex1-dissequee.md");
   assert.deepEqual(leaks(dissected), []);
