@@ -14,11 +14,12 @@ const output = z.object({
     course: z.object({ cortex_id: z.string().nullable(), profile_id: z.string().nullable(), name: z.string(), code: z.string().nullable() }),
     exam: z.object({ date: z.string().nullable(), days_left: z.number().nullable() }),
     sheets: z.object({
-      total: z.number(), worked: z.number().describe("Sheets done: every exercise of the sheet tried at least once."), missed_exercises: z.number(),
+      total: z.number(), worked: z.number().describe("Sheets worked: every exercise of the sheet tried at least once or skipped, at least one tried (a sheet skipped entirely does not count)."), missed_exercises: z.number(),
       next_sheet: z.object({
         id: z.number(), title: z.string(),
-        next_exercise: z.number().describe("Its first exercise not tried yet."),
-        exercises_done: z.number().describe("Exercises of this sheet already tried."),
+        next_exercise: z.number().describe("Its first exercise neither tried nor skipped."),
+        exercises_done: z.number().describe("Exercises of this sheet already tried (a skipped exercise is never counted as done)."),
+        exercises_skipped: z.number().describe("Exercises of this sheet marked as skipped (skip_exercise): they no longer keep the sheet from being finished."),
         exercises_total: z.number(),
       }).nullable().describe("The first sheet not done yet. A sheet already started is finished before the next one is proposed."),
     }).nullable().describe("Exercise sheets on Cortex (documents of numbered exercises; notes, summaries, checklists, visualisations and solutions are not sheets) and the student's work on them; null when the course is only in the profile."),

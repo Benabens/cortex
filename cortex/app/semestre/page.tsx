@@ -26,13 +26,22 @@ type T = Awaited<ReturnType<typeof getT<"semester">>>;
 const nameOf = (c: CourseOverview) => (c.course.code && c.course.code !== c.course.name ? `${c.course.code} · ${c.course.name}` : c.course.name);
 const rowKey = (c: CourseOverview, i: number) => `${c.course.cortex_id ?? c.course.profile_id}-${i}`;
 const folderHref = (c: CourseOverview) => (c.course.cortex_id ? `/cours/dossier?course=${encodeURIComponent(c.course.cortex_id)}` : null);
+/** La page série (décision du 16/12) : la série proposée, ou sans série la première pas finie du cours. */
+const sheetHref = (c: CourseOverview, sheet?: number) => (c.course.cortex_id && c.sheets?.total
+  ? `/semestre/serie?course=${encodeURIComponent(c.course.cortex_id)}${sheet ? `&sheet=${sheet}` : ""}`
+  : null);
+/** Lien vers la série que l'action du jour propose (next_sheet, continue_sheet), sinon null. */
+const actionSheetHref = (c: CourseOverview) => {
+  const a = nextAction(c);
+  return a.kind === "next_sheet" || a.kind === "continue_sheet" ? sheetHref(c, a.sheet.id) : null;
+};
 
 function actionText(c: CourseOverview, t: T): string {
   const a = nextAction(c);
   switch (a.kind) {
     case "exam_soon": return t("action.exam_soon", { days: a.days });
     case "next_sheet": return t("action.next_sheet", { title: a.sheet.title, n: a.exercise });
-    case "continue_sheet": return t("action.continue_sheet", { title: a.sheet.title, n: a.exercise, done: a.done, total: a.total });
+    case "continue_sheet": return t("action.continue_sheet", { title: a.sheet.title, n: a.exercise, done: a.done, skipped: a.skipped, total: a.total });
     case "redo_missed": return t("action.redo_missed", { n: a.missed });
     default: return t(`action.${a.kind}`);
   }
@@ -94,8 +103,14 @@ export default async function SemestrePage() {
   const exam = (c: CourseOverview) => (c.exam.date
     ? <>{f.date(c.exam.date)}<span className="block text-[0.8rem] text-ink-3">{t("inDays", { n: c.exam.days_left ?? 0 })}</span></>
     : <span className="text-ink-3">{t("noDate")}</span>);
-  const sheets = (c: CourseOverview) => (!c.sheets ? t("notOnCortex") : !c.sheets.total ? t("noSheets")
+  const sheetsText = (c: CourseOverview) => (!c.sheets ? t("notOnCortex") : !c.sheets.total ? t("noSheets")
     : `${t("sheetsWorked", { worked: c.sheets.worked, total: c.sheets.total })}${c.sheets.missed_exercises ? ` · ${t("missed", { n: c.sheets.missed_exercises })}` : ""}`);
+  const sheets = (c: CourseOverview) => {
+    const href = sheetHref(c);
+    return href
+      ? <Link href={href} className="underline-offset-4 hover:underline" aria-label={t("sheetsOf", { name: nameOf(c) })}>{sheetsText(c)}</Link>
+      : sheetsText(c);
+  };
   const last = (c: CourseOverview) => (c.last_exercise ? t("daysAgo", { n: c.last_exercise.days_ago }) : t("none"));
   const behind = (c: CourseOverview) => (c.weeks.behind != null ? t("weeksBehind", { n: c.weeks.behind }) : t("none"));
   const hours = (c: CourseOverview) => (c.hours_needed != null ? t("hoursValue", { n: c.hours_needed }) : t("none"));
@@ -119,12 +134,18 @@ export default async function SemestrePage() {
         {/* Sans aucune date d'examen : rien à ordonner, l'onboarding d'abord (même règle que get_semester_overview). */}
         {needsOnboarding(o.courses) ? <p className="mt-4 max-w-2xl text-[0.95rem] leading-relaxed text-ink-2">{t("onboarding")}</p> : (
         <ol className="mt-4 flex flex-col gap-3">
-          {today.map((c, i) => (
-            <li key={rowKey(c, i)} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 text-[0.95rem] leading-relaxed">
-              <span className="pt-px font-mono text-[0.85rem] text-ink-4" aria-hidden="true">{i + 1}.</span>
-              <p className="min-w-0 text-ink-2"><CourseName c={c} />{t("sep")}{actionText(c, t)}</p>
-            </li>
-          ))}
+          {today.map((c, i) => {
+            const href = actionSheetHref(c);
+            return (
+              <li key={rowKey(c, i)} className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 text-[0.95rem] leading-relaxed">
+                <span className="pt-px font-mono text-[0.85rem] text-ink-4" aria-hidden="true">{i + 1}.</span>
+                <p className="min-w-0 text-ink-2">
+                  <CourseName c={c} />{t("sep")}{actionText(c, t)}
+                  {href && <>{" "}<Link href={href} className="whitespace-nowrap text-ink-1 underline underline-offset-4">{t("openSheet")}</Link></>}
+                </p>
+              </li>
+            );
+          })}
         </ol>
         )}
       </section>

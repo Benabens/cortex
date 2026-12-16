@@ -12,6 +12,7 @@ const output = z.object({
     language: z.string(),
     exam_date: z.string().nullable(),
     days_until_exam: z.number().nullable(),
+    archived: z.boolean().describe("true: archived with update_course (only listed with include_archived)."),
     app_link: z.string(),
   })),
 });
@@ -21,15 +22,17 @@ export default defineTool({
   title: "List my courses",
   description:
     "Lists the courses in the signed-in student's Cortex account: id, code, name, exam date and days left. " +
-    "A course's id or code identifies it in the other tools. Read-only and free.",
+    "A course's id or code identifies it in the other tools. Archived courses are left out unless include_archived is true. Read-only and free.",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "listCourses",
-  input: z.object({}),
+  input: z.object({
+    include_archived: z.boolean().optional().describe("true: also list the archived courses."),
+  }),
   output,
-  async run(_args, ctx) {
+  async run(args, ctx) {
     await ensureCoursesLoaded();
-    const courses = listCoursesOf(ctx.principal.userId).map((c) => ({
+    const courses = listCoursesOf(ctx.principal.userId).filter((c) => args.include_archived || !c.archived).map((c) => ({
       id: c.id,
       code: c.examCode || c.short,
       name: c.name,
@@ -37,6 +40,7 @@ export default defineTool({
       language: c.language,
       exam_date: c.examDate ?? null,
       days_until_exam: daysUntil(c.examDate),
+      archived: !!c.archived,
       app_link: `${ctx.appOrigin}/?course=${encodeURIComponent(c.id)}`,
     }));
     return { courses };

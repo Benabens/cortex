@@ -319,7 +319,9 @@
     "exam_topics_internal": "Something went wrong on our side. Try again.",
     "exam_topics_not_found": "This analysis doesn't exist.",
     "intro_event_invalid": "Unknown intro step.",
-    "first_steps_invalid": "Invalid hide request."
+    "first_steps_invalid": "Invalid hide request.",
+    "method_pro_required": "The Cortex method (sessions, sheets, profile) comes with the Pro plan; this account is on the free plan. Reading your work stays available.",
+    "exercise_skip_invalid": "Invalid request: a sheet, an exercise number and, if needed, skip true or false."
   },
   "ingestReport": {
     "unreadable": "damaged file or unrecognised format: it could not be read. Export it again as a PDF, then upload it again.",
@@ -954,6 +956,7 @@
   "mcpTools": {
     "getAccountStatus": "Reads your credit balance, costs and daily limits.",
     "recordAttempt": "Records an exercise your assistant graded itself, and the mistake to remember.",
+    "skipExercise": "Skips an exercise of a sheet (a bonus, say) so it no longer holds the sheet back, or puts it back to do.",
     "reportQuestion": "Reports a generated question that is wrong, off-syllabus, duplicated or ambiguous.",
     "getWeakPoints": "Reads your weak points, from most to least serious.",
     "generateDrill": "Generates a practice question with hints and a solution.",
@@ -965,6 +968,7 @@
     "searchCourseMaterials": "Searches for a passage in your course materials.",
     "prepareCourse": "Prepares a course from its materials: exam format, then study plan.",
     "createCourse": "Creates a new course in your account, for free.",
+    "updateCourse": "Renames one of your courses, changes its exam date or format, or archives it, for free.",
     "generateMockExam": "Generates a mock exam in the format of your real exam.",
     "listCourses": "Lists your courses and their exam dates.",
     "setExamFormat": "Sets a course’s exam format: type, duration and number of questions.",
@@ -2119,7 +2123,7 @@
       "not_on_cortex": "not on Cortex yet: create the course and collect its materials.",
       "no_sheets": "no exercise sheet on Cortex: add this week’s sheet and its solution.",
       "next_sheet": "next sheet, {title}: prepare it, then exercise {n}.",
-      "continue_sheet": "sheet {title} in progress, {done} of its {total} exercises tried: exercise {n}. The next sheet comes once every exercise of this one is tried.",
+      "continue_sheet": "sheet {title} in progress, {done} of its {total} exercises tried{skipped, plural, =0 {} other {, # skipped}}: exercise {n}. The next sheet comes once every exercise of this one is tried or skipped.",
       "redo_missed": "{n, plural, one {redo the missed exercise without the solution.} other {redo the # missed exercises without the solution.}}",
       "past_exams": "sheets done: practise on past exams (mock exam)."
     },
@@ -2134,7 +2138,41 @@
     "openFolder": "Open the folder of {name}",
     "sep": ": ",
     "noSheets": "no sheet",
-    "pointsPerHour": "Weight / h"
+    "pointsPerHour": "Weight / h",
+    "openSheet": "Open the sheet",
+    "sheetsOf": "Sheets of {name}: exercises tried, skipped, to do"
+  },
+  "sheet": {
+    "title": "Sheet",
+    "description": "The sheet’s exercises and where you stand. A skipped exercise (a bonus, a heading that is not a real exercise) no longer holds the sheet back and never counts as done.",
+    "back": "Semester",
+    "backLong": "Back to the semester overview",
+    "loading": "Loading the sheet",
+    "loadFailed": "Couldn’t load the sheet.",
+    "loadHint": "Check your connection, then try again.",
+    "noCourse": "No course yet: create one to add your sheets to it.",
+    "addCourse": "Add a course",
+    "emptyTitle": "No sheet in this course",
+    "emptyBody": "Add your exercise sheets (from the app or through your assistant): they will show up here with each of their exercises.",
+    "pick": "Choose a sheet",
+    "listLabel": "Sheets of the course",
+    "finished": "done",
+    "optionFinished": "{title} (done)",
+    "summary": "{attempted, plural, =0 {no exercise tried} one {# exercise tried} other {# exercises tried}} · {skipped, plural, =0 {none skipped} other {# skipped}} · {todo, plural, =0 {nothing left} other {# to do}}",
+    "skipHint": "The sheet is done once each of its exercises is tried or skipped. An exercise already tried counts as tried.",
+    "proHint": "Skipping an exercise is part of the Cortex method, included in the Pro plan. Your work stays readable here.",
+    "proCta": "See the Pro plan",
+    "status": {
+      "todo": "to do",
+      "attempted": "tried",
+      "skipped": "skipped"
+    },
+    "skip": "Skip",
+    "unskip": "Put back to do",
+    "skipAria": "Skip exercise {n}",
+    "unskipAria": "Put exercise {n} back to do",
+    "skipFailed": "The change wasn’t saved. Try again.",
+    "httpError": "Error {status}"
   },
   "mcpFirstContact": {
     "pitch": "Cortex is a study method, course by course. On your computer, one folder per course in plain Markdown files (no Obsidian needed; kept in Cortex if I can’t reach your files): your progress, what’s left to review with a weak-spot counter, your error log, what comes up in the exam. We gather your course material, I coach you through problem sets without ever giving the answer, you get a daily plan ranked by exam points, and at the end a mock exam (paid in credits).",

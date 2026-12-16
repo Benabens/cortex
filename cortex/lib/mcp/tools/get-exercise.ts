@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { attemptsOf, getExercise } from "@/lib/method/exercises";
+import { attemptsOf, exerciseStatus, getExercise } from "@/lib/method/exercises";
 import { courseArg, courseRef, courseRefOf, exerciseArg, sheetArg, sheetRef } from "../schemas";
 import { defineTool, READ_ONLY_HINTS } from "../tool";
 import { methodToolError, requireMethodTool } from "./method-errors";
@@ -14,6 +14,7 @@ const output = z.object({
   official_solution_on_cortex: z.boolean().describe("true: hints and grading use the official solution, which reveal_solution shows after an attempt."),
   attempts: z.number().describe("Attempts recorded for this exercise (hints with the student's work, gradings)."),
   revealed: z.boolean().describe("true: the solution was already revealed; the exercise counts as missed."),
+  status: z.enum(["todo", "attempted", "skipped"]).describe("attempted: at least one attempt recorded; skipped: marked with skip_exercise, never counted as done; todo otherwise."),
 });
 
 export default defineTool({
@@ -39,6 +40,7 @@ export default defineTool({
           official_solution_on_cortex: ex.has_solution,
           attempts: attempts.filter((a) => a.kind !== "revealed").length,
           revealed: attempts.some((a) => a.kind === "revealed"),
+          status: await exerciseStatus(ex.sheet.id, ex.n),
         };
       } catch (e) {
         throw methodToolError(e);
@@ -47,5 +49,5 @@ export default defineTool({
   },
   summarize: (o) =>
     `Exercise ${o.exercise} of document #${o.sheet.id} (exercises ${o.exercises.join(", ")}). Official solution on Cortex: ${o.official_solution_on_cortex ? "yes" : "no"}; ` +
-    `attempts recorded: ${o.attempts}${o.revealed ? "; solution already revealed (counted as missed)" : ""}.`,
+    `attempts recorded: ${o.attempts}${o.revealed ? "; solution already revealed (counted as missed)" : ""}${o.status === "skipped" ? "; marked as skipped" : ""}.`,
 });

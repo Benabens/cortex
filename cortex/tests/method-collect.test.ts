@@ -209,7 +209,7 @@ test("calendrier d'examens : dates déduites, cours Cortex relié, une date dite
   assert.equal(f("courses.prob-1.exam.time")?.value, "09:15 (Europe/Paris)");
   assert.equal(f("courses.prob-1.exam.room")?.value, "Salle B 101");
   assert.equal(f("courses.prob-1.exam.duration_min")?.value, 180);
-  assert.equal(f("courses.prob-1.cortex_course")?.value, "PROB-1", "relié au cours Cortex");
+  assert.equal(f("courses.prob-1.cortex_course")?.value, COURSE_ID, "relié au cours Cortex par son id (16/12)");
   assert.equal(f("courses.analyse.exam.duration_min")?.value, 120);
 
   const again = out<Imp>(await call(alice, "import_exam_calendar", { ics, timezone: "Europe/Paris" }));

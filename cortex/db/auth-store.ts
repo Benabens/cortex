@@ -971,6 +971,13 @@ const USERS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
 ];
 const COURSES_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "exam_format", sqlite: "TEXT", pg: "text" },
+  // Cours archivé (update_course, 16/12) : date de l'archivage ; NULL = actif. Masqué de list_courses et du plan.
+  { name: "archived_at", sqlite: "TEXT", pg: "text" },
+  // Source unique de la date et du format d'examen (16/12) : la provenance de exam_date ({provenance, at}, NULL =
+  // dite par l'étudiant dans l'app ou un outil) et la description libre du format venue de la fiche
+  // ({value, provenance, at}) ; jamais lue par le générateur, qui suit exam_format.
+  { name: "exam_date_meta", sqlite: "TEXT", pg: "text" },
+  { name: "exam_format_note", sqlite: "TEXT", pg: "text" },
 ];
 /** File des workers : la file de l'entrée (lib/job-queue, audit fuites B3) ; les anciennes sont des générations. */
 const JOB_QUEUE_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [

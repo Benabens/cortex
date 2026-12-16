@@ -113,7 +113,7 @@ test("start_session sans fiche : consigne du rôle (playbook), fiche vide → on
   assert.equal((await call(alice, "start_session", { role: "tutor" })).isError, true, "rôle inconnu refusé par le schéma");
 });
 
-test("fiche : provenance gardée, une déduction n'écrase pas ce que l'étudiant a dit, clé inconnue = refus sans rien écrire", async () => {
+test("fiche : provenance gardée, une déduction n'écrase pas ce que l'étudiant a dit, clé inconnue = rejetée seule, le reste écrit", async () => {
   out(await call(alice, "update_student_profile", { changes: [
     { key: "student.first_name", value: "Alice", provenance: "declared" },
     { key: "courses.prob-1.exam.date", value: "2027-01-20", provenance: "deduced" },
@@ -124,14 +124,20 @@ test("fiche : provenance gardée, une déduction n'écrase pas ce que l'étudian
   ] }));
   assert.deepEqual(kept.kept, ["student.first_name"]);
   assert.deepEqual(kept.changed, ["courses.prob-1.exam.date"]);
-  assert.equal(errorCode(await call(alice, "update_student_profile", { changes: [
+  // Retour d'un agent du 16/12 : plus de tout-ou-rien, la clé inconnue revient seule dans `rejected`.
+  const partial = out<{ changed: string[]; rejected: Array<{ key: string }> }>(await call(alice, "update_student_profile", { changes: [
     { key: "student.work_rhythm", value: "x", provenance: "declared" },
     { key: "work.rhythm", value: "2 h par jour", provenance: "declared" },
-  ] })), "invalid_input");
+  ] }));
+  assert.deepEqual(partial.rejected.map((r) => r.key), ["student.work_rhythm"]);
+  assert.deepEqual(partial.changed, ["work.rhythm"]);
   const p = out<{ fields: Array<{ key: string; value: unknown; provenance: string }> }>(await call(alice, "get_student_profile"));
+  // Source unique (16/12) : la date est sur le cours PROB-1 (même nom) ; la fiche garde le lien vers lui, par son id.
   assert.deepEqual(p.fields.map((f) => [f.key, f.value, f.provenance]), [
+    ["courses.prob-1.cortex_course", "probabilites", "deduced"],
     ["courses.prob-1.exam.date", "2027-01-22", "confirmed"],
     ["student.first_name", "Alice", "declared"],
+    ["work.rhythm", "2 h par jour", "declared"],
   ]);
   assert.equal(out<{ fields: unknown[] }>(await call(bob, "get_student_profile")).fields.length, 0, "la fiche d'Alice n'est pas celle de Bob");
 });
@@ -417,7 +423,8 @@ test("fin d'installation : tech.onboarding_steps_done n'est posé que quand plus
   assert.match(done.content?.[0]?.text ?? "", /not finished[\s\S]*student\.semester_end[\s\S]*Do not tell the student[\s\S]*"unknown"/i);
 
   // Ce que l'étudiant ne sait pas se note « unknown » : l'installation peut alors finir.
-  const fill = r.missing.map((key) => ({ key, value: key.endsWith(".exam.weight") || key === "student.timezone" ? "unknown" : "2027-01-18", provenance: "declared" }));
+  // Un cours sans cours Cortex (pas encore créé) : « unknown » aussi ; une valeur qui ne désigne aucun cours est rejetée (16/12).
+  const fill = r.missing.map((key) => ({ key, value: key.endsWith(".exam.weight") || key.endsWith(".cortex_course") || key === "student.timezone" ? "unknown" : "2027-01-18", provenance: "declared" }));
   const finished = out<Upd>(await call(alice, "update_student_profile", { changes: [...fill, { key: "tech.onboarding_steps_done", value: true, provenance: "declared" }] }));
   assert.deepEqual(finished.missing, []);
   assert.ok(finished.changed.includes("tech.onboarding_steps_done"));

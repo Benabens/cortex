@@ -59,6 +59,12 @@ export type CourseConfig = {
   examDate?: string;
   /** Format d'examen DÉCLARÉ par l'étudiant (null = rien de déclaré) — cf. lib/exam-format. */
   examFormat: DeclaredFormat | null;
+  /** Archivé (update_course) : masqué de list_courses et du point du semestre, toujours joignable par son id ou son code. */
+  archived?: boolean;
+  /** Provenance de examDate quand la fiche l'a écrite (déduite, confirmée) ; absente = dite par l'étudiant. */
+  examDateMeta?: { provenance: string; at: string };
+  /** Description libre du format écrite par la fiche (courses.X.exam.format) ; le générateur suit examFormat. */
+  examFormatNote?: { value: string; provenance: string; at: string };
   createdAt: string;
   /**
    * Chemins HISTORIQUES stockés en base (cs-202 = data/cortex.db, data/refs…).
@@ -133,6 +139,22 @@ function parseExamFormat(raw: string | null | undefined): DeclaredFormat | null 
   }
 }
 
+function parseJson<T>(raw: string | null | undefined): T | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return v && typeof v === "object" ? (v as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Même code de cours à la ponctuation près (« CS 250 », « cs-250 », « CS_250 ») : un code désigne un seul cours. */
+export function sameCourseCode(a: string | null | undefined, b: string | null | undefined): boolean {
+  const norm = (s: string | null | undefined) => (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "");
+  return !!norm(a) && norm(a) === norm(b);
+}
+
 /** Ligne de base → config consommée par le moteur. */
 export function rowToConfig(r: CourseRow): CourseConfig {
   const name = r.name;
@@ -156,6 +178,11 @@ export function rowToConfig(r: CourseRow): CourseConfig {
     createdAt: r.created_at,
   };
   if (r.exam_date) cfg.examDate = r.exam_date;
+  if (r.archived_at) cfg.archived = true;
+  const meta = parseJson<{ provenance?: unknown; at?: unknown }>(r.exam_date_meta);
+  if (meta && typeof meta.provenance === "string") cfg.examDateMeta = { provenance: meta.provenance, at: String(meta.at ?? r.created_at) };
+  const note = parseJson<{ value?: unknown; provenance?: unknown; at?: unknown }>(r.exam_format_note);
+  if (note && typeof note.value === "string" && note.value) cfg.examFormatNote = { value: note.value, provenance: String(note.provenance ?? "declared"), at: String(note.at ?? r.created_at) };
   // Un cours historique a ses cinq chemins en base ; un cours créé depuis
   // l'interface n'en a aucun (dérivation). Un mélange serait une ligne corrompue.
   if (r.db_file && r.refs_rel && r.exams_rel && r.uploads_rel && r.content_rel) {

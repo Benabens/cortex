@@ -319,7 +319,9 @@
     "exam_topics_internal": "Un problème est survenu de notre côté. Réessaie.",
     "exam_topics_not_found": "Cette analyse n'existe pas.",
     "intro_event_invalid": "Étape de l’intro inconnue.",
-    "first_steps_invalid": "Demande de masquage invalide."
+    "first_steps_invalid": "Demande de masquage invalide.",
+    "method_pro_required": "La méthode Cortex (séances, séries, fiche) est comprise dans l’offre Pro ; ce compte est au plan gratuit. Lire ton travail reste possible.",
+    "exercise_skip_invalid": "Demande invalide : une série, un numéro d’exercice et, si besoin, skip vrai ou faux."
   },
   "ingestReport": {
     "unreadable": "fichier abîmé ou format non reconnu : il n’a pas pu être lu. Ré-exporte-le en PDF, puis dépose-le de nouveau.",
@@ -954,6 +956,7 @@
   "mcpTools": {
     "getAccountStatus": "Lit ton solde de crédits, les coûts et tes limites du jour.",
     "recordAttempt": "Note un exercice que ton assistant a corrigé lui-même, et l'erreur à retenir.",
+    "skipExercise": "Saute un exercice d'une série (un bonus par exemple) pour qu'il ne la bloque plus, ou le remet à faire.",
     "reportQuestion": "Signale une question générée fausse, hors programme, en double ou ambiguë.",
     "getWeakPoints": "Lit tes points faibles, du plus grave au moins grave.",
     "generateDrill": "Génère une question d’entraînement, avec indices et corrigé.",
@@ -965,6 +968,7 @@
     "searchCourseMaterials": "Cherche un passage dans tes supports de cours.",
     "prepareCourse": "Prépare un cours depuis ses supports : format d’examen, puis plan.",
     "createCourse": "Crée un nouveau cours dans ton compte, gratuitement.",
+    "updateCourse": "Renomme un de tes cours, change sa date ou son format d'examen, ou l'archive, gratuitement.",
     "generateMockExam": "Génère un examen blanc au format de ton vrai examen.",
     "listCourses": "Liste tes cours et leurs dates d’examen.",
     "setExamFormat": "Déclare le format d’examen d’un cours : type, durée, nombre de questions.",
@@ -2119,7 +2123,7 @@
       "not_on_cortex": "pas encore sur Cortex : crée le cours et rassemble ses supports.",
       "no_sheets": "aucune feuille d’exercices sur Cortex : ajoute celle de la semaine et son corrigé.",
       "next_sheet": "prochaine feuille, {title} : la préparer, puis l’exercice {n}.",
-      "continue_sheet": "feuille {title} en cours, {done, plural, one {# exercice tenté} other {# exercices tentés}} sur {total} : l’exercice {n}. La feuille suivante viendra quand tous ses exercices auront été tentés.",
+      "continue_sheet": "feuille {title} en cours, {done, plural, one {# exercice tenté} other {# exercices tentés}} sur {total}{skipped, plural, =0 {} one {, # sauté} other {, # sautés}} : l’exercice {n}. La feuille suivante viendra quand chacun de ses exercices aura été tenté ou sauté.",
       "redo_missed": "{n, plural, one {refaire l’exercice raté sans le corrigé.} other {refaire les # exercices ratés sans le corrigé.}}",
       "past_exams": "feuilles faites : s’entraîner sur les annales (examen blanc)."
     },
@@ -2134,7 +2138,41 @@
     "openFolder": "Ouvrir le dossier de {name}",
     "sep": " : ",
     "noSheets": "aucune feuille",
-    "pointsPerHour": "Poids / h"
+    "pointsPerHour": "Poids / h",
+    "openSheet": "Ouvrir la série",
+    "sheetsOf": "Séries de {name} : exercices tentés, sautés, à faire"
+  },
+  "sheet": {
+    "title": "Série",
+    "description": "Les exercices de la série et où tu en es. Un exercice sauté (un bonus, un faux titre) ne bloque plus la série et ne compte jamais comme fait.",
+    "back": "Semestre",
+    "backLong": "Retour au point du semestre",
+    "loading": "Chargement de la série",
+    "loadFailed": "Impossible de charger la série.",
+    "loadHint": "Vérifie ta connexion, puis réessaie.",
+    "noCourse": "Aucun cours pour l’instant : crée-en un pour y déposer tes séries.",
+    "addCourse": "Ajouter un cours",
+    "emptyTitle": "Aucune série dans ce cours",
+    "emptyBody": "Dépose tes séries d’exercices (depuis l’app ou par ton assistant) : elles apparaîtront ici avec chacun de leurs exercices.",
+    "pick": "Choisir une série",
+    "listLabel": "Séries du cours",
+    "finished": "finie",
+    "optionFinished": "{title} (finie)",
+    "summary": "{attempted, plural, =0 {aucun exercice tenté} one {# exercice tenté} other {# exercices tentés}} · {skipped, plural, =0 {aucun sauté} one {# sauté} other {# sautés}} · {todo, plural, =0 {rien à faire} one {# à faire} other {# à faire}}",
+    "skipHint": "La série est finie quand chacun de ses exercices est tenté ou sauté. Un exercice déjà tenté compte comme tenté.",
+    "proHint": "Sauter un exercice fait partie de la méthode Cortex, comprise dans l’offre Pro. Ton travail reste lisible ici.",
+    "proCta": "Voir l’offre Pro",
+    "status": {
+      "todo": "à faire",
+      "attempted": "tenté",
+      "skipped": "sauté"
+    },
+    "skip": "Sauter",
+    "unskip": "Remettre à faire",
+    "skipAria": "Sauter l’exercice {n}",
+    "unskipAria": "Remettre l’exercice {n} à faire",
+    "skipFailed": "Le changement n’a pas été enregistré. Réessaie.",
+    "httpError": "Erreur {status}"
   },
   "mcpFirstContact": {
     "pitch": "Cortex, c’est une méthode de révision, matière par matière. Sur ton ordi, un dossier par matière en simples fichiers Markdown (pas besoin d’Obsidian ; dans Cortex si je n’ai pas accès à tes fichiers) : ton avancement, ce qu’il reste à revoir avec un compteur de faiblesses, ton journal d’erreurs, ce qui tombe à l’examen. On rassemble tes cours, je te guide sur les séries sans jamais te donner la réponse, tu as un plan du jour classé en points d’examen, et à la fin un examen blanc (en crédits).",

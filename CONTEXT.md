@@ -1,0 +1,53 @@
+# Cortex
+
+Préparation d'examens : un étudiant dépose le matériel réel d'un cours, Cortex en tire des examens blancs et un
+assistant (via MCP) le fait travailler selon une méthode. Ce glossaire fixe les mots du domaine.
+
+## Langage
+
+### Cours et fiche
+
+**Cours** :
+Un cours Cortex du compte, avec ses documents, sa date d'examen et son format d'examen.
+_À éviter_ : matière (sauf dans la fiche), course
+
+**Fiche** :
+Ce que l'assistant sait de l'étudiant (semestre, façon de travailler, cours suivis), champ par champ avec sa provenance.
+_À éviter_ : profil utilisateur, compte
+
+**Cours de la fiche** :
+Un cours tel que l'étudiant le suit ce semestre (`courses.<id>`), relié ou non à un cours Cortex.
+_À éviter_ : matière
+
+**Cours relié** :
+Un cours de la fiche qui désigne un cours Cortex, par son id (le code est accepté puis résolu en id) ou par un nom identique.
+
+**Date d'examen** / **Format d'examen** :
+Propriétés du cours, jamais de la fiche : la fiche d'un cours relié les montre telles que le cours les porte.
+_À éviter_ : date de la fiche, copie de la date
+
+**Statut d'un cours de la fiche** :
+inscrit (`enrolled`), auditeur sans examen (`audit`), abandonné (`dropped`) ou terminé (`completed`, l'examen est
+passé et la note finale connue).
+
+**Cours archivé** :
+Un cours que l'étudiant a mis de côté : absent de la liste des cours et du point du semestre, toujours joignable par
+son id ou son code, réversible.
+_À éviter_ : cours supprimé
+
+### Séries et exercices
+
+**Série** :
+Une feuille d'exercices du cours, découpée en exercices numérotés.
+_À éviter_ : feuille de TD, sheet
+
+**Exercice tenté** :
+Un exercice qui a au moins une tentative (correction, indice avec le travail, tentative jugée par l'assistant, corrigé révélé).
+
+**Exercice sauté** :
+Un exercice que l'étudiant laisse de côté (bonus, faux titre « Exercice N ») : il ne bloque plus sa série, n'est
+jamais compté comme fait et peut être remis à faire ; une tentative l'emporte sur « sauté ».
+_À éviter_ : exercice fait, exercice validé
+
+**Série finie** :
+Une série dont chaque exercice est tenté ou sauté.

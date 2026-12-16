@@ -524,6 +524,18 @@ export const TABLES: TableSpec[] = [
     ],
   },
   {
+    // Exercices d'une série que l'étudiant a choisi de sauter (lib/method/exercises, décision de Ben du 16/12) :
+    // ils ne bloquent plus la série, ne comptent jamais comme faits ; dé-sauter = effacer la ligne.
+    name: "exercise_skips",
+    cols: [
+      { name: "id", type: "int", pk: true, ai: true },
+      { name: "sheet_id", type: "int", nn: true },
+      { name: "n", type: "int", nn: true },
+      { name: "created_at", type: "text", def: now },
+    ],
+    uniqueIndexes: [{ name: "exercise_skips_unique", cols: ["sheet_id", "n"] }],
+  },
+  {
     // Cheat sheets composées en PDF (lib/method/cheat-sheet, B23) : le fichier `fiche-<id>.pdf` du
     // dossier des examens du cours n'est servi que si sa ligne existe dans le tenant du demandeur.
     name: "cheat_sheets",
