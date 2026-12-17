@@ -528,6 +528,10 @@ export async function refundGeneration(
     // (ref UNIQUE, rejeu annulé), ni part d'abonnement perdue si l'une des écritures échoue.
     await ensureLedgerUnit();
     return await authTx(async (tx) => {
+      // Sous le verrou du compte : deux échecs signalés en même temps (worker, réconciliation, annulation)
+      // se suivent, le second voit le marqueur et rend 0 — au lieu de buter sur la ref UNIQUE et d'être
+      // compté comme un remboursement raté (fausse alerte Sentry) ; le plafond des parts est lu à jour.
+      await lockAccountInTx(tx, u);
       if (await tx.get<{ id: number }>(`SELECT id FROM credit_transactions WHERE ref = ?`, marker)) return 0;
       // PLAFOND : un même débit peut être rendu en plusieurs fois (manque à la livraison, puis
       // questions signalées, ou échec) ; la somme des parts ne dépasse jamais le débit. Une ligne

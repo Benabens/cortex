@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Pencil, Trash2, X, Check, AlertTriangle, BookPlus } from "lucide-react";
+import { Archive, Pencil, Trash2, X, Check, AlertTriangle, BookPlus } from "lucide-react";
 import { Panel } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/Button";
 import { useCourse, type CourseInfo } from "@/lib/ux/api";
+import { ArchivedCourses } from "@/components/cours/ArchivedCourses";
 import { ExamFormatFields, formatDraftOf, formatPayload, type ExamFormatDraft } from "@/components/cours/ExamFormatFields";
 import { useTranslations } from "use-intl/react";
 import { useFmt } from "@/lib/i18n/use-fmt";
@@ -15,7 +16,8 @@ const field =
   "placeholder:text-ink-4 focus:border-[color-mix(in_oklch,var(--color-accent)_50%,transparent)] focus:outline-none";
 
 /**
- * MES COURS — renommer, dater le final, retirer. Le retrait ne supprime QUE la fiche : le
+ * MES COURS — renommer, dater le final, archiver (16/12 : le cours quitte la liste où l'on choisit, voir
+ * ArchivedCourses), retirer. Le retrait ne supprime QUE la fiche : le
  * corpus, les examens générés et les faiblesses restent dans le tenant et sur
  * le volume. On le dit explicitement plutôt que de laisser croire à un effacement.
  *
@@ -93,6 +95,28 @@ export function CourseList() {
     }
   };
 
+  // Archiver (16/12) : le cours quitte la liste où l'on choisit un cours ; s'il était le cours courant, un autre est repris.
+  const archive = async (id: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/courses/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived: true }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(d?.error ?? t("errorStatus", { status: res.status }));
+      setConfirming(null);
+      setEditing(null);
+      await refresh(courseId === id ? undefined : courseId);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = async (id: string) => {
     setBusy(true);
     setError(null);
@@ -111,13 +135,16 @@ export function CourseList() {
 
   if (!courses.length) {
     return (
-      <Panel className="flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center">
-        <BookPlus className="size-6 text-accent-hi" strokeWidth={2} aria-hidden="true" />
-        <p className="text-[0.95rem] font-medium text-ink-1">{t("empty")}</p>
-        <Button variant="primary" size="sm" href="/cours/nouveau">
-          {t("createFirst")}
-        </Button>
-      </Panel>
+      <div className="flex flex-col gap-3">
+        <Panel className="flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center">
+          <BookPlus className="size-6 text-accent-hi" strokeWidth={2} aria-hidden="true" />
+          <p className="text-[0.95rem] font-medium text-ink-1">{t("empty")}</p>
+          <Button variant="primary" size="sm" href="/cours/nouveau">
+            {t("createFirst")}
+          </Button>
+        </Panel>
+        <ArchivedCourses />
+      </div>
     );
   }
 
@@ -195,6 +222,10 @@ export function CourseList() {
                   <Pencil className="size-3.5" strokeWidth={2.25} />
                   {t("edit")}
                 </Button>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => archive(c.id)} aria-label={t("archiveCourse", { name: c.name })}>
+                  <Archive className="size-3.5" strokeWidth={2.25} />
+                  {t("archive")}
+                </Button>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -221,6 +252,8 @@ export function CourseList() {
           )}
         </Panel>
       ))}
+
+      <ArchivedCourses />
     </div>
   );
 }

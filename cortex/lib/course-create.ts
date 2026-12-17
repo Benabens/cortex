@@ -250,5 +250,10 @@ export function coursePatchOf(body: Record<string, unknown>): CoursePatch {
     if (!Number.isFinite(n) || n < 15 || n > 600) throw new InvalidCourseError({ code: "course_duration_expected" });
     patch.duration_min = Math.round(n);
   }
+  // Archiver (true) ou désarchiver (false) : la page des cours et update_course, même écriture (16/12).
+  if (body.archived !== undefined) {
+    if (typeof body.archived !== "boolean") throw new InvalidCourseError({ code: "course_archived_expected" });
+    patch.archived_at = body.archived ? nowStr() : null;
+  }
   return patch;
 }

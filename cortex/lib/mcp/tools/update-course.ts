@@ -1,6 +1,5 @@
 import * as z from "zod/v4";
 import { updateCourseRow } from "@/db/courses-store";
-import { nowStr } from "@/db/q";
 import { InvalidCourseError, coursePatchOf } from "@/lib/course-create";
 import { listCoursesOf, reloadCourses } from "@/lib/courses";
 import { resolveExamFormat } from "@/lib/exam-format";
@@ -59,12 +58,13 @@ export default defineTool({
       if (twin) throw new ToolError("conflict", `Another course already uses code ${code}: ${courseLabel(twin)} (id ${twin.id}).`);
       let patch;
       try {
-        patch = coursePatchOf({ name: fields.name, code: fields.code, examDate: fields.exam_date, examFormat: fields.exam_format });
+        patch = coursePatchOf({ name: fields.name, code: fields.code, examDate: fields.exam_date, examFormat: fields.exam_format, archived });
       } catch (e) {
         if (e instanceof InvalidCourseError) throw new ToolError("invalid_input", errorText("en", e), undefined, e.code);
         throw e;
       }
-      if (archived !== undefined) patch.archived_at = archived ? (c.archived ? undefined : nowStr()) : null;
+      // Réarchiver un cours déjà archivé garde la date de son archivage.
+      if (archived && c.archived) delete patch.archived_at;
       if (Object.values(patch).some((v) => v !== undefined) && !(await updateCourseRow(c.id, userId, patch))) throw new ToolError("not_found", "Course not found.");
       await reloadCourses();
       const now = listCoursesOf(userId).find((o) => o.id === c.id);

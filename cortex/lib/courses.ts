@@ -343,6 +343,14 @@ export function listCoursesOf(userId: string): CourseConfig[] {
   return listCourses().filter((c) => c.ownerUserId === userId);
 }
 
+/**
+ * Les cours où l'on CHOISIT (sélecteur et page des cours de l'app, list_courses, point du semestre,
+ * start_session) : sans les cours archivés, qui restent joignables par leur id ou leur code.
+ */
+export function activeCoursesOf(userId: string): CourseConfig[] {
+  return listCoursesOf(userId).filter((c) => !c.archived);
+}
+
 /** Un utilisateur peut-il accéder à ce cours ? (propriétaire uniquement) */
 export function ownsCourse(userId: string, courseId?: string | null): boolean {
   const c = tryGetCourse(courseId);

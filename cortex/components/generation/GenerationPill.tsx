@@ -22,7 +22,7 @@ const useTracker = () => useSyncExternalStore(subscribeTracker, trackerState, ()
 export function GenerationPill({ placement }: { placement: "topbar" | "dock" }) {
   const t = useTranslations("generation");
   const { jobs, shown } = useTracker();
-  const { courseId, courses } = useCourse();
+  const { courseId, courses, archived } = useCourse();
   const visible = jobs.filter((j) => !shown.has(jobKey(j.course, j.id)));
   if (!visible.length) return null;
   const job = visible[0];
@@ -33,7 +33,8 @@ export function GenerationPill({ placement }: { placement: "topbar" | "dock" }) 
   // Le nom accessible reprend le texte visible (étape, pourcentage), puis le cours et l'action.
   const name = t("pill.open", { step: pct ? `${step} ${pct}` : step, course: job.courseLabel });
   const dock = placement === "dock";
-  const other = job.course !== courseId ? courses.find((c) => c.id === job.course) : undefined;
+  // Un job peut tourner sur un cours archivé depuis : il garde son étiquette (cherché aussi parmi les archivés).
+  const other = job.course !== courseId ? [...courses, ...archived].find((c) => c.id === job.course) : undefined;
   const tag = other ? other.code || other.short : null;
   return (
     <Link

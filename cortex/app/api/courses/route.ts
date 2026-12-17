@@ -1,9 +1,11 @@
 import { apiError } from "@/lib/i18n/api-error";
 import { trackServerEvent } from "@/lib/analytics/posthog";
 import { NextRequest, NextResponse } from "next/server";
+import { runWithCourse } from "@/db/client";
 import { CourseCreationLimitError, insertCourse } from "@/db/courses-store";
+import { q } from "@/db/q";
 import { buildCourseRow, InvalidCourseError } from "@/lib/course-create";
-import { ensureCoursesLoaded, listCoursesOf, reloadCourses } from "@/lib/courses";
+import { activeCoursesOf, ensureCoursesLoaded, listCoursesOf, reloadCourses } from "@/lib/courses";
 import { toDto } from "@/lib/course-dto";
 import { trackLoopsEvent } from "@/lib/loops";
 import { useUser } from "@/lib/req";
@@ -28,10 +30,16 @@ async function user(req: NextRequest): Promise<string> {
   return u;
 }
 
+/**
+ * `courses` : ceux qu'on choisit (sélecteur, page des cours) ; `archived` : les cours archivés, à part,
+ * pour les désarchiver (réponse de Ben du 16/12). Un client qui ne lit que `courses` ne voit plus d'archivé.
+ */
 export async function GET(req: NextRequest) {
   const u = await user(req);
-  const courses = listCoursesOf(u).map(toDto);
-  return NextResponse.json({ courses });
+  const all = listCoursesOf(u);
+  const courses = activeCoursesOf(u).map(toDto);
+  const archived = all.filter((c) => c.archived).map(toDto);
+  return NextResponse.json({ courses, archived });
 }
 
 export const POST = withBodyLimit(async function POST(req: NextRequest) {
@@ -58,6 +66,10 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
   // Le cache est la source de lecture du moteur : il doit voir le cours neuf
   // AVANT que l'interface ne bascule dessus.
   await reloadCourses();
+  // Son schéma aussi, amorcé ici une fois. Sinon, les requêtes simultanées de /sources l'amorcent chacune
+  // à son tour, et une amorce rejouée pendant que le dépôt d'annale tient sa transaction bloque le cours
+  // sans fin (tests/cours-neuf-schema-pret.test.ts).
+  await runWithCourse(row.id, () => q.all("SELECT 1"));
   const created = listCoursesOf(u).find((c) => c.id === row.id);
   void trackLoopsEvent({ userId: u }, "course_created", { courseId: row.id }).catch(() => {});
   trackServerEvent("course_created", u, { via: "web" });

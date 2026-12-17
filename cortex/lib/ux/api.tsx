@@ -63,8 +63,10 @@ function storedCourse(): string | null {
 }
 
 type CourseCtx = {
-  /** Cours du compte connecté (vide tant que la liste n'est pas chargée). */
+  /** Cours du compte connecté qu'on peut choisir, sans les archivés (vide tant que la liste n'est pas chargée). */
   courses: CourseInfo[];
+  /** Cours archivés : jamais sélectionnables, montrés à part dans la page des cours pour les désarchiver. */
+  archived: CourseInfo[];
   /** Cours courant, "" si le compte n'en a aucun. */
   courseId: string;
   course: CourseInfo | null;
@@ -83,6 +85,7 @@ const Ctx = createContext<CourseCtx | null>(null);
 export function CourseProvider({ children }: { children: React.ReactNode }) {
   const t = useTranslations("api");
   const [courses, setCourses] = useState<CourseInfo[]>([]);
+  const [archived, setArchived] = useState<CourseInfo[]>([]);
   const [courseId, setId] = useState("");
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,9 +104,12 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch("/api/courses");
         if (!res.ok) throw new Error(t("httpError", { status: res.status }));
-        const data = (await res.json()) as { courses?: CourseInfo[] };
+        // `courses` ne contient jamais d'archivé (app/api/courses) : un cours archivé n'est donc ni choisi
+        // par défaut, ni repris de l'URL ou du stockage local, ni sélectionnable.
+        const data = (await res.json()) as { courses?: CourseInfo[]; archived?: CourseInfo[] };
         const list = data.courses ?? [];
         setCourses(list);
+        setArchived(data.archived ?? []);
         setError(null);
         const next = pick(list, select);
         setId(next);
@@ -141,6 +147,7 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<CourseCtx>(
     () => ({
       courses,
+      archived,
       courseId,
       course: courses.find((c) => c.id === courseId) ?? null,
       ready,
@@ -152,7 +159,7 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
         return load(select);
       },
     }),
-    [courses, courseId, ready, error, setCourseId, load]
+    [courses, archived, courseId, ready, error, setCourseId, load]
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

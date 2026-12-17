@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "CORTEX_LLM_TEST_AUTH=1 QCM_FACTS=0 tsx --test tests/*.test.ts",
+    "ci:local": "nice -n 10 bash scripts/ci-local.sh",
     "regression": "tsx scripts/regression-cs202.ts",
     "ingest": "tsx scripts/ingest.ts",
     "prepare:course": "tsx scripts/prepare.ts",

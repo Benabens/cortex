@@ -43,14 +43,18 @@ const listOf = (courses: CourseConfig[]) => clip(courses.map((c) => `${courseLab
  * un morceau du nom ou du code (« enjeux mondiaux », « machine learning ») — accents, casse,
  * espaces et tirets ignorés. Plusieurs cours au même rang : on demande lequel au lieu d'en
  * prendre un au hasard (deux cours au même code se créaient avant le 22/11).
+ * Un cours archivé (16/12) n'est ni choisi d'office, ni trouvé par un morceau de nom, ni proposé : il reste joignable
+ * par une référence exacte (id, code, nom complet).
  */
 function findCourse(userId: string, ref: string | undefined): CourseConfig {
   const mine = listCoursesOf(userId);
+  const active = mine.filter((c) => !c.archived);
   const wanted = ref?.trim();
   if (!wanted) {
-    if (mine.length === 1) return mine[0];
+    if (active.length === 1) return active[0];
     if (!mine.length) throw new ToolError("not_found", "This account has no courses. Create a course in Cortex and import the student’s materials.");
-    throw new ToolError("invalid_input", `This account has ${mine.length} courses. Specify one with “course”: ${listOf(mine)}.`);
+    if (!active.length) throw new ToolError("invalid_input", "All the courses of this account are archived. Specify one with “course” (list_courses with include_archived gives them).");
+    throw new ToolError("invalid_input", `This account has ${active.length} courses. Specify one with “course”: ${listOf(active)}.`);
   }
   const r = norm(wanted);
   const tiers: CourseConfig[][] = [
@@ -58,7 +62,7 @@ function findCourse(userId: string, ref: string | undefined): CourseConfig {
     // r vide (« - ») : ne désigne aucun cours, pas tous ceux sans code.
     r ? mine.filter((c) => norm(c.examCode) === r || norm(c.short) === r) : [],
     r ? mine.filter((c) => norm(c.name) === r) : [],
-    r.length >= 3 ? mine.filter((c) => norm(c.name).includes(r) || norm(c.examCode).includes(r)) : [],
+    r.length >= 3 ? active.filter((c) => norm(c.name).includes(r) || norm(c.examCode).includes(r)) : [],
   ];
   const tier = tiers.find((t) => t.length > 0) ?? [];
   if (tier.length > 1) {
@@ -67,7 +71,7 @@ function findCourse(userId: string, ref: string | undefined): CourseConfig {
   const hit = tier[0];
   // Défense en profondeur : la liste est déjà celle du compte.
   if (!hit || !ownsCourse(userId, hit.id)) {
-    const known = mine.length ? ` The account’s courses: ${listOf(mine)}.` : " This account has no courses.";
+    const known = active.length ? ` The account’s courses: ${listOf(active)}.` : mine.length ? " All its courses are archived." : " This account has no courses.";
     throw new ToolError("not_found", `No course named “${clip(wanted, 80)}” was found in this account.${known}`);
   }
   return hit;
