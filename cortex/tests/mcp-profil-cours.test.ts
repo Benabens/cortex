@@ -17,7 +17,9 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-profil-cours-"));
 const ENV: Record<string, string> = {
   CORTEX_DATA_DIR: DATA_DIR, DB_DRIVER: "postgres", DATABASE_URL: "pglite://memory", MCP_ENABLED: "1", AUTH_URL: "https://cortex.test",
-  LLM_BASE_URL: "http://127.0.0.1:9/v1",
+  // Un texte libre de format déclenche sa conversion (tests/format-libre-cours) : ici le fournisseur est
+  // injoignable (port 9), la conversion échoue tout de suite et le texte reste. Jamais la CLI claude.
+  LLM_PROVIDER: "anthropic", LLM_API_KEY: "sk-ant-test", LLM_MAX_RETRIES: "0", LLM_BASE_URL: "http://127.0.0.1:9",
 };
 Object.assign(process.env, ENV);
 
@@ -201,6 +203,42 @@ test("update_course : archiver retire le cours de list_courses et du point du se
   assert.equal(out<UpdatedCourse>(await call(bob, "update_course", { course: "CH-110", archived: false })).archived, false);
   assert.ok(out<Listed>(await call(bob, "list_courses")).courses.some((c) => c.id === id));
   assert.equal(await inOverview(), true);
+});
+
+test("start_session sans cours : un cours archivé n'est ni listé ni proposé au choix (réponse de Ben du 16/12)", async () => {
+  const kept = out<{ course: { id: string } }>(await call(bob, "create_course", { name: "Thermodynamique", code: "PHYS-105" })).course.id;
+  const id = out<{ course: { id: string } }>(await call(bob, "create_course", { name: "Optique", code: "PHYS-210" })).course.id;
+  out(await call(bob, "update_course", { course: id, archived: true }));
+  type Session = { courses: Array<{ course: { id: string } }>; next_step: string };
+  const s = out<Session>(await call(bob, "start_session", { role: "lecture" }));
+  assert.ok(s.courses.some((c) => c.course.id === kept));
+  assert.ok(!s.courses.some((c) => c.course.id === id), "l'archivé n'est pas dans la liste des cours");
+  assert.match(s.next_step, /PHYS-105/);
+  assert.doesNotMatch(s.next_step, /PHYS-210/, "ni dans les cours à choisir");
+  out(await call(bob, "update_course", { course: id, archived: false }));
+  assert.match(out<Session>(await call(bob, "start_session", { role: "lecture" })).next_step, /PHYS-210/);
+});
+
+test("outil sans « course » : le cours actif est choisi seul, un archivé n'est ni choisi ni proposé, mais reste joignable par son id ou son code", async () => {
+  const GUS = "usr_gus_archives";
+  const { authRun } = await import("../db/auth-store");
+  await authRun(`INSERT INTO users (id, email, name) VALUES (?,?,?)`, GUS, "gus.archives@example.com", "Gus");
+  const gus = await mcp(GUS);
+  try {
+    const kept = out<{ course: { id: string } }>(await call(gus, "create_course", { name: "Mécanique des fluides", code: "ME-201" })).course.id;
+    const gone = out<{ course: { id: string } }>(await call(gus, "create_course", { name: "Mécanique quantique", code: "PHYS-311" })).course.id;
+    out(await call(gus, "update_course", { course: gone, archived: true }));
+    type Weak = { course: { id: string } };
+    assert.equal(out<Weak>(await call(gus, "get_weak_points")).course.id, kept, "seul cours actif : choisi sans « course »");
+    assert.equal(out<Weak>(await call(gus, "get_weak_points", { course: "mécanique" })).course.id, kept, "un morceau du nom ne bute pas sur l'archivé");
+    assert.equal(out<Weak>(await call(gus, "get_weak_points", { course: "PHYS-311" })).course.id, gone, "l'archivé reste joignable par son code");
+    assert.equal(out<Weak>(await call(gus, "get_weak_points", { course: gone })).course.id, gone, "et par son id");
+    const missing = await call(gus, "get_weak_points", { course: "chimie" });
+    assert.equal(missing.isError, true);
+    assert.doesNotMatch(missing.content?.[0]?.text ?? "", /PHYS-311/, "l'archivé n'est pas proposé");
+  } finally {
+    await gus.close();
+  }
 });
 
 const fieldValue = async (client: Client, key: string) => (await fieldsOf(client)).find((f) => f.key === key);

@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { ensureCoursesLoaded, listCoursesOf } from "@/lib/courses";
+import { activeCoursesOf, ensureCoursesLoaded, listCoursesOf } from "@/lib/courses";
 import { daysUntil } from "../content";
 import { defineTool, READ_ONLY_HINTS } from "../tool";
 
@@ -32,7 +32,7 @@ export default defineTool({
   output,
   async run(args, ctx) {
     await ensureCoursesLoaded();
-    const courses = listCoursesOf(ctx.principal.userId).filter((c) => args.include_archived || !c.archived).map((c) => ({
+    const courses = (args.include_archived ? listCoursesOf : activeCoursesOf)(ctx.principal.userId).map((c) => ({
       id: c.id,
       code: c.examCode || c.short,
       name: c.name,

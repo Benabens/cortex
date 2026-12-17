@@ -8,6 +8,7 @@ import { activeJob, costForJob } from "@/lib/jobs";
 import { log } from "@/lib/metrics";
 import { redactMessage } from "@/lib/observability";
 import { errorText } from "@/lib/i18n/user-error";
+import { structureFormatNotes } from "@/lib/method/format-note";
 import { TARGET_SOURCES, TargetEmptyError, withTargetFocus } from "@/lib/method/targets";
 import { clip } from "../content";
 import { courseLabel } from "../courses";
@@ -83,11 +84,22 @@ export default defineTool({
       }
       // Format du cours (annales > déclaré > exemples officiels > infos de cours), jamais déduit du focus.
       // Un format demandé pour CET examen l'emporte, annales comprises : le format du cours n'est qu'un défaut.
-      const course = await resolveExamFormat();
+      let course = await resolveExamFormat();
       const asked = args.format === "mcq" ? "qcm" as const : args.format === "written" ? "exercises" as const : args.format === "composite" ? "composite" as const : null;
       // Même résolution que la route web (lib/generation mockExamJob) : même plan, même job, même prix.
       // Le worker et le pré-check relisent la demande dans la cible du job (sinon ils reviendraient au format du cours).
-      const { format, plan, jobType, target, count } = await mockExamJob({ count: args.exercise_count, focus: focus ?? undefined, asked });
+      const jobFor = () => mockExamJob({ count: args.exercise_count, focus: focus ?? undefined, asked });
+      let job = await jobFor();
+      // Format libre de la fiche resté en attente (panne, migration à la lecture) : converti au moment où le générateur
+      // en a besoin plutôt que de répondre format_required (lib/method/format-note ; un appel au plus, déjà fait sinon).
+      if (job.plan.generator === "none" && c.examFormatNote && !c.examFormat) {
+        const done = await structureFormatNotes(ctx.principal.userId);
+        if (done.some((o) => o.course === c.id && o.format)) {
+          course = await resolveExamFormat();
+          job = await jobFor();
+        }
+      }
+      const { format, plan, jobType, target, count } = job;
       if (plan.generator === "none") {
         reportFormatRequired("mcp");
         throw new ToolError("format_required", "The course materials do not specify the exam format. Ask the student whether it uses multiple-choice questions, exercises, an essay, or an oral exam, then record it with set_exam_format (kind, question_count, duration_min, language), or pass “format” for this exam only.");

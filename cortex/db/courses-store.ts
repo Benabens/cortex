@@ -217,6 +217,34 @@ export async function updateCourseRow(id: string, ownerUserId: string, patch: Co
   return rows.length;
 }
 
+/**
+ * Textes libres de format écrits par la fiche (`exam_format_note`) sur les cours de ce compte qui n'ont pas de
+ * format structuré : la colonne brute, pour une écriture gardée par writeNoteFormat.
+ */
+export async function pendingFormatNotes(ownerUserId: string): Promise<Array<{ id: string; note: string }>> {
+  return authAll<{ id: string; note: string }>(
+    `SELECT id, exam_format_note AS note FROM courses WHERE owner_user_id = ? AND exam_format IS NULL AND exam_format_note IS NOT NULL ORDER BY id`,
+    ownerUserId,
+  );
+}
+
+/**
+ * Écrit sur le cours ce qu'a donné son texte libre de format (lib/method/format-note), SEULEMENT s'il n'a
+ * toujours pas de format structuré et que ce texte n'a pas changé pendant l'appel au modèle : un format posé
+ * entre-temps (app, update_course, set_exam_format, nouveau texte) l'emporte. Rend 1 si la ligne est écrite.
+ */
+export async function writeNoteFormat(id: string, ownerUserId: string, note: string, patch: Pick<CoursePatch, "exam_format" | "exam_format_note">): Promise<number> {
+  const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
+  if (!entries.length) return 0;
+  const rows = await authAll<{ id: string }>(
+    `UPDATE courses SET ${entries.map(([k]) => `${k} = ?`).join(", ")}
+     WHERE id = ? AND owner_user_id = ? AND exam_format IS NULL AND exam_format_note = ? RETURNING id`,
+    ...entries.map(([, v]) => v as string | null), id, ownerUserId, note,
+  );
+  if (rows.length) await touchCourses();
+  return rows.length;
+}
+
 export async function deleteCourseRow(id: string, ownerUserId: string): Promise<number> {
   const rows = await authAll<{ id: string }>(
     `DELETE FROM courses WHERE id = ? AND owner_user_id = ? RETURNING id`,

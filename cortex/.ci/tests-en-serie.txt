@@ -1,0 +1,5 @@
+tests/method-agents.test.ts
+tests/llm-inflight-usage.test.ts
+tests/pyodide-sandbox.test.ts
+tests/format-detection.test.ts
+tests/format-robuste.test.ts

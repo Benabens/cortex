@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { listCoursesOf } from "@/lib/courses";
+import { activeCoursesOf } from "@/lib/courses";
 import { getProfile, profileCoursesFor, profileSummary } from "@/lib/method/profile";
 import { PLAYBOOK_VERSION, ROLES, nightTaskText, playbookFor, presetFor, type Role } from "@/lib/method/playbook";
 import { appReadsFolder, appReadsFolderOf, syncOnlyFor } from "@/lib/method/local-reads";
@@ -38,7 +38,7 @@ const output = z.object({
   to_pull: z.array(z.object({ path: z.string(), updated_at: z.string() })).describe("Files to fetch with get_course_file and write locally before anything else."),
   to_pull_total: z.number(),
   courses: z.array(z.object({ course: courseRef, files: z.number(), last_copy: z.string().nullable(), app_reads_folder: z.string().nullable(), sync_only: syncOnly }))
-    .describe("All the student's courses with their notes (roles without a course); app_reads_folder and sync_only as below, per course."),
+    .describe("The student's courses with their notes, archived ones left out (roles without a course); app_reads_folder and sync_only as below, per course."),
   app_reads_folder: z.string().nullable().describe(
     "UTC date the Cortex web app last read this course's folder directly on the student's computer, within the last 7 days (null otherwise, " +
     "and always null without a course: see courses). When set, the app displays the local notes itself: push only the files of sync_only " +
@@ -96,7 +96,7 @@ export default defineTool({
         next_step: profileEmpty && !onboarding
           ? "The student profile is empty: start the onboarding (start_session with role onboarding)."
           : role === "lecture" || role === "exercises" || role === "preparer"
-            ? `Ask which course to work on (${listCoursesOf(ctx.principal.userId).map((c) => c.examCode || c.id).slice(0, 12).join(", ")}), then call start_session again with it.`
+            ? `Ask which course to work on (${activeCoursesOf(ctx.principal.userId).map((c) => c.examCode || c.id).slice(0, 12).join(", ")}), then call start_session again with it.`
             : "Follow the instructions of the role.",
       };
     }

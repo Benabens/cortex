@@ -26,13 +26,19 @@ Un cours de la fiche qui désigne un cours Cortex, par son id (le code est accep
 Propriétés du cours, jamais de la fiche : la fiche d'un cours relié les montre telles que le cours les porte.
 _À éviter_ : date de la fiche, copie de la date
 
+**Format déclaré** / **Format libre** :
+Le format déclaré est structuré (genre, nombre de questions, durée…) et c'est lui que suit le générateur. Le format
+libre est le texte qu'une fiche écrit pour un cours relié : sans format déclaré, il est converti une fois en format
+structuré (et gardé comme trace) ; un format déclaré l'emporte toujours.
+
 **Statut d'un cours de la fiche** :
 inscrit (`enrolled`), auditeur sans examen (`audit`), abandonné (`dropped`) ou terminé (`completed`, l'examen est
 passé et la note finale connue).
 
 **Cours archivé** :
-Un cours que l'étudiant a mis de côté : absent de la liste des cours et du point du semestre, toujours joignable par
-son id ou son code, réversible.
+Un cours que l'étudiant a mis de côté : absent de partout où l'on choisit un cours (sélecteur et page des cours de
+l'app, liste des cours, point du semestre), toujours joignable par son id ou son code, réversible (section
+« Archivés » de la page des cours, `update_course`).
 _À éviter_ : cours supprimé
 
 ### Séries et exercices

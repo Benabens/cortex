@@ -24,7 +24,8 @@ export default defineTool({
     `courses.COURSE.status is ${COURSE_STATUS_LIST} (audit: followed without exam; completed: the exam is behind, with its final_grade); ` +
     "courses.COURSE.cortex_course links the course to a Cortex course: give its id or its code (list_courses), it is stored as the id; " +
     "unknown when the Cortex course does not exist yet. Once linked, courses.COURSE.exam.date (YYYY-MM-DD) and exam.format are stored on the " +
-    "Cortex course itself, the single source the app and update_course also change: the profile shows the course's values. Free of credits; part of the Pro plan.",
+    "Cortex course itself, the single source the app and update_course also change: the profile shows the course's values. " +
+    "Without a declared format, a free-text exam.format becomes the format generate_mock_exam follows. Free of credits; part of the Pro plan.",
   kind: "write",
   // Remplace ou efface des champs de la fiche : destructif au sens MCP, rejouable à l'identique.
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
