@@ -44,6 +44,6 @@ test("examen payé 12 crédits qui tombe sur un format QCM : un QCM standard ent
 
 test("CGV : la version par défaut est celle du 07/12/2026", async () => {
   const { termsVersion } = await import("../lib/legal");
-  assert.equal(termsVersion({}), "2026-12-07");
+  assert.equal(termsVersion({}), "2026-12-24");
   assert.equal(termsVersion({ LEGAL_TERMS_VERSION: "2026-11-25" }), "2026-11-25", "la variable Railway prime toujours");
 });

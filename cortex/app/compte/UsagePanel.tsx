@@ -9,6 +9,8 @@ import { watchPageRestore } from "@/lib/ux/bfcache";
 import { cn } from "@/lib/ux/cn";
 import { useLocale, useTranslations } from "use-intl/react";
 import { useFmt } from "@/lib/i18n/use-fmt";
+import type { UsageAccount, UsageHistory } from "@/lib/billing/usage-history";
+import { UsageBalanceView, UsageHistoryList } from "./UsageAccount";
 
 /**
  * MON USAGE — ce qu'on peut encore lancer, type par type, et chaque limite qui
@@ -104,14 +106,17 @@ export function UsageView({ data }: { data: UsageLimits }) {
   );
 }
 
+/** GET /api/usage sans `kind` : limites + solde séparé + première page de l'historique. */
+type UsagePayload = UsageLimits & { account?: UsageAccount; history?: UsageHistory | null };
+
 export function UsagePanel() {
   const t = useTranslations("account.usage");
-  const [data, setData] = useState<UsageLimits | null>(null);
+  const [data, setData] = useState<UsagePayload | null>(null);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(() => {
     fetch("/api/usage", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<UsageLimits>) : Promise.reject(new Error(String(r.status)))))
+      .then((r) => (r.ok ? (r.json() as Promise<UsagePayload>) : Promise.reject(new Error(String(r.status)))))
       .then((d) => { setData(d); setFailed(false); })
       .catch(() => setFailed(true));
   }, []);
@@ -138,7 +143,11 @@ export function UsagePanel() {
       {failed ? (
         <Panel className="px-5 py-4 text-[0.85rem] text-ink-2">{t("failed")}</Panel>
       ) : data ? (
-        <UsageView data={data} />
+        <>
+          {data.account && <UsageBalanceView account={data.account} />}
+          <UsageView data={data} />
+          {data.history && data.account?.billing && !data.account.owner && <UsageHistoryList first={data.history} />}
+        </>
       ) : (
         <div className="skeleton h-40 rounded-lg" role="status" aria-busy="true" aria-label={t("loading")} />
       )}

@@ -14,6 +14,7 @@ import { apiPost, useCourse, useJob, findActiveJob, JOB_ACTIVE, jobEnd, asText, 
 import type { PlanExam, PlanQcm } from "@/lib/ux/exams";
 import { cn } from "@/lib/ux/cn";
 import { PaywallNotice } from "@/components/billing/PaywallNotice";
+import type { Shortfall } from "@/lib/billing/shortfall";
 import { UsageLine, useLaunchUsage } from "@/components/billing/UsageIndicator";
 import { useTranslations } from "use-intl/react";
 import { Segmented } from "@/components/ui/Segmented";
@@ -63,7 +64,7 @@ export function ExamComposer({ plan, onGenerated }: { plan: PlanQcm | PlanExam; 
 
   const [jobId, setJobId] = useState<number | null>(null);
   const [launching, setLaunching] = useState(false);
-  const [genError, setGenError] = useState<{ message: string; command?: string; paywall?: boolean; code?: string | null } | null>(null);
+  const [genError, setGenError] = useState<{ message: string; command?: string; paywall?: boolean; code?: string | null; shortfall?: Shortfall | null } | null>(null);
   const [doneMsg, setDoneMsg] = useState<string | null>(null);
   const [canceledMsg, setCanceledMsg] = useState<string | null>(null);
   const [doneHref, setDoneHref] = useState<string | null>(null);
@@ -151,7 +152,10 @@ export function ExamComposer({ plan, onGenerated }: { plan: PlanQcm | PlanExam; 
         message: engineCode(err.code) ? err.message : engineDown(err) ? t("llmUnavailable", { error: err.message }) : err.message || t("startFailed"),
         paywall: err.status === 402,
         code: err.code,
+        shortfall: err.shortfall ?? null,
       });
+      // Le solde a bougé (autre onglet) : l'indicateur relit le verdict.
+      if (err.status === 402) refreshUsage();
     } finally {
       setLaunching(false);
     }
@@ -272,7 +276,8 @@ export function ExamComposer({ plan, onGenerated }: { plan: PlanQcm | PlanExam; 
           )}
         </div>
         {!running && <UsageLine usage={launch.usage} now={launch.now} className="mt-3" />}
-        {genError && (
+        {/* Refus pour solde : l'encart dit ce qui manque, la phrase brute (avec son lien) n'apparaît pas. */}
+        {genError && !genError.shortfall && (
           <div role="alert" className="mt-3 flex items-start gap-2.5 rounded-lg border border-[color-mix(in_oklch,var(--color-danger)_38%,transparent)] bg-[color-mix(in_oklch,var(--color-danger)_8%,transparent)] p-3 text-[0.84rem] leading-relaxed text-ink-2">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger-hi" strokeWidth={2} />
             <span>
@@ -281,7 +286,8 @@ export function ExamComposer({ plan, onGenerated }: { plan: PlanQcm | PlanExam; 
             </span>
           </div>
         )}
-        {genError?.paywall && <div className="mt-3"><PaywallNotice credits={isQcm ? 1 : 2} code={genError.code} /></div>}
+        {/* Refus au clic (solde changé ailleurs) ; dès que l'indicateur sous le bouton bloque lui aussi, un seul encart. */}
+        {genError?.shortfall && (running || launch.allowed) && <div className="mt-3"><PaywallNotice shortfall={genError.shortfall} code={genError.code} /></div>}
       </Panel>
 
       {/* Format détecté (réel) */}

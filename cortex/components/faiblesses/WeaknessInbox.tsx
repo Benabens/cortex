@@ -7,7 +7,10 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Segmented, type SegmentedOption } from "@/components/ui/Segmented";
 import { SeverityMeter } from "@/components/viz/SeverityMeter";
-import { apiPost, useCourse, type ApiError, engineDown } from "@/lib/ux/api";
+import { apiPost, apiErrorFromBody, useCourse, type ApiError, engineDown } from "@/lib/ux/api";
+import { UsageLine, useLaunchUsage } from "@/components/billing/UsageIndicator";
+import { PaywallNotice } from "@/components/billing/PaywallNotice";
+import type { Shortfall } from "@/lib/billing/shortfall";
 import { sevOf, type MineResp, type MinedItem } from "@/lib/ux/weaknesses";
 import { cn } from "@/lib/ux/cn";
 import { useTranslations } from "use-intl/react";
@@ -55,7 +58,9 @@ export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
   const [mined, setMined] = useState<MinedItem[] | null>(null);
   const [note, setNote] = useState<string | null>(null); // note d'info (ex. « aucune lacune détectée »)
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
-  const [error, setError] = useState<{ offline: boolean; message: string } | null>(null);
+  const [error, setError] = useState<{ offline: boolean; message: string; shortfall?: Shortfall | null } | null>(null);
+  // Analyse d'un texte ou d'un PDF : une aide payante (assistCall, même tarif qu'une vérification), annoncée sous le bouton.
+  const assist = useLaunchUsage("check");
 
   // Aperçu d'image : object URL dérivé du fichier, révoqué quand il change (pas de fuite mémoire).
   const preview = useMemo(() => (file && !isPdf(file) ? URL.createObjectURL(file) : null), [file]);
@@ -115,7 +120,7 @@ export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
     form.append("severity", String(sev));
     const res = await fetch(`/api/weaknesses/mine?course=${encodeURIComponent(courseId)}`, { method: "POST", body: form });
     const body = await res.json().catch(() => null);
-    if (!res.ok) throw { status: res.status, message: body?.error ?? t("httpError", { status: res.status }), code: typeof body?.code === "string" ? body.code : null, params: body?.params } as ApiError;
+    if (!res.ok) throw apiErrorFromBody(res.status, t("httpError", { status: res.status }), body);
     showMined(body as MineResp);
   };
 
@@ -141,11 +146,16 @@ export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
           engineDown(err)
             ? t("llmUnavailable")
             : err.message || t("addFailed"),
+        shortfall: err.shortfall ?? null,
       });
+      if (err.shortfall) assist.refresh();
     } finally {
       setBusy(false);
     }
   };
+
+  // Ce que « Ajouter » lancera : l'analyse (payante) d'un PDF ou d'un long texte, sinon un ajout direct.
+  const willMine = file ? isPdf(file) : text.trim().length >= MIN_MINE_CHARS;
 
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     for (const it of Array.from(e.clipboardData?.items ?? [])) {
@@ -260,6 +270,10 @@ export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
           {busy ? t("adding") : t("add")}
         </Button>
       </div>
+      {/* Seule l'analyse est payante (une note ou une capture s'ajoutent gratuitement) : son coût, ou l'encart si le solde manque. */}
+      {willMine && !busy && !error?.shortfall && assist.usage && (
+        <UsageLine usage={{ ...assist.usage, remaining: null }} now={assist.now} className="mt-2 text-right" />
+      )}
 
       {savedMsg && (
         <p className="mt-3 inline-flex items-center gap-1.5 text-[0.82rem] text-emerald-hi" aria-live="polite">
@@ -267,7 +281,8 @@ export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
         </p>
       )}
       {note && <p className="mt-3 text-[0.82rem] text-ink-3" aria-live="polite">{note}</p>}
-      {error && (
+      {error?.shortfall && <PaywallNotice shortfall={error.shortfall} className="mt-3" />}
+      {error && !error.shortfall && (
         <div
           role="alert"
           className={cn(

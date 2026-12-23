@@ -32,7 +32,7 @@ export default defineTool({
     "reviews, error log, cheat sheet, box, dissected past exam, commented solution): its path and YAML header in the course folder, its " +
     "template, and the material from Cortex (course passages, exercise statements, top of the error log, the student's fiches). You write " +
     "the page in the student's folder, then sync_course; a cheat sheet then goes to render_cheat_sheet for its PDF. A solution is included " +
-    "only for an exercise already solved or revealed. Free of credits, read-only; part of the Pro plan.",
+    "only for an exercise already solved or revealed. Free of credits, read-only; part of the method (Pro plan or lifetime access).",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "buildRevisionPage",

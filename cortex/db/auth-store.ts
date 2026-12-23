@@ -287,6 +287,19 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       event_id TEXT PRIMARY KEY,
       created_at TEXT NOT NULL
     )`,
+    // Droits permanents (lib/billing/entitlements) : la méthode achetée à vie (16/12/2026), ou accordée à la main.
+    `CREATE TABLE IF NOT EXISTS entitlements (
+      user_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      source TEXT NOT NULL,
+      stripe_ref TEXT,
+      payment_intent TEXT,
+      granted_at TEXT NOT NULL,
+      revoked_at TEXT,
+      revoked_why TEXT,
+      PRIMARY KEY (user_id, kind)
+    )`,
+    `CREATE INDEX IF NOT EXISTS entitlements_pi_idx ON entitlements (payment_intent)`,
     // Taille de l'index (texte extrait) de chaque cours d'un compte, relevée à chaque ingestion :
     // borne le quota d'index d'un compte gratuit, dont les originaux ne restent pas (lib/originals).
     `CREATE TABLE IF NOT EXISTS index_usage (
@@ -727,6 +740,18 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       event_id text PRIMARY KEY,
       created_at text NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS public.entitlements (
+      user_id text NOT NULL,
+      kind text NOT NULL,
+      source text NOT NULL,
+      stripe_ref text,
+      payment_intent text,
+      granted_at text NOT NULL,
+      revoked_at text,
+      revoked_why text,
+      PRIMARY KEY (user_id, kind)
+    )`,
+    `CREATE INDEX IF NOT EXISTS entitlements_pi_idx ON public.entitlements (payment_intent)`,
     `CREATE TABLE IF NOT EXISTS public.index_usage (
       user_id text NOT NULL,
       course text NOT NULL,
@@ -1011,6 +1036,9 @@ const GEN_EVENTS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   // Canal du lancement : 'web' (l'app) ou 'mcp' (un assistant par le connecteur, lib/analytics/channel).
   // NULL : ligne d'avant.
   { name: "via", sqlite: "TEXT", pg: "text" },
+  // Client OAuth du connecteur quand via = 'mcp' (oauth_clients.client_id) : la page Usage dit
+  // « Claude » ou « ChatGPT ». NULL : lancé depuis l'app, ou ligne d'avant.
+  { name: "client", sqlite: "TEXT", pg: "text" },
 ];
 const STRIPE_PURCHASE_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "livemode", sqlite: "INTEGER", pg: "integer" },

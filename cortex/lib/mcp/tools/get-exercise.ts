@@ -23,7 +23,7 @@ export default defineTool({
   description:
     "Returns the statement of one exercise of a sheet stored on Cortex, without its solution, plus the list of exercises of the sheet and the " +
     "attempts recorded so far. The official solution, when uploaded, stays on Cortex: get_hint and check_answer (with sheet and exercise) use it " +
-    "server-side, and reveal_solution shows it once an attempt is recorded. Free of credits, read-only; part of the Pro plan.",
+    "server-side, and reveal_solution shows it once an attempt is recorded. Free of credits, read-only; part of the method (Pro plan or lifetime access).",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "getExercise",

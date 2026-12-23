@@ -6,11 +6,13 @@ import styles from "@/app/secondary.module.css";
 import { OWNER_USER } from "@/db/context";
 import { FolderTree } from "@/components/method/FolderTree";
 import { InstallBox } from "@/components/method/InstallBox";
+import { LifetimeAccessNote, MethodPaywall } from "@/components/method/MethodPaywall";
 import { Button } from "@/components/ui/Button";
 import { ensureCoursesLoaded } from "@/lib/courses";
 import { fmt } from "@/lib/i18n/format";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { methodAccess } from "@/lib/method/access";
+import { lifetimeOfferPriceNow } from "@/lib/method/offer";
 import { loadInstallState, type InstallState } from "@/lib/method/install-state";
 import { mcpUrl } from "@/lib/mcp/identity";
 import { issuerFor } from "@/lib/oauth/config";
@@ -89,6 +91,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     state = await loadInstallState(userId);
   }
   const install: Tr = (key, values) => t(`install.${key}`, values);
+  const paywall: Tr = (key, values) => t(`paywall.${key}`, values);
+  // Le prix de l'achat unique vient de l'offre (Stripe), jamais d'un texte : absent → seul le choix Pro.
+  const lifetime = access.allowed ? null : await lifetimeOfferPriceNow();
+  const lifetimePrice = lifetime ? f.price(lifetime.amount, lifetime.currency) : null;
 
   const body = (
     <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,23rem)] lg:items-start lg:gap-12">
@@ -109,6 +115,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <p className="mt-3 max-w-[65ch] text-[1rem] leading-relaxed text-ink-2 [text-wrap:pretty]">{t("lead")}</p>
         <p className="mt-3 max-w-[65ch] text-[0.95rem] leading-relaxed text-ink-2 [text-wrap:pretty]">{t("idea.notTool")}</p>
         <p className="mt-3 max-w-[65ch] text-[0.95rem] leading-relaxed text-ink-1 [text-wrap:pretty]">{t("idea.noExtra")}</p>
+        {access.reason === "purchase" && <LifetimeAccessNote t={paywall} />}
       </div>
       {access.allowed ? body : (
         <div className="relative">
@@ -117,9 +124,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </div>
           <section aria-labelledby="lock-title" className="d2-card absolute inset-x-0 top-6 mx-auto flex w-[min(100%,28rem)] flex-col items-start gap-3 p-6">
             <Lock className="size-5 text-ink-3" strokeWidth={2} aria-hidden="true" />
-            <h2 id="lock-title" className="text-lg font-semibold text-ink-1">{t("lock.title")}</h2>
-            <p className="text-[0.9rem] leading-relaxed text-ink-2">{t("lock.body")}</p>
-            <Button variant="primary" href="/compte">{t("lock.cta")}</Button>
+            <h2 id="lock-title" className="text-lg font-semibold text-ink-1">{t(lifetimePrice ? "lock.titleOffer" : "lock.title")}</h2>
+            <p className="text-[0.9rem] leading-relaxed text-ink-2">{t(lifetimePrice ? "lock.bodyOffer" : "lock.body")}</p>
+            {lifetimePrice ? <MethodPaywall t={paywall} price={lifetimePrice} /> : <Button variant="primary" href="/compte">{t("lock.cta")}</Button>}
           </section>
         </div>
       )}

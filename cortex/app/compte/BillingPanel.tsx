@@ -28,8 +28,8 @@ const LEDGER_REASON_CODES = new Set(["signup", "admin_grant"] as const);
 type LedgerReasonCode = "signup" | "admin_grant";
 
 type Offer = {
-  plan: "pro_monthly" | "pro_yearly" | "credits_40" | "credits_10";
-  kind: "subscription" | "pack";
+  plan: "pro_monthly" | "pro_yearly" | "credits_40" | "credits_10" | "methode_lifetime";
+  kind: "subscription" | "pack" | "lifetime";
   label: string;
   credits: number;
   interval: "month" | "year" | null;
@@ -71,6 +71,8 @@ type Billing = {
   /** Paiements encaissés du compte (lib/billing/invoices), facture PDF de chacun à la demande. */
   payments?: AccountPayment[];
   offers: Offer[];
+  /** La méthode achetée à vie (lib/billing/entitlements) : son offre ne se rachète pas. */
+  methode?: boolean;
 };
 
 /** Montant en français : « 14,90 € », « 149 € » (pas de décimales inutiles), « 9 € ». */
@@ -209,6 +211,15 @@ export type BillingViewProps = {
 /** Rendu PUR de l'écran à partir des données — testé état par état sans navigateur. */
 export function BillingView({ data, busy, actionError, retour, onRefresh, onAcceptTerms, onCheckout, onPortal }: BillingViewProps) {
   const [consents, setConsents] = useState<Record<string, boolean>>({});
+  // Carte visée par l'ancre `#offre-<plan>` (liens des pages verrouillées) : on y défile et on la met en évidence.
+  const [focusPlan, setFocusPlan] = useState<string | null>(null);
+  useEffect(() => {
+    const m = /^#offre-(\w+)$/.exec(window.location.hash);
+    const el = m ? document.getElementById(`offre-${m[1]}`) : null;
+    if (!m || !el) return;
+    setFocusPlan(m[1]);
+    el.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, []);
   const t = useTranslations("account.billing");
   const tr = t; // la ligne d'historique s'appelle `t` dans le tableau
   const locale = useLocale();
@@ -242,6 +253,8 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
   const subLive = standing === "live";
   // Tant que Stripe tient l'abonnement pour vivant (même impayé), on n'en propose pas un second.
   const hasSub = standing !== "none";
+  // Pro en règle (comme lib/method/access) : la méthode est incluse, l'offre à vie n'a rien à vendre.
+  const proIncludesMethode = standing === "live" || standing === "renewing";
   const canceling = subLive && !!sub?.cancelsAtPeriodEnd;
   const canBuy = data.purchase.enabled && data.terms.accepted;
   const legalOk = !!(data.legal.terms && data.legal.refund);
@@ -355,16 +368,24 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
         <ul className="grid gap-3 p-4 md:grid-cols-2 2xl:grid-cols-4">
           {data.offers.map((o) => {
             const isSub = o.kind === "subscription";
+            const isLifetime = o.kind === "lifetime";
+            const owned = isLifetime && !!data.methode;
+            const included = isLifetime && !owned && proIncludesMethode;
+            // Méthode déjà à soi (achetée ou incluse dans le Pro) : ni consentement ni bouton d'achat.
+            const settled = owned || included;
             // `busy` couvre TOUTES les offres : pendant une redirection vers Stripe,
             // aucune autre ne doit pouvoir ouvrir une seconde session de paiement.
             const disabled = !canBuy || !consents[o.plan] || !!busy || (isSub && hasSub);
             return (
-              <li key={o.plan} className="flex min-w-0 flex-col gap-5 rounded-2xl border border-line bg-surface-2/40 p-5">
+              <li key={o.plan} id={`offre-${o.plan}`} className={cn("flex min-w-0 scroll-mt-24 flex-col gap-5 rounded-2xl border border-line p-5 transition-[background-color,box-shadow] duration-300", focusPlan === o.plan ? "bg-surface-2 ring-2 ring-accent/70" : "bg-surface-2/40")}>
                 <div className="min-w-0">
                   <div className="font-display text-xl font-semibold text-ink-1">{t.has(`plans.${o.plan}`) ? t(`plans.${o.plan}`) : o.label}</div>
                   <div className="mt-2 text-sm leading-relaxed text-ink-2">
-                    {isSub ? t("subscriptionOffer", { count: o.credits, formatted: f.number(o.credits) }) : t("packOffer", { count: o.credits, formatted: f.number(o.credits) })}
+                    {isSub ? t("subscriptionOffer", { count: o.credits, formatted: f.number(o.credits) })
+                      : isLifetime ? t("lifetimeOffer") : t("packOffer", { count: o.credits, formatted: f.number(o.credits) })}
                     {isSub && hasSub && <span>{t("alreadySubscribed")}</span>}
+                    {owned && <span>{t("alreadyOwned")}</span>}
+                    {included && <span>{t("includedInPro")}</span>}
                   </div>
                   {/* Conditions de reconduction, à côté du bouton et AVANT tout achat :
                       elles ne vivaient que dans le bloc « Gérer mon abonnement », invisible
@@ -374,24 +395,24 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
                       {t(o.interval === "year" ? "yearlyRenewal" : "monthlyRenewal")}
                     </div>
                   )}
-                  <label className="mt-4 flex max-w-xl items-start gap-3 rounded-xl bg-bg/40 p-3 text-xs leading-relaxed text-ink-2">
+                  {!settled && <label className="mt-4 flex max-w-xl items-start gap-3 rounded-xl bg-bg/40 p-3 text-xs leading-relaxed text-ink-2">
                     <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]" checked={!!consents[o.plan]}
                       disabled={!data.purchase.enabled || !!busy || (isSub && hasSub)}
                       onChange={(e) => setConsents((current) => ({ ...current, [o.plan]: e.target.checked }))} />
                     <span>
-                      {t(isSub ? "subscriptionConsent" : "packConsent")}
+                      {t(isSub ? "subscriptionConsent" : isLifetime ? "methodeConsent" : "packConsent")}
                       {/* Consentement juridique (L221-28 13°) : hors français, la version qui fait foi est montrée aussi. */}
                       {locale !== "fr" && (
                         <span className="mt-1 block text-ink-3">
-                          {t("consentBinding")} <q lang="fr">{frenchT(isSub ? "account.billing.subscriptionConsent" : "account.billing.packConsent")}</q>
+                          {t("consentBinding")} <q lang="fr">{frenchT(isSub ? "account.billing.subscriptionConsent" : isLifetime ? "account.billing.methodeConsent" : "account.billing.packConsent")}</q>
                         </span>
                       )}
                     </span>
-                  </label>
+                  </label>}
                 </div>
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-                  <span className={cn("text-lg font-semibold tabular-nums", o.price ? "text-ink-1" : "text-ink-4")}>{price(o.price, o.interval)}</span>
-                  <Button
+                  <span className={cn("text-lg font-semibold tabular-nums", o.price && !settled ? "text-ink-1" : "text-ink-4")}>{price(o.price, o.interval)}</span>
+                  {!settled && <Button
                     variant={isSub ? "primary" : "secondary"}
                     size="sm"
                     disabled={disabled || !o.price}
@@ -399,7 +420,7 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
                     onClick={() => onCheckout(o.plan)}
                   >
                     {t(isSub ? "subscribe" : "buy")}
-                  </Button>
+                  </Button>}
                 </div>
               </li>
             );
@@ -471,7 +492,7 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
                 {data.payments.map((p) => (
                   <tr key={p.id} className="text-ink-2">
                     <td className="whitespace-nowrap px-5 py-3 tabular-nums text-ink-3">{f.date(p.paidAt)}</td>
-                    <td className="px-2 py-3">{t(p.kind === "subscription" ? "paymentSubscription" : "paymentPack")}</td>
+                    <td className="px-2 py-3">{t(p.kind === "subscription" ? "paymentSubscription" : p.plan === "methode_lifetime" ? "paymentMethode" : "paymentPack")}</td>
                     <td className="whitespace-nowrap px-2 py-3 text-right tabular-nums text-ink-1">{f.money(p.amountCents, p.currency)}</td>
                     <td className="px-5 py-3 text-right">
                       <a href={`/api/billing/invoices/${encodeURIComponent(p.id)}`} download aria-label={t("invoiceFor", { date: f.date(p.paidAt) })}

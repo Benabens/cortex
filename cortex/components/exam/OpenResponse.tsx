@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { SafeHtml } from "@/components/ui/SafeHtml";
 import { MathText } from "@/components/ui/MathText";
 import { UsageLine, useLaunchUsage } from "@/components/billing/UsageIndicator";
+import { PaywallNotice } from "@/components/billing/PaywallNotice";
+import { shortfallFromBody, type Shortfall } from "@/lib/billing/shortfall";
 import { GenerationProgress } from "@/components/generation/GenerationProgress";
 import { useJobError } from "@/components/generation/useJobError";
 import { webAssistJobs, jobEnd, jobInUrl, rememberJobInUrl, useJob, withCourse } from "@/lib/ux/api";
@@ -40,6 +42,8 @@ export function OpenResponse({ questionId, examId, statement, courseId, graded, 
   const [jobId, setJobId] = useState<number | null>(null);
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Refus pour solde au clic (solde changé ailleurs) : l'encart d'achat, pas la phrase brute.
+  const [shortfall, setShortfall] = useState<Shortfall | null>(null);
   const job = useJob(jobId);
   const end = job ? jobEnd(job.status) : null;
   const check = end === "done" ? job?.check ?? null : null;
@@ -50,7 +54,8 @@ export function OpenResponse({ questionId, examId, statement, courseId, graded, 
   // Même verdict que POST /api/check-solution (aide) : bouton coupé avant le clic, raison affichée.
   const launch = useLaunchUsage("check");
   const { refresh: refreshUsage } = launch;
-  const cost = launch.usage?.costCredits ?? 0.1;
+  // Coût lu dans le verdict (/api/usage) ; inconnu tant qu'il n'est pas lu : rien d'annoncé plutôt qu'un chiffre en dur.
+  const cost = launch.usage?.costCredits ?? 0;
   // Une ligne par question : on ne la montre que quand elle compte (bloqué, ou presque à court).
   const showUsage = launch.usage && (!launch.allowed || (launch.usage.remaining !== null && launch.usage.remaining <= 5));
 
@@ -97,6 +102,7 @@ export function OpenResponse({ questionId, examId, statement, courseId, graded, 
     if (!answer.trim() || checking) return;
     setLaunching(true);
     setError(null);
+    setShortfall(null);
     setJobId(null);
     try {
       const response = await fetch(`/api/check-solution?course=${encodeURIComponent(courseId)}`, {
@@ -105,7 +111,9 @@ export function OpenResponse({ questionId, examId, statement, courseId, graded, 
         body: JSON.stringify(part ? { examId: part.examId, partId: part.partId, answer } : { statement, answer, ...question }),
       });
       const data = await response.json().catch(() => null) as { jobId?: number; error?: string } | null;
-      if (!response.ok || !data?.jobId) setError(data?.error ?? t("failed"));
+      const lacking = response.status === 402 ? shortfallFromBody(data) : null;
+      if (lacking) setShortfall(lacking);
+      else if (!response.ok || !data?.jobId) setError(data?.error ?? t("failed"));
       else {
         setJobId(data.jobId);
         rememberJobInUrl(data.jobId, courseId);
@@ -149,7 +157,9 @@ export function OpenResponse({ questionId, examId, statement, courseId, graded, 
       )}
       {/* Une aide : elle ne s'annule pas (son prix est réglé au lancement). */}
       {checking && <GenerationProgress job={job} cancelable={false} meanwhile={false} className="mt-3" />}
-      {showUsage && <UsageLine usage={launch.usage} now={launch.now} className="mt-2" />}
+      {shortfall && launch.allowed
+        ? <PaywallNotice shortfall={shortfall} className="mt-2" />
+        : showUsage && <UsageLine usage={launch.usage} now={launch.now} className="mt-2" showCost={false} />}
       {(error ?? failed) && <p role="alert" className="mt-2 text-[12px]" style={{ color: "var(--red-ink)" }}>{error ?? failed}</p>}
       {check && (
         <section className="inset mt-3 p-3" aria-label={t("rubricLabel")}>

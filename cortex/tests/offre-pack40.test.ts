@@ -35,5 +35,5 @@ test("offres : le pack de 40 est listé avec son prix ; absent de Stripe, il est
   assert.deepEqual(all.map((o) => [o.plan, o.credits, o.price?.amount]), [["pro_monthly", 30, 14.9], ["pro_yearly", 30, 149], ["credits_40", 40, 36], ["credits_10", 10, 9]]);
   const before = offersFrom({ cortex_pro_monthly: eur(14.9), cortex_pro_yearly: eur(149), cortex_credits_10: eur(9) }, 30);
   assert.deepEqual(before.map((o) => o.plan), ["pro_monthly", "pro_yearly", "credits_10"], "pas d'offre impossible à acheter");
-  assert.deepEqual(offersFrom({}, 30).map((o) => [o.plan, o.price]), [["pro_monthly", null], ["pro_yearly", null], ["credits_40", null], ["credits_10", null]]);
+  assert.deepEqual(offersFrom({}, 30).map((o) => [o.plan, o.price]), [["pro_monthly", null], ["pro_yearly", null], ["credits_40", null], ["credits_10", null], ["methode_lifetime", null]]);
 });

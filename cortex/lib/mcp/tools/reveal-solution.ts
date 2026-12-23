@@ -22,7 +22,7 @@ export default defineTool({
   description:
     "Returns the official solution of one exercise of a sheet stored on Cortex, once at least one attempt is recorded (a get_hint with the " +
     "student's work, or a check_answer with sheet and exercise); without one it answers conflict. The exercise then counts as missed in the " +
-    "student's progress. Free of credits; part of the Pro plan.",
+    "student's progress. Free of credits; part of the method (Pro plan or lifetime access).",
   kind: "write",
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   userSummary: "revealSolution",

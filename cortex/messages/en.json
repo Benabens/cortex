@@ -51,7 +51,8 @@
       "mb": "MB"
     },
     "kind_format": "{count, plural, one {# format detection} other {# format detections}}",
-    "kind_lab_exercise": "{count, plural, one {# lab exercise} other {# lab exercises}}"
+    "kind_lab_exercise": "{count, plural, one {# lab exercise} other {# lab exercises}}",
+    "kind_blueprint": "{count, plural, one {# syllabus analysis} other {# syllabus analyses}}"
   },
   "errors": {
     "unauthenticated": "You’re not signed in.",
@@ -197,6 +198,7 @@
     "terms_acceptance_required": "Accept the current terms of sale before making a purchase.",
     "plan_unknown": "Unknown plan: “{plan}”.",
     "pack_consent_required": "Confirm immediate access to the credits and loss of the withdrawal right once you first use them.",
+    "methode_consent_required": "Confirm immediate access to the method and loss of the withdrawal right once you first use it.",
     "subscription_consent_required": "Confirm the subscription starts immediately and that you will pay for the service already provided if you withdraw.",
     "stripe_price_not_found": "No price found for “{lookupKey}”. Create it in Stripe.",
     "stripe_not_configured": "Stripe isn’t configured.",
@@ -209,8 +211,8 @@
     "course_duration_expected": "Expected a duration between 15 and 600 minutes.",
     "course_archived_expected": "“archived” is true (archive) or false (bring back).",
     "billing_balance_empty": "Your balance is empty. You need credits for this action. Buy credits: https://app.cortexexam.com/compte#credits",
-    "billing_balance_insufficient": "Insufficient balance: this generation costs {cost, plural, one {# credit} other {# credits}}; your balance is {balance, number}. Buy credits: https://app.cortexexam.com/compte#credits",
-    "billing_balance_insufficient_with_subscription": "Insufficient balance: this generation costs {cost, plural, one {# credit} other {# credits}}; your balance is {balance, number}, including {subscription, number} subscription credits this month. Buy credits: https://app.cortexexam.com/compte#credits",
+    "billing_balance_insufficient": "Insufficient balance: you are {needed, plural, one {# credit} other {# credits}} short (this generation costs {cost, number}; your balance is {balance, number}). Buy credits: https://app.cortexexam.com/compte#credits",
+    "billing_balance_insufficient_with_subscription": "Insufficient balance: you are {needed, plural, one {# credit} other {# credits}} short (this generation costs {cost, number}; your balance is {balance, number}, including {subscription, number} subscription credits this month). Buy credits: https://app.cortexexam.com/compte#credits",
     "billing_rate_limit": "Too many requests in one minute ({max} max per account). Try again {when}.",
     "billing_daily_generation_quota": "Daily generation quota reached ({used}/{max}). It resets {when}.",
     "billing_daily_assistance_quota": "Daily assistance quota reached ({used}/{max}). It resets {when}.",
@@ -242,6 +244,7 @@
     "subscription_suspended": "Your subscription was suspended after a refund or payment dispute. Manage it under “Manage my subscription” instead of opening a second subscription.",
     "checkout_subscription_opening": "A subscription payment is already being opened (in another tab, perhaps). Try again shortly.",
     "checkout_subscription_exists": "You already have a Stripe subscription (its payment may still be awaiting confirmation). Manage it from My Account instead of opening a second one.",
+    "methode_already_owned": "You already have lifetime access to the Cortex method: nothing to buy again.",
     "course_deleting_generation_refused": "This course is being deleted, so no generation can start.",
     "ingest_reservation_unavailable": "Importing is temporarily unavailable. Try again shortly.",
     "billing_reservation_unavailable": "Billing is unavailable. Try again shortly.",
@@ -322,7 +325,7 @@
     "intro_event_invalid": "Unknown intro step.",
     "first_steps_invalid": "Invalid hide request.",
     "local_read_invalid": "Folder read: only the number of notes read is accepted.",
-    "method_pro_required": "The Cortex method (sessions, sheets, profile) comes with the Pro plan; this account is on the free plan. Reading your work stays available.",
+    "method_pro_required": "The Cortex method (sessions, sheets, profile) comes with the Pro plan or with lifetime access to the method (one-time payment); this account has neither. Reading your work stays available.",
     "exercise_skip_invalid": "Invalid request: a sheet, an exercise number and, if needed, skip true or false."
   },
   "ingestReport": {
@@ -713,7 +716,8 @@
       "back": "Back",
       "purchaseType": {
         "pack": "10-credit pack",
-        "subscription": "Pro subscription"
+        "subscription": "Pro subscription",
+        "methode": "The method (lifetime access)"
       },
       "cancelUnconfigured": "Request received, but Stripe is not set up to schedule the cancellation. The publisher will handle it manually.",
       "cancelFailed": "Request received, but the automatic cancellation failed. The publisher will handle it manually."
@@ -819,11 +823,14 @@
       "topUp": "Top up",
       "subscriptionOffer": "Guided sessions with Claude or ChatGPT, a Markdown notes folder per course on your computer (progress, to review, error log, what comes up), tracking of your weak points · your files in the cloud · {count, plural, one {{formatted} credit} other {{formatted} credits}} per month, no rollover",
       "packOffer": "{count, plural, one {{formatted} credit} other {{formatted} credits}}, no expiry date · your files in the cloud for 12 months",
+      "lifetimeOffer": "The Cortex method for life: work sessions, notes sync, setup in your assistant. One-time payment, no monthly credits.",
+      "alreadyOwned": " You already have it.",
       "alreadySubscribed": " · you already have a subscription",
       "yearlyRenewal": "Renews automatically every year · cancel any time from My account, effective at the end of the period.",
       "monthlyRenewal": "Renews automatically every month · cancel any time from My account, effective at the end of the period.",
       "subscriptionConsent": "I request that my subscription start immediately. If I withdraw within 14 days, the proportionate amount for the service already provided will remain due.",
       "packConsent": "I request immediate access to my credits and acknowledge that I lose my right of withdrawal as soon as I first use them.",
+      "methodeConsent": "I request immediate access to the method and acknowledge that I lose my right of withdrawal as soon as I first use it.",
       "subscribe": "Subscribe",
       "buy": "Buy",
       "termsAccepted": "Terms of sale accepted on {date} (version {version}),",
@@ -840,6 +847,7 @@
       "paymentsLabel": "Payments and invoices, scrollable table",
       "paymentsHint": "The invoice for each payment, as a PDF.",
       "paymentPack": "Credit pack",
+      "paymentMethode": "The method (one-time payment)",
       "paymentSubscription": "Pro subscription",
       "amount": "Amount",
       "invoice": "Invoice",
@@ -868,8 +876,10 @@
         "pro_monthly": "Pro monthly",
         "pro_yearly": "Pro yearly",
         "credits_10": "10-credit pack",
-        "credits_40": "40-credit pack"
-      }
+        "credits_40": "40-credit pack",
+        "methode_lifetime": "The method (lifetime access)"
+      },
+      "includedInPro": " It’s included in your Pro."
     },
     "usage": {
       "unlimited": "Unlimited",
@@ -907,6 +917,62 @@
         "hint": "Tutor hint",
         "series": "Sheet preparation",
         "figure": "Diagram"
+      },
+      "account": {
+        "title": "Your balance",
+        "total": "{total} available in total",
+        "credits": "{count, plural, one {{formatted} credit} other {{formatted} credits}}",
+        "unlimited": "Unlimited",
+        "ownerNote": "Owner account: nothing is charged or counted, so there is no gauge.",
+        "proTitle": "Pro credits this month",
+        "ofGranted": "of {granted}",
+        "noPro": "no Pro subscription",
+        "packsTitle": "Pack credits",
+        "packsNote": "never expire",
+        "monthPro": "Pro credits used this month",
+        "usedOf": "{used} / {granted}",
+        "proReset": "Back to {granted} on {date}. Unused Pro credits don’t roll over.",
+        "proEnds": "Your subscription ends on {date}: no reset after that date.",
+        "proNoReset": "No upcoming reset known.",
+        "noReset": "Without a Pro subscription nothing resets: your pack credits stay until you use them.",
+        "packsUsed": "Pack credits used since {since}: {used}"
+      },
+      "history": {
+        "title": "History",
+        "description": "Every generation, purchase and refund, newest first.",
+        "empty": "Nothing yet. Your generations and credit purchases will show up here.",
+        "more": "Show more",
+        "loadingMore": "Loading…",
+        "failed": "Couldn’t load more. Try again shortly.",
+        "split": "{pro} Pro · {packs} packs",
+        "fromPro": "Pro credits",
+        "refund": "Refunded: +{credits} on {date}",
+        "refundPartial": "Partly refunded: +{credits} on {date}",
+        "origin": {
+          "web": "from the app",
+          "mcp": "from an AI assistant",
+          "mcpClient": "from {client}"
+        },
+        "action": {
+          "exam": "Written exam",
+          "qcm": "Multiple-choice exam",
+          "exercise": "Exercise",
+          "prepare": "Course preparation",
+          "format": "Format detection",
+          "plan": "Revision plan",
+          "series": "Sheet preparation",
+          "figure": "Diagram",
+          "drill": "Practice question",
+          "check": "Answer check",
+          "hint": "Tutor hint",
+          "assist": "Tutor help",
+          "generation": "Generation",
+          "purchase": "Credit purchase",
+          "signup": "Welcome credits",
+          "grant": "Free credits",
+          "reversal": "Taken back after a refund",
+          "adjustment": "Adjustment"
+        }
       }
     },
     "connectedApps": {
@@ -1071,8 +1137,15 @@
     "creditsNeeded": "You need {count, plural, one {{formatted} credit} other {{formatted} credits}}",
     "purchasedCreditsNeeded": "You need {count, plural, one {{formatted} purchased credit} other {{formatted} purchased credits}}",
     "paidEngine": "This action uses Cortex’s paid engine.",
-    "buyCredits": "Buy credits",
-    "topUp": "Top up"
+    "topUp": "Top up",
+    "launchCost": "Cost: {count, plural, one {{formatted} credit} other {{formatted} credits}}",
+    "shortBy": "You’re {count, plural, one {{formatted} credit} other {{formatted} credits}} short",
+    "shortByPurchased": "You’re {count, plural, one {{formatted} purchased credit} other {{formatted} purchased credits}} short",
+    "balanceEmpty": "Your balance is empty",
+    "shortDetail": "This generation costs {cost, plural, one {{costFormatted} credit} other {{costFormatted} credits}}; your balance is {balanceFormatted}.",
+    "purchasedDetail": "Free credits don’t cover this generation: it needs purchased credits.",
+    "buyPack": "Buy a pack",
+    "goPro": "Go Pro"
   },
   "labels": {
     "statusNeverSeen": "Never seen",
@@ -1852,7 +1925,8 @@
       "credits_10": "10-credit pack",
       "credits_40": "40-credit pack",
       "pro_monthly": "Cortex Pro monthly",
-      "pro_yearly": "Cortex Pro yearly"
+      "pro_yearly": "Cortex Pro yearly",
+      "methode_lifetime": "The Cortex method (lifetime access)"
     },
     "discount": "Discount",
     "discountNamed": "Discount “{name}”"
@@ -1862,10 +1936,12 @@
       "credits_10": "Your Cortex receipt: 10-credit pack",
       "credits_40": "Your Cortex receipt: 40-credit pack",
       "pro_monthly": "Your Cortex receipt: Pro monthly subscription",
-      "pro_yearly": "Your Cortex receipt: Pro yearly subscription"
+      "pro_yearly": "Your Cortex receipt: Pro yearly subscription",
+      "methode_lifetime": "Your Cortex receipt: the method (lifetime access)"
     },
     "title": "Payment received",
     "leadPack": "Thank you for your purchase: your 10 credits are in your Cortex account.",
+    "leadMethode": "Thank you for your purchase: the Cortex method is now open on your account, for life.",
     "leadSubscription": "Thank you: we have received the payment for your Cortex Pro subscription.",
     "product": "Product",
     "period": "Period",
@@ -2217,7 +2293,8 @@
     "noSheets": "no sheet",
     "pointsPerHour": "Weight / h",
     "openSheet": "Open the sheet",
-    "sheetsOf": "Sheets of {name}: exercises tried, skipped, to do"
+    "sheetsOf": "Sheets of {name}: exercises tried, skipped, to do",
+    "planTitleOffer": "The semester view is part of the method"
   },
   "sheet": {
     "title": "Sheet",
@@ -2255,7 +2332,7 @@
     "pitch": "Cortex is a study method, course by course. On your computer, one folder per course in plain Markdown files (no Obsidian needed; kept in Cortex if I can’t reach your files): your progress, what’s left to review with a weak-spot counter, your error log, what comes up in the exam. We gather your course material, I coach you through problem sets without ever giving the answer, you get a daily plan ranked by exam points, and at the end a mock exam (paid in credits).",
     "ask": "Shall we set it up? I’ll ask you a few questions, one or two at a time, then we create your folders and gather your material.",
     "resume": "Your setup isn’t finished. Shall we pick up where we left off?",
-    "free": "Your account is on the free plan: the method (folders and memory from one session to the next, tutor, syncing with your computer, daily plan) is part of Pro. On the free plan, you can already add your courses and material, search them, see your syllabus, weak spots and results, and run mock exams or drills with credits. Pro is turned on from your Cortex account: {link}"
+    "free": "Your account is on the free plan: the method (folders and memory from one session to the next, tutor, syncing with your computer, daily plan) is part of Pro or of lifetime access to the method (one-time payment). On the free plan, you can already add your courses and material, search them, see your syllabus, weak spots and results, and run mock exams or drills with credits. Pro or the method is turned on from your Cortex account: {link}"
   },
   "method": {
     "metaTitle": "Method",
@@ -2335,7 +2412,19 @@
     "lock": {
       "title": "The method comes with Pro",
       "body": "Pro gives your assistant the full set of .md files that organise everything, and Cortex fills them in for you: progress, mistakes, weak points, what comes up in the exam. Notes already copied stay readable.",
-      "cta": "See the Pro plan"
+      "cta": "See the Pro plan",
+      "titleOffer": "The method isn’t on your account yet",
+      "bodyOffer": "The method is the set of .md files that organise everything for your assistant, and Cortex fills them in for you: progress, mistakes, weak spots, what comes up in the exam. Notes already copied stay readable."
+    },
+    "paywall": {
+      "proTitle": "Pro",
+      "proBody": "Generation credits every month, with the method included.",
+      "proCta": "See Pro",
+      "lifetimeTitle": "One-time payment — lifetime access to the method",
+      "lifetimeBody": "The method alone, no subscription. Generation credits are not included.",
+      "lifetimePrice": "{price}, once",
+      "lifetimeCta": "Buy the method",
+      "owned": "Lifetime access"
     }
   }
 }

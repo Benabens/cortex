@@ -25,7 +25,9 @@ import { MathText } from "@/components/ui/MathText";
 import { GenerationProgress } from "@/components/generation/GenerationProgress";
 import { useJobError } from "@/components/generation/useJobError";
 import { notifyJobStarted } from "@/lib/ux/generation-tracker";
-import { apiPost, useApi, useCourse, useJob, findActiveJob, JOB_ACTIVE, jobEnd, jobInUrl, rememberJobInUrl, webAssistJobs, type ApiError, engineDown } from "@/lib/ux/api";
+import { apiPost, useApi, useCourse, useJob, findActiveJob, JOB_ACTIVE, jobEnd, jobInUrl, rememberJobInUrl, webAssistJobs, apiErrorFromBody, type ApiError, engineDown } from "@/lib/ux/api";
+import type { Shortfall } from "@/lib/billing/shortfall";
+import { PaywallNotice } from "@/components/billing/PaywallNotice";
 import {
   FEEDBACK_OPTIONS,
   examLinkFromResultPath,
@@ -80,7 +82,7 @@ export function TrainingStudio() {
   const jobDone = end === "done" && job?.type === "exercise";
   const jobFailed = end === "failed" || (end === "done" && job?.type === "drill" && !drill);
 
-  const [error, setError] = useState<{ offline: boolean; message: string } | null>(null);
+  const [error, setError] = useState<{ offline: boolean; message: string; shortfall?: Shortfall | null } | null>(null);
   const [fbSent, setFbSent] = useState<string | null>(null);
   const [fbBusy, setFbBusy] = useState(false);
   const [fbError, setFbError] = useState<string | null>(null);
@@ -163,7 +165,9 @@ export function TrainingStudio() {
         message: engineDown(err)
           ? t("llmUnavailable")
           : err.message || t("generationFailed"),
+        shortfall: err.shortfall ?? null,
       });
+      if (err.shortfall) launch.refresh();
     } finally {
       setLaunching(false);
     }
@@ -179,7 +183,7 @@ export function TrainingStudio() {
       if (image) fd.append("image", image);
       const res = await fetch(`/api/exercises/generate?course=${encodeURIComponent(courseId)}`, { method: "POST", body: fd });
       const d = await res.json().catch(() => null);
-      if (!res.ok) throw { status: res.status, message: d?.error ?? apiT("httpError", { status: res.status }), code: typeof d?.code === "string" ? d.code : null, params: d?.params } as ApiError;
+      if (!res.ok) throw apiErrorFromBody(res.status, apiT("httpError", { status: res.status }), d);
       setJobId(d.jobId);
       rememberJobInUrl(d.jobId, courseId);
       notifyJobStarted();
@@ -190,7 +194,9 @@ export function TrainingStudio() {
         message: engineDown(err)
           ? t("llmGenerationUnavailable")
           : err.message || t("startFailed"),
+        shortfall: err.shortfall ?? null,
       });
+      if (err.shortfall) launch.refresh();
     } finally {
       setLaunching(false);
     }
@@ -300,7 +306,9 @@ export function TrainingStudio() {
         </Button>
         {!busy && <UsageLine usage={launch.usage} now={launch.now} className="mt-2" />}
 
-        {error && (
+        {/* Refus pour solde au clic : l'encart (un seul, celui de l'indicateur dès qu'il a relu le verdict). */}
+        {error?.shortfall && (busy || launch.allowed) && <PaywallNotice shortfall={error.shortfall} className="mt-3" />}
+        {error && !error.shortfall && (
           <div
             role="alert"
             className={cn(

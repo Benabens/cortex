@@ -50,6 +50,8 @@ before(async () => {
   await authRun(`INSERT INTO terms_acceptances (user_id, version, accepted_at) VALUES (?,?,?)`, "alice", "2026-10", "2026-10-01 10:00:00");
   await authRun(`INSERT INTO purchase_consents (stripe_session_id, user_id, purchase_type, terms_version, consented_at) VALUES (?,?,?,?,?)`, "cs_export", "alice", "pack", "2026-10", "2026-10-01 10:01:00");
   await authRun(`INSERT INTO withdrawal_requests (id, user_id, email, purchase_type, purchase_id, requested_at, status) VALUES (?,?,?,?,?,?,?)`, "wr_export", "alice", "alice@example.com", "pack", "cs_export", "2026-10-02 10:00:00", "reçue");
+  await authRun(`INSERT INTO entitlements (user_id, kind, source, stripe_ref, payment_intent, granted_at) VALUES (?,?,?,?,?,?)`, "alice", "methode", "purchase", "cs_methode_alice", "pi_methode_alice", "2026-12-16 10:00:00");
+  await authRun(`INSERT INTO entitlements (user_id, kind, source, granted_at) VALUES (?,?,?,?)`, "bob", "methode", "grant", "2026-12-16 10:00:00");
   await credits.addTransaction("bob", 500, "achat", "test:bob");
   // Gestes de la console : le motif écrit sur un compte est une donnée sur cette personne.
   await authRun(`INSERT INTO admin_audit (actor_id, action, target_user_id, detail_json, created_at) VALUES (?,?,?,?,?)`, "owner", "grant_credits", "alice", JSON.stringify({ credits: 3, reason: "panne du 04/12", ref: "admin_grant:abcdefgh", actorEmail: "owner@example.com" }), "2026-12-04 10:00:00");
@@ -76,6 +78,7 @@ test("writeAccountExport : profil, cours, crédits, tables du tenant en JSON —
   assert.equal(profil.user.email, "alice@example.com");
   assert.equal(profil.consents[0].purchase_type, "pack");
   assert.equal(profil.withdrawals[0].status, "reçue");
+  assert.deepEqual(profil.entitlements, [{ kind: "methode", source: "purchase", stripe_ref: "cs_methode_alice", granted_at: "2026-12-16 10:00:00", revoked_at: null, revoked_why: null }], "droits du compte (méthode à vie), rien de bob");
   const cours = JSON.parse(fs.readFileSync(path.join(out, "export", "cours.json"), "utf8"));
   assert.deepEqual(cours.map((c: { id: string }) => c.id), ["reseaux"]);
   const credits = JSON.parse(fs.readFileSync(path.join(out, "export", "credits.json"), "utf8"));

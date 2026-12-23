@@ -10,6 +10,7 @@ import { intLimit } from "./env";
 import { isOwner } from "./owner";
 import { rechargeDue, nextRechargeDate } from "./subscription-windows";
 import { isPaidProvider, spendCapPerUserUsd, spendCapUsd, spendMonth } from "./usage";
+import { creditShortfall } from "./shortfall";
 import { formatReset, type LimitKey, type LaunchKind, type UsageLimits, type UsageLimit, type KindUsage } from "./limits-text";
 import { currentLocale } from "@/lib/i18n/current";
 import type { Messages } from "@/lib/i18n/messages";
@@ -445,6 +446,7 @@ export function kindUsage(s: LimitsState, spec: LaunchSpec, kind: string, label:
     blockedBy: refusal?.key ?? null,
     blockedUntil: refusal?.resetAt ?? null,
     status: refusal?.status ?? null,
+    shortfall: creditShortfall(refusal),
   };
 }
 

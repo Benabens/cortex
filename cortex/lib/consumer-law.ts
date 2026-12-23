@@ -6,6 +6,10 @@ import { PLANS, type PlanKey } from "@/lib/billing/stripe-events";
 export type PurchaseType = "pack" | "subscription";
 
 export function consentForPlan(plan: PlanKey): { type: PurchaseType; text: string } {
+  if (plan === "methode_lifetime") {
+    // Contenu numérique fourni tout de suite : même régime que le pack (L221-28 13°), autre objet.
+    return { type: "pack", text: "Je demande l’accès immédiat à la méthode et reconnais perdre mon droit de rétractation dès sa première utilisation." };
+  }
   return PLANS[plan].mode === "payment"
     ? { type: "pack", text: "Je demande l’accès immédiat à mes crédits et reconnais perdre mon droit de rétractation dès leur première utilisation." }
     : { type: "subscription", text: "Je demande que mon abonnement commence immédiatement. Si je me rétracte sous 14 jours, le montant proportionnel au service déjà fourni restera dû." };
@@ -19,7 +23,8 @@ export async function recordPurchaseConsent(o: { userId: string; plan: PlanKey; 
   );
 }
 
-export type EligiblePurchase = { id: string; type: PurchaseType; purchasedAt: string; label: string };
+/** `item: "methode"` : l'achat unique de la méthode (régime du contenu numérique, comme un pack). */
+export type EligiblePurchase = { id: string; type: PurchaseType; item?: "methode"; purchasedAt: string; label: string };
 
 export async function eligibleWithdrawals(userId: string, now = new Date()): Promise<EligiblePurchase[]> {
   const since = new Date(now.getTime() - 14 * 86400_000).toISOString().slice(0, 19).replace("T", " ");
@@ -44,7 +49,14 @@ export async function eligibleWithdrawals(userId: string, now = new Date()): Pro
      GROUP BY s.subscription_id
      ORDER BY min(pc.consented_at) DESC`, userId, since, since,
   );
+  // La méthode achetée à vie (lib/billing/entitlements) : identifiée par sa session Checkout, hors retirée.
+  const methode = await authAll<{ id: string; purchased_at: string }>(
+    `SELECT stripe_ref id, granted_at purchased_at FROM entitlements
+     WHERE user_id = ? AND kind = 'methode' AND source = 'purchase' AND stripe_ref IS NOT NULL
+       AND revoked_at IS NULL AND granted_at >= ?`, userId, since,
+  );
   return [
+    ...methode.map((p) => ({ id: p.id, type: "pack" as const, item: "methode" as const, purchasedAt: p.purchased_at, label: "La méthode (accès à vie)" })),
     ...packs.map((p) => ({ id: p.id, type: "pack" as const, purchasedAt: p.purchased_at, label: "Pack de 10 crédits" })),
     ...subscriptions.map((p) => ({ id: p.id, type: "subscription" as const, purchasedAt: p.purchased_at, label: "Abonnement Pro" })),
   ];

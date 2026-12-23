@@ -21,7 +21,7 @@ export default defineTool({
     "Reads an exam calendar in iCalendar format (.ics text, e.g. the exam schedule exported from the institution) and records each exam it can " +
     "match to a course of the student profile or of Cortex as deduced fields courses.ID.exam.{date,time,room,duration_min}; dates the student " +
     "declared or confirmed are kept (kept). Only exam-like events unless all_events. Times are wall-clock times in the calendar's zone, or in " +
-    "timezone (default: student.timezone of the profile) for UTC times. Free of credits; part of the Pro plan.",
+    "timezone (default: student.timezone of the profile) for UTC times. Free of credits; part of the method (Pro plan or lifetime access).",
   kind: "write",
   // Remplace des champs déduits de la fiche (jamais un champ dit ou confirmé) ; rejouable.
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },

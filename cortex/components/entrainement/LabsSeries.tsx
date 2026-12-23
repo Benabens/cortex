@@ -7,7 +7,9 @@ import { FlaskConical, Sparkles, ExternalLink, AlertTriangle, RotateCw } from "l
 import { Panel, SectionHeader } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/Button";
 import { GenerationProgress } from "@/components/generation/GenerationProgress";
-import { useApi, useCourse, useJob, findActiveJob, JOB_ACTIVE, jobEnd, type ApiError, engineDown } from "@/lib/ux/api";
+import { useApi, useCourse, useJob, findActiveJob, JOB_ACTIVE, jobEnd, apiErrorFromBody, type ApiError, engineDown } from "@/lib/ux/api";
+import type { Shortfall } from "@/lib/billing/shortfall";
+import { PaywallNotice } from "@/components/billing/PaywallNotice";
 import { notifyJobStarted } from "@/lib/ux/generation-tracker";
 import { useJobError } from "@/components/generation/useJobError";
 import { examLinkFromResultPath, type LabsResp } from "@/lib/ux/training";
@@ -28,6 +30,8 @@ export function LabsSeries() {
   const [activeLab, setActiveLab] = useState<string | null>(null);
   const [jobId, setJobId] = useState<number | null>(null);
   const [genError, setGenError] = useState<string | null>(null);
+  // Refus pour solde au clic (solde changé ailleurs) : l'encart d'achat, pas la phrase brute.
+  const [shortfall, setShortfall] = useState<Shortfall | null>(null);
   const job = useJob(jobId);
   const jobError = useJobError();
   const running = jobId != null && (!job || JOB_ACTIVE.includes(job.status));
@@ -69,6 +73,7 @@ export function LabsSeries() {
   const generate = async (labId: string) => {
     if (running) return;
     setGenError(null);
+    setShortfall(null);
     setActiveLab(labId);
     notified.current = false;
     try {
@@ -78,16 +83,19 @@ export function LabsSeries() {
         body: JSON.stringify({ lab: labId }),
       });
       const d = await res.json().catch(() => null);
-      if (!res.ok) {
-        const err: ApiError = { status: res.status, message: d?.error ?? apiT("httpError", { status: res.status }), code: typeof d?.code === "string" ? d.code : null, params: d?.params };
-        throw err;
-      }
+      if (!res.ok) throw apiErrorFromBody(res.status, apiT("httpError", { status: res.status }), d);
       setJobId(d.jobId);
       // Un exercice déjà en cours pour ce cours : la route rend le sien, son suivi va sur sa carte.
       if (d.existing) setActiveLab(null);
       notifyJobStarted();
     } catch (e) {
       const err = e as ApiError;
+      setActiveLab(null);
+      if (err.shortfall) {
+        setShortfall(err.shortfall);
+        refreshUsage();
+        return;
+      }
       setGenError(
         engineDown(err)
           ? t("llmUnavailable")
@@ -128,7 +136,9 @@ export function LabsSeries() {
         </Panel>
       ) : (
         <>
-        {!running && <UsageLine usage={launch.usage} now={launch.now} className="mb-3" />}
+        {shortfall && (running || launch.allowed)
+          ? <PaywallNotice shortfall={shortfall} className="mb-3" />
+          : !running && <UsageLine usage={launch.usage} now={launch.now} className="mb-3" />}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {data.series.map(({ lab, exams }) => {
             const isActive = shownLab === lab.id;

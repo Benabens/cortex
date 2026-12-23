@@ -471,11 +471,12 @@ export function insufficient(balanceCenti: number, costCenti: number, subCenti =
   // Un coût nul exige tout de même un solde positif : sinon un compte à sec —
   // ou passé en négatif par un remboursement Stripe — continuerait d'appeler le modèle.
   if (costCenti === 0) {
-    return balanceCenti > 0 ? null : refusal(402, "billing_balance_empty");
+    return balanceCenti > 0 ? null : refusal(402, "billing_balance_empty", { cost: 0, balance: fromCenti(balanceCenti) });
   }
   if (balanceCenti < costCenti) {
     const code = subCenti > 0 ? "billing_balance_insufficient_with_subscription" : "billing_balance_insufficient";
-    return refusal(402, code, { cost: fromCenti(costCenti), balance: fromCenti(balanceCenti), subscription: fromCenti(subCenti) });
+    // `needed` : ce qui manque, dit tel quel (« il te manque 18 crédits ») et repris par l'API (lib/billing/shortfall).
+    return refusal(402, code, { cost: fromCenti(costCenti), balance: fromCenti(balanceCenti), subscription: fromCenti(subCenti), needed: fromCenti(costCenti - balanceCenti) });
   }
   return null;
 }

@@ -6,10 +6,12 @@ import styles from "@/app/secondary.module.css";
 import { OWNER_USER } from "@/db/context";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { MethodPaywall } from "@/components/method/MethodPaywall";
 import { ensureCoursesLoaded } from "@/lib/courses";
 import { fmt } from "@/lib/i18n/format";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { methodAccess } from "@/lib/method/access";
+import { lifetimeOfferPriceNow } from "@/lib/method/offer";
 import { localFolderEnabled } from "@/lib/method/local-reads";
 import { LocalSemester } from "@/components/method/LocalSemester";
 import { needsOnboarding, nextAction, semesterOverview, type CourseOverview, type Risk } from "@/lib/method/overview";
@@ -63,13 +65,17 @@ export default async function SemestrePage() {
   );
 
   if (!access.allowed) {
+    const tm = (await getT("method")) as unknown as (key: string, values?: Record<string, string | number>) => string;
+    const lifetime = await lifetimeOfferPriceNow();
+    const price = lifetime ? fmt(locale).price(lifetime.amount, lifetime.currency) : null;
     return (
       <div className={styles.page}>
         {header}
         <section className="d2-card flex flex-col items-start gap-3 p-6 sm:p-8">
-          <h2 className="text-lg font-semibold text-ink-1">{t("planTitle")}</h2>
+          <h2 className="text-lg font-semibold text-ink-1">{t(price ? "planTitleOffer" : "planTitle")}</h2>
           <p className="max-w-xl text-[0.92rem] text-ink-2">{t("planBody")}</p>
-          <Button variant="secondary" href="/compte">{t("planCta")}</Button>
+          {price ? <MethodPaywall t={(key, values) => tm(`paywall.${key}`, values)} price={price} />
+            : <Button variant="secondary" href="/compte">{t("planCta")}</Button>}
         </section>
       </div>
     );

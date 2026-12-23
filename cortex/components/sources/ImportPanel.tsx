@@ -9,7 +9,8 @@ import { GenerationProgress } from "@/components/generation/GenerationProgress";
 import { useJobError } from "@/components/generation/useJobError";
 import { notifyJobStarted } from "@/lib/ux/generation-tracker";
 import { Segmented } from "@/components/ui/Segmented";
-import { useCourse, useJob, findActiveJob, withCourse, JOB_ACTIVE, jobEnd, asText, type ApiError } from "@/lib/ux/api";
+import { useCourse, useJob, findActiveJob, withCourse, JOB_ACTIVE, jobEnd, asText, apiErrorFromBody, type ApiError } from "@/lib/ux/api";
+import type { Shortfall } from "@/lib/billing/shortfall";
 import { useReducedMotion } from "@/lib/ux/hooks";
 import { cn } from "@/lib/ux/cn";
 import { LocalImportNote } from "@/components/sources/OriginalsNotes";
@@ -61,8 +62,8 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
   const [uploading, setUploading] = useState(false);
   const [uploadedMsg, setUploadedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Refus 402 et son code (la limite des crédits offerts n'est pas un solde vide) ; null : pas de refus.
-  const [paywall, setPaywall] = useState<{ code: string | null } | null>(null);
+  // Refus 402 pour solde : ce qui manque (la limite des crédits offerts n'est pas un solde vide) ; null : pas de refus.
+  const [paywall, setPaywall] = useState<{ code: string | null; shortfall: Shortfall; launch: "prepare" | "format" } | null>(null);
   const [folderProgress, setFolderProgress] = useState<{ done: number; total: number } | null>(null);
   const [folderRefusals, setFolderRefusals] = useState<FolderImportRefusal[]>([]);
   // Fichiers déposés que l'ingestion n'a pas pu lire : nommés un par un, avec quoi faire.
@@ -321,7 +322,7 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
     try {
       const res = await fetch(`/api/refs/format?course=${encodeURIComponent(courseId)}`, { method: "POST" });
       const d = await res.json().catch(() => null);
-      if (!res.ok) throw { status: res.status, message: d?.error ?? t("errorStatus", { status: res.status }), code: d?.code ?? null } as ApiError;
+      if (!res.ok) throw apiErrorFromBody(res.status, t("errorStatus", { status: res.status }), d);
       setFormatOffer(false);
       const charged = Number(d.chargedCredits) || 0;
       setFormatCharged(charged);
@@ -329,10 +330,14 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
       if (d.jobId) startJob(d.jobId, "format");
     } catch (e) {
       const err = e as ApiError;
-      setPaywall(err.status === 402 ? { code: err.code } : null);
-      setError(err.message || t("formatStartFailed"));
+      setPaywall(err.shortfall ? { code: err.code, shortfall: err.shortfall, launch: "format" } : null);
+      if (err.shortfall) formatLaunch.refresh();
+      else setError(err.message || t("formatStartFailed"));
     }
   };
+
+  // L'indicateur du bouton refusé est-il affiché et bloque-t-il déjà ? Alors il porte l'encart : un seul à la fois.
+  const paywallShownByIndicator = !running && (paywall?.launch === "format" ? formatOffer && !formatLaunch.allowed : !launch.allowed);
 
   const prepare = async () => {
     if (running) return;
@@ -343,12 +348,13 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
     try {
       const res = await fetch(`/api/prepare?course=${encodeURIComponent(courseId)}`, { method: "POST" });
       const d = await res.json().catch(() => null);
-      if (!res.ok) throw { status: res.status, message: d?.error ?? t("errorStatus", { status: res.status }), code: d?.code ?? null } as ApiError;
+      if (!res.ok) throw apiErrorFromBody(res.status, t("errorStatus", { status: res.status }), d);
       startJob(d.jobId, "prepare");
     } catch (e) {
       const err = e as ApiError;
-      setPaywall(err.status === 402 ? { code: err.code } : null);
-      setError(err.message || t("prepareFailed"));
+      setPaywall(err.shortfall ? { code: err.code, shortfall: err.shortfall, launch: "prepare" } : null);
+      if (err.shortfall) launch.refresh();
+      else setError(err.message || t("prepareFailed"));
     }
   };
 
@@ -472,7 +478,7 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
           <Button variant="secondary" size="md" onClick={detectFormat} disabled={!formatLaunch.allowed} className="mt-2.5 w-full">
             {formatCost > 0 ? t("detectFormatWithCost", { cost: t("creditCost", { count: formatCost }) }) : t("detectFormat")}
           </Button>
-          <UsageLine usage={formatLaunch.usage} now={formatLaunch.now} className="mt-2" />
+          <UsageLine usage={formatLaunch.usage} now={formatLaunch.now} className="mt-2" showCost={false} />
         </div>
       )}
 
@@ -489,7 +495,8 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
       </div>
 
       {/* progression de job (format / ingest / prepare) */}
-      {paywall && <PaywallNotice credits={2} code={paywall.code} />}
+      {/* Refus au clic (solde changé dans un autre onglet) ; une fois relu, l'indicateur du bouton porte le même encart. */}
+      {paywall && !paywallShownByIndicator && <PaywallNotice shortfall={paywall.shortfall} code={paywall.code} />}
       {running && (
         <div ref={progressRef} className="scroll-mb-6">
         <GenerationProgress

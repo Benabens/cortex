@@ -23,7 +23,7 @@ export default defineTool({
     "Marks an exercise of a sheet stored on Cortex as skipped (a bonus, a heading that is not a real exercise, an exercise the student " +
     "chose to leave out), or unmarks it with skip=false. A skipped exercise no longer keeps its sheet from being finished, is never counted as " +
     "done, and stays shown as skipped; an attempt recorded later wins over the mark. The semester overview and the plan of the day follow it. " +
-    "Free of credits, outside the daily quotas, no model; part of the Pro plan.",
+    "Free of credits, outside the daily quotas, no model; part of the method (Pro plan or lifetime access).",
   kind: "write",
   // Pose ou retire une marque : rejouable à l'identique, et réversible (skip=false).
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

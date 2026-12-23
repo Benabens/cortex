@@ -126,7 +126,7 @@ test("Mon usage : la limite des crédits offerts tient en une ligne par type ave
   const { UsageLine } = await import("../components/billing/UsageIndicator");
   const line = renderIntl(createElement(UsageLine, { usage: data.generations.prepare, now: data.now }));
   assert.match(line, /Limite des crédits offerts atteinte/);
-  assert.match(line, /<a href="\/compte#credits"[^>]*>Recharger<\/a>/);
+  assert.match(line, /<a href="\/compte#offre-credits_10"[^>]*>Recharger<\/a>/);
   assert.doesNotMatch(line, /cortexexam\.com/, "aucune URL brute");
 });
 

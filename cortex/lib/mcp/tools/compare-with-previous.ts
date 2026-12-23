@@ -29,7 +29,7 @@ export default defineTool({
     "Compares a document of the course (an exercise sheet, a statement) with its version from a previous year, on the text Cortex extracted: " +
     "verdict identical / edited / new, similarity, and the list of differences line by line (changed numbers included). item and previous are a " +
     "document number or part of its title or file name; without previous, the closest statement of the same type from an earlier or unknown " +
-    "year is taken. Statements only: solutions are never compared. Deterministic, no model involved. Free of credits, read-only; part of the Pro plan.",
+    "year is taken. Statements only: solutions are never compared. Deterministic, no model involved. Free of credits, read-only; part of the method (Pro plan or lifetime access).",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "compareWithPrevious",

@@ -1,6 +1,7 @@
 import { currentLocale } from "@/lib/i18n/current";
 import type { Locale } from "@/lib/i18n/locale";
 import { translator } from "@/lib/i18n/translate";
+import type { Shortfall } from "./shortfall";
 
 /**
  * LIMITES D'USAGE — types et phrases, sans dépendance serveur : partagés par
@@ -46,6 +47,8 @@ export type KindUsage = {
   blockedBy: LimitKey | null;
   blockedUntil: string | null;
   status: number | null;
+  /** Refus pour solde : ce qui manque, le solde et le coût (lib/billing/shortfall) ; null sinon. */
+  shortfall: Shortfall | null;
 };
 
 export type UsageLimits = {
@@ -97,7 +100,7 @@ const DAILY: ReadonlySet<LimitKey> = new Set(["daily_generations", "daily_assist
 /** « 3 examens QCM aujourd'hui », « 1 vérification avec ton solde » : un nombre, ce qu'il compte, sur quelle période. */
 function countPhrase(n: number, u: KindUsage, locale: Locale): string {
   const t = translator(locale) as unknown as (key: string, values?: Record<string, string | number>) => string;
-  const known = new Set<string>(["exam", "qcm", "exercise", "prepare", "check", "drill", "hint", "series", "figure", "format", "lab_exercise"]);
+  const known = new Set<string>(["exam", "qcm", "exercise", "prepare", "check", "drill", "hint", "series", "figure", "format", "lab_exercise", "blueprint"]);
   const key = u.kind.replace(/-/g, "_");
   const counted = known.has(key)
     ? t(`limits.kind_${key}`, { count: n })

@@ -400,6 +400,47 @@ test("get_account_status : costs_by_type donne le coût de chaque type (QCM comp
   await client.close();
 });
 
+test("get_account_status : account_usage sépare Pro et packs, dit la remise à zéro et rend les derniers mouvements avec leur origine", async () => {
+  const { access, clientId } = await tokenFor(CAROL);
+  const { client } = await connect(access);
+  const { authRun } = await import("../db/auth-store");
+  const { nowStr } = await import("../db/q");
+  await authRun(
+    `INSERT INTO credit_transactions (user_id, delta, reason, ref, sub_amount, unit, created_at) VALUES (?,?,?,?,0,'centi',?)`,
+    CAROL, -100, "génération exercise", `job:${CAROL}:math-101:au1`, nowStr(),
+  );
+  await authRun(
+    `INSERT INTO gen_events (user_id, bucket, kind, course, day, created_at, ref, via, client) VALUES (?,?,?,?,?,?,?,?,?)`,
+    CAROL, "gen", "exercise", "math-101", nowStr().slice(0, 10), nowStr(), `job:${CAROL}:math-101:au1`, "mcp", clientId,
+  );
+  // Lignes retirées à la fin : les tests suivants lisent le solde et le quota du jour de CAROL.
+  const cleanup = async () => {
+    await authRun(`DELETE FROM credit_transactions WHERE ref = ?`, `job:${CAROL}:math-101:au1`);
+    await authRun(`DELETE FROM gen_events WHERE ref = ?`, `job:${CAROL}:math-101:au1`);
+  };
+  try {
+    const r = (await call(client, "get_account_status")).structuredContent!;
+    const au = r.account_usage as { unlimited: boolean; pro_credits_left: number; pack_credits_left: number; pro_resets_at: string | null; recent: string[] };
+    const credits = r.credits as { purchased: number; subscription_this_month: number };
+    assert.equal(au.unlimited, false);
+    assert.equal(au.pack_credits_left, credits.purchased, "même poche achetée que credits.purchased");
+    assert.equal(au.pro_credits_left, credits.subscription_this_month);
+    assert.equal(au.pro_resets_at, null, "sans Pro : aucune remise à zéro");
+    assert.ok(au.recent.length > 0 && au.recent.length <= 10);
+    assert.match(au.recent[0], /^\d{4}-\d{2}-\d{2} · Exercise · .+ · -1 · via Claude$/);
+    // Un client au schéma publié avant account_usage l'accepte (racine ouverte, #52).
+    const { AjvJsonSchemaValidator } = await import("@modelcontextprotocol/client/validators/ajv");
+    const tool = (await client.listTools()).tools.find((t) => t.name === "get_account_status")!;
+    const older = structuredClone(tool.outputSchema) as { properties: Record<string, unknown>; required?: string[] };
+    delete older.properties.account_usage;
+    older.required = (older.required ?? []).filter((k) => k !== "account_usage");
+    assert.equal(new AjvJsonSchemaValidator().getValidator(older as never)(r).valid, true);
+  } finally {
+    await cleanup();
+    await client.close();
+  }
+});
+
 test("get_study_plan : cours non analysé dit l'être ; analysé, la notion prioritaire est la plus lourde jamais travaillée", async () => {
   const { access } = await tokenFor(CAROL);
   const { client } = await connect(access);
@@ -622,7 +663,9 @@ test("solde insuffisant : refusé dès le devis avec le solde, aucun appel au mo
     // Le bloc de premier contact (écrit par Cortex, lien vers la page du compte) n'est pas le refus.
     const msg = (r.content ?? []).map((c) => c.text ?? "").join("\n").replace(/^\[first_contact\][\s\S]*?\n\n/, "");
     assert.match(msg, /Insufficient balance/);
-    assert.doesNotMatch(msg, /Buy|https?:\/\//);
+    assert.match(msg, /you are 0\.3 credits short/, "le manque en crédits");
+    assert.match(msg, /credit pack or the Pro plan in the Cortex app/, "où recharger, sans lien");
+    assert.doesNotMatch(msg, /Buy|https?:\/\/|€|\bEUR\b|CHF/);
     assert.equal(llmCalls, calls);
     await client.close();
   } finally {

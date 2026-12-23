@@ -992,6 +992,26 @@ a.d2-card:hover {
 .gen-fill[data-indeterminate] {
   transform: scaleX(0.04) !important;
 }
+/* Jauge des crédits Pro du mois (app/compte/UsageAccount) : même piste que le suivi de génération,
+   remplissage en transform. Valeur lue, pas un avancement : 240 ms suffisent quand elle change. */
+.usage-track {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--color-ink-1) 9%, transparent);
+}
+.usage-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transform-origin: left center;
+  transition: transform 240ms var(--ease-out-quint);
+}
+.usage-fill[data-full] {
+  background: var(--color-warning);
+}
 .gen-chip {
   display: inline-flex;
   align-items: center;

@@ -28,7 +28,7 @@ export default defineTool({
     "review, the expected method without any result, the classic traps and a suggested diagram, plus what changed since last year's version. " +
     "The official solution, when uploaded, guides the method but never appears in the note. The note lands in the course notes " +
     "(series/SHEET-preparation.md, beside it when the student edited theirs). " + paidCall("generation") +
-    " After confirmation, it runs in the background (a few minutes); get_job_status follows it. Part of the Pro plan.",
+    " After confirmation, it runs in the background (a few minutes); get_job_status follows it. Part of the method (Pro plan or lifetime access).",
   kind: "write",
   annotations: SPENDING_HINTS,
   userSummary: "prepareSeries",

@@ -29,7 +29,7 @@ export default defineTool({
   description:
     "Draws one diagram as SVG for an exercise of a sheet stored on Cortex (sheet + exercise) or for a notion of the course (notion), with " +
     "Cortex's figure format (plots, point clouds, curves, regions, bars): the situation, never the answer (any label that repeats the official solution is removed). The SVG comes back " +
-    "in the result, with a suggested file path in the course folder. " + paidCall("assistance") + " Part of the Pro plan.",
+    "in the result, with a suggested file path in the course folder. " + paidCall("assistance") + " Part of the method (Pro plan or lifetime access).",
   kind: "generate",
   annotations: SPENDING_HINTS,
   userSummary: "generateFigure",

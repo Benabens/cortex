@@ -42,7 +42,7 @@ export default defineTool({
     "Overview of every course of the student at once: exam date and days left, real delay (last exercise worked, lecture weeks not covered " +
     "by the notes), hours still needed, risk, exam points per hour of work, and a 3-line plan for the day. Deterministic, from the student " +
     "profile, the exercise sheets and the recorded attempts; the estimation rules are returned with the result. day (YYYY-MM-DD) plans " +
-    "another day, e.g. tomorrow. Complements get_study_plan, which plans one course. Free of credits, read-only; part of the Pro plan.",
+    "another day, e.g. tomorrow. Complements get_study_plan, which plans one course. Free of credits, read-only; part of the method (Pro plan or lifetime access).",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "getSemesterOverview",

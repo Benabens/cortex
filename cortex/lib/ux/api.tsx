@@ -30,6 +30,7 @@ import { courseAfterArchive, courseHref } from "./course-list";
 import { watchJob } from "./job-watch";
 import type { Job } from "./job-status";
 import type { AnswerMode, DocumentRule } from "@/lib/exam-format";
+import { shortfallFromBody, type Shortfall } from "@/lib/billing/shortfall";
 import { useTranslations } from "use-intl/react";
 
 /* ---------------------------------------------------------------- courses */
@@ -258,9 +259,11 @@ export type ApiError = {
   message: string;
   code: string | null;
   params?: Record<string, unknown>;
+  /** Refus pour solde (402) : ce qui manque, le solde, le coût — l'écran montre l'encart d'achat, pas la phrase brute. */
+  shortfall?: Shortfall | null;
 };
 
-type ApiErrorBody = { error?: unknown; code?: unknown; params?: unknown };
+export type ApiErrorBody = { error?: unknown; code?: unknown; params?: unknown };
 
 /** Codes d'un moteur LLM absent ou injoignable (lib/llm, lib/preflight) : leur message est déjà une phrase complète. */
 const ENGINE_DOWN = new Set(["llm_engine_unavailable", "llm_engine_unavailable_reason", "llm_engine_unreachable_retry"]);
@@ -275,12 +278,15 @@ export function engineDown(err: Pick<ApiError, "code" | "status">): boolean {
   return engineCode(err.code) || err.status === 503;
 }
 
-function apiErrorFromBody(status: number, fallback: string, body: ApiErrorBody | null): ApiError {
+/** Erreur d'API lue dans le corps d'une réponse non-ok (aussi pour les appels `fetch` directs des écrans). */
+export function apiErrorFromBody(status: number, fallback: string, body: ApiErrorBody | null): ApiError {
+  const shortfall = status === 402 ? shortfallFromBody(body) : null;
   return {
     status,
     message: typeof body?.error === "string" ? body.error : fallback,
     code: typeof body?.code === "string" ? body.code : null,
     ...(body?.params && typeof body.params === "object" ? { params: body.params as Record<string, unknown> } : {}),
+    ...(shortfall ? { shortfall } : {}),
   };
 }
 

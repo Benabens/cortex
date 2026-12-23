@@ -19,7 +19,7 @@ export default defineTool({
   description:
     "Writes one note file of the course in Cortex's copy, for sessions without access to the student's files (phone, web). start_session then " +
     "lists it in to_pull until a session with the course folder brings it back locally; with local files, the path is sync_course. Full content " +
-    `of the file, Markdown with its YAML header, ${NOTE_MAX_BYTES / 1024} KB at most. Free of credits; part of the Pro plan.`,
+    `of the file, Markdown with its YAML header, ${NOTE_MAX_BYTES / 1024} KB at most. Free of credits; part of the method (Pro plan or lifetime access).`,
   kind: "write",
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   userSummary: "writeCourseFile",

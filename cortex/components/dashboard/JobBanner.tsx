@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { asText, useJob, useCourse, jobEnd, type Job } from "@/lib/ux/api";
+import { UsageLine, useLaunchUsage, type UsageKind } from "@/components/billing/UsageIndicator";
+import { PaywallNotice } from "@/components/billing/PaywallNotice";
+import { shortfallFromBody, type Shortfall } from "@/lib/billing/shortfall";
 import { GenerationProgress } from "@/components/generation/GenerationProgress";
 import { useJobError } from "@/components/generation/useJobError";
 import { useTranslations } from "use-intl/react";
@@ -39,6 +42,8 @@ export function JobBanner({
 
   const [dismissed, setDismissed] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  // Relance refusée pour solde : l'encart d'achat reste dans le bandeau au lieu de le fermer.
+  const [shortfall, setShortfall] = useState<Shortfall | null>(null);
 
   if (dismissed) return null;
   // Succès ou annulation → la bannière disparaît (comportement historique). Un ÉCHEC reste
@@ -49,10 +54,17 @@ export function JobBanner({
     const errMsg = jobError(job!.error) ?? t("generationFailedDefault");
     const retry = async () => {
       setRetrying(true);
+      setShortfall(null);
       try {
-        await fetch(`/api/jobs/${initial.id}/retry?course=${encodeURIComponent(courseId)}`, {
+        const res = await fetch(`/api/jobs/${initial.id}/retry?course=${encodeURIComponent(courseId)}`, {
           method: "POST",
         });
+        const lacking = res.status === 402 ? shortfallFromBody(await res.json().catch(() => null)) : null;
+        if (lacking) {
+          setShortfall(lacking);
+          setRetrying(false);
+          return;
+        }
       } catch {
         /* échec réseau du retry : le parent refetch reflétera l'état réel */
       }
@@ -94,6 +106,9 @@ export function JobBanner({
           </div>
         </div>
         <p className="text-[0.82rem] leading-relaxed text-ink-2">{errMsg}</p>
+        {shortfall
+          ? <PaywallNotice shortfall={shortfall} />
+          : job && isUsageKind(job.type) && <RetryCost kind={job.type} target={job.target ?? null} />}
       </section>
     );
   }
@@ -109,4 +124,16 @@ export function JobBanner({
   };
   // Au succès le bandeau s'efface : la notification de fin dit que c'est prêt, avec le lien.
   return <GenerationProgress job={shown} meanwhile={false} announceDone onCanceled={onDone} />;
+}
+
+/** Types relançables dont /api/usage sait dire le coût (l'import, gratuit, n'en a pas). */
+const RETRY_KINDS: ReadonlySet<string> = new Set<UsageKind>(["exam", "qcm", "exercise", "lab-exercise", "prepare", "format", "blueprint"]);
+const isUsageKind = (type: string): type is UsageKind => RETRY_KINDS.has(type);
+
+/** Coût de la relance (une nouvelle génération, à la taille du job échoué), sous le bouton « Réessayer ». */
+function RetryCost({ kind, target }: { kind: UsageKind; target: string | null }) {
+  let parsed: Record<string, unknown> | null = null;
+  try { parsed = target ? (JSON.parse(target) as Record<string, unknown>) : null; } catch { /* cible texte : tarif de base */ }
+  const launch = useLaunchUsage(kind, parsed && typeof parsed === "object" ? parsed : null);
+  return <UsageLine usage={launch.usage} now={launch.now} />;
 }

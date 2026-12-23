@@ -6,6 +6,8 @@ import { useLocale, useTranslations } from "use-intl/react";
 import { remainingLine, type KindUsage, type UsageLimits } from "@/lib/billing/limits-text";
 import { watchPageRestore } from "@/lib/ux/bfcache";
 import { cn } from "@/lib/ux/cn";
+import { BUY_LINKS } from "@/lib/billing/shortfall";
+import { useFmt } from "@/lib/i18n/use-fmt";
 import { PaywallNotice } from "./PaywallNotice";
 
 /**
@@ -17,7 +19,7 @@ import { PaywallNotice } from "./PaywallNotice";
  * Une lecture qui échoue ne bloque rien : le serveur reste le seul juge au clic.
  */
 
-export type UsageKind = "exam" | "qcm" | "exercise" | "lab-exercise" | "prepare" | "format" | "drill" | "check";
+export type UsageKind = "exam" | "qcm" | "exercise" | "lab-exercise" | "prepare" | "format" | "blueprint" | "drill" | "check";
 
 export type LaunchUsage = {
   usage: KindUsage | null;
@@ -81,18 +83,22 @@ export function useLaunchUsage(kind: UsageKind, target?: Record<string, unknown>
 }
 
 /**
- * La ligne elle-même : « Il te reste 3 examens QCM aujourd'hui · remise à 0 demain à 01:00 »,
- * ou, si le lancement serait refusé, la raison et sa remise à zéro (l'encart d'achat quand
- * c'est le solde). Rien quand rien ne limite.
+ * La ligne elle-même, sous le bouton : le coût de ce lancement (« Coût : 30 crédits ») puis
+ * « Il te reste 3 examens QCM aujourd'hui · remise à 0 demain à 01:00 » ; ou, si le lancement
+ * serait refusé, la raison et sa remise à zéro (l'encart d'achat, avec le manque, quand c'est le
+ * solde). Rien quand rien ne coûte ni ne limite (propriétaire, facturation coupée).
+ * `showCost` : faux quand le bouton dit déjà son prix.
  */
-export function UsageLine({ usage, now, className }: { usage: KindUsage | null; now: string; className?: string }) {
+export function UsageLine({ usage, now, className, showCost = true }: { usage: KindUsage | null; now: string; className?: string; showCost?: boolean }) {
   // Langue de l'écran passée explicitement : côté client, currentLocale() n'a pas de requête.
   const locale = useLocale();
   const t = useTranslations("billing");
+  const f = useFmt();
   if (!usage) return null;
-  // Solde trop bas : l'encart d'achat dit le prix et mène à l'achat, au lieu du message brut avec son lien.
+  // Solde trop bas : l'encart dit ce qui manque et mène à l'achat, au lieu du message brut avec son lien.
+  // (La limite des crédits offerts garde son motif et son lien Recharger, ci-dessous.)
   if (!usage.allowed && usage.blockedBy === "credits") {
-    return <div className={className}><PaywallNotice credits={Math.max(usage.costCredits, 0.01)} /></div>;
+    return <div className={className}><PaywallNotice shortfall={usage.shortfall} credits={Math.max(usage.costCredits, 0.01)} /></div>;
   }
   if (!usage.allowed && usage.reason) {
     return (
@@ -102,13 +108,20 @@ export function UsageLine({ usage, now, className }: { usage: KindUsage | null; 
           {usage.reason}
           {/* Limite des crédits offerts : le solde n'est pas vide, il faut des crédits achetés. */}
           {(usage.blockedBy === "free_budget" || usage.blockedBy === "free_capacity") && (
-            <> <a href="/compte#credits" className="font-medium text-ink-1 underline underline-offset-2">{t("topUp")}</a></>
+            <> <a href={BUY_LINKS.packs} className="font-medium text-ink-1 underline underline-offset-2">{t("topUp")}</a></>
           )}
         </span>
       </p>
     );
   }
   const line = remainingLine(usage, now, locale);
-  if (!line) return null;
-  return <p data-testid="usage-remaining" className={cn("text-[0.8rem] text-ink-3", className)}>{line}</p>;
+  const cost = showCost && usage.costCredits > 0 ? t("launchCost", { count: usage.costCredits, formatted: f.number(usage.costCredits) }) : null;
+  if (!line && !cost) return null;
+  return (
+    <p data-testid="usage-remaining" className={cn("text-pretty text-[0.8rem] text-ink-3", className)}>
+      {cost && <span data-testid="launch-cost" className="font-medium text-ink-2 tabular-nums">{cost}</span>}
+      {cost && line && <span aria-hidden="true"> · </span>}
+      {line}
+    </p>
+  );
 }

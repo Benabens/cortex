@@ -43,7 +43,7 @@ export function receiptEmail(o: Order, opts: { locale: Locale; accountUrl: strin
   const C = EMAIL_PALETTE;
   const rows = orderRows(o, locale);
   const subject = t(`receipt.subject.${o.plan}`);
-  const lead = t(o.kind === "pack" ? "receipt.leadPack" : "receipt.leadSubscription");
+  const lead = t(o.plan === "methode_lifetime" ? "receipt.leadMethode" : o.kind === "pack" ? "receipt.leadPack" : "receipt.leadSubscription");
   const row = (label: string, value: string) => t("receipt.row", { label, value });
 
   const text = [

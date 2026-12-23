@@ -7,6 +7,7 @@ import { dailyLimit, usedToday } from "@/lib/billing/guards";
 import { dailyIngestLimit, usedIngestsToday } from "@/lib/billing/reserve";
 import { accountInvoices } from "@/lib/billing/invoices";
 import { listOffers } from "@/lib/billing/offers";
+import { hasEntitlement } from "@/lib/billing/entitlements";
 import { contactEmail } from "@/lib/contact";
 import { legalEnglishUrl, legalLinks, purchasesAllowed, type PurchasesAllowed, stripeConfigured as stripeReady, termsState } from "@/lib/legal";
 import { MiB, storageQuotaBytesFor } from "@/lib/storage-quota";
@@ -86,6 +87,7 @@ export async function GET(req: NextRequest) {
       : [],
     payments: on ? await accountInvoices(currentUser()) : [],
     offers: on ? await listOffers() : [],
+    methode: on ? await hasEntitlement(currentUser(), "methode").catch(() => false) : false,
   });
 }
 

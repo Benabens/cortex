@@ -5,7 +5,10 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, Check, ScanLine, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/ux/cn";
-import { apiPost, useCourse, useJob, JOB_ACTIVE, jobEnd, asText, engineDown } from "@/lib/ux/api";
+import { apiPost, useCourse, useJob, JOB_ACTIVE, jobEnd, asText, engineDown, type ApiError } from "@/lib/ux/api";
+import { UsageLine, useLaunchUsage } from "@/components/billing/UsageIndicator";
+import { PaywallNotice } from "@/components/billing/PaywallNotice";
+import type { Shortfall } from "@/lib/billing/shortfall";
 import { useTranslations } from "use-intl/react";
 import { useShowJob } from "@/components/generation/useShowJob";
 
@@ -23,6 +26,10 @@ export function ReanalyzeButton({ onDone }: { onDone: () => void }) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [jobId, setJobId] = useState<number | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  // Refus pour solde au clic : l'encart d'achat, pas la phrase brute.
+  const [shortfall, setShortfall] = useState<Shortfall | null>(null);
+  // Même verdict que POST /api/program/analyze : coût annoncé, bouton coupé si le solde ne suffit pas.
+  const launch = useLaunchUsage("blueprint");
   const job = useJob(jobId);
   // L'analyse est suivie ici : la pastille ne la répète pas, sa fin n'est pas notifiée en double.
   useShowJob(jobId, !job || JOB_ACTIVE.includes(job.status));
@@ -70,13 +77,20 @@ export function ReanalyzeButton({ onDone }: { onDone: () => void }) {
   const run = async () => {
     if (phase === "running") return;
     setErrMsg(null);
+    setShortfall(null);
     setPhase("running");
     notified.current = false;
     try {
       const d = await apiPost<{ ok: boolean; jobId: number }>("/api/program/analyze", courseId, undefined, (status) => apiT("httpError", { status }));
       setJobId(d.jobId);
     } catch (e) {
-      const err = e as { status: number | null; message: string; code: string | null };
+      const err = e as ApiError;
+      if (err.shortfall) {
+        setPhase("idle");
+        setShortfall(err.shortfall);
+        launch.refresh();
+        return;
+      }
       setPhase("error");
       setErrMsg(
         engineDown(err) || err.code === "corpus_not_ingested"
@@ -93,10 +107,10 @@ export function ReanalyzeButton({ onDone }: { onDone: () => void }) {
       <button
         type="button"
         onClick={run}
-        disabled={phase === "running"}
+        disabled={phase === "running" || (phase !== "done" && !launch.allowed)}
         className={cn(
           "relative inline-flex h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors",
-          "focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2",
+          "focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:cursor-not-allowed",
           phase === "done"
             ? "border-[color-mix(in_oklch,var(--color-emerald)_45%,transparent)] text-emerald-hi"
             : phase === "error"
@@ -115,6 +129,9 @@ export function ReanalyzeButton({ onDone }: { onDone: () => void }) {
           {phase === "error" && t("error")}
         </span>
       </button>
+      {phase === "idle" && (shortfall && launch.allowed
+        ? <PaywallNotice shortfall={shortfall} className="max-w-xs" />
+        : <UsageLine usage={launch.usage} now={launch.now} className="max-w-xs" />)}
       {(step || errMsg) && (
         <p
           className={cn("max-w-xs text-right text-[0.74rem]", errMsg ? "text-danger-hi" : "text-ink-3")}
