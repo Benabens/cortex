@@ -22,10 +22,13 @@ export function minimalPdf(): Buffer {
 /**
  * Texte visible et noms accessibles de la page qui ressemblent à du français, ligne par ligne.
  * Ne comptent pas : le sélecteur de langue (« Français ») et le contenu déclaré dans une autre
- * langue que celle de la page (`lang` du cours, WCAG 3.1.2), qui n'est pas de l'interface.
+ * langue que celle de la page (`lang` du cours, WCAG 3.1.2), qui n'est pas de l'interface ; ni les noms des
+ * cours du compte, écrits par l'étudiant et listés sur chaque écran (le reste de la ligne, lui, compte :
+ * « Archiver <nom> » est jugé sur « Archiver »).
  */
 export async function frenchOnScreen(page: Page): Promise<string[]> {
-  const lines = await page.evaluate(() => {
+  const { lines, names } = await page.evaluate(async () => {
+    const mine = (await fetch("/api/courses").then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { courses?: { name: string }[]; archived?: { name: string }[] } | null;
     const pageLang = document.documentElement.lang;
     const inPageLang = (el: Element | null) => (el?.closest("[lang]")?.getAttribute("lang") ?? pageLang) === pageLang;
     const visible = (el: Element | null) => !!el && (el as HTMLElement).checkVisibility?.() !== false;
@@ -40,9 +43,9 @@ export async function frenchOnScreen(page: Page): Promise<string[]> {
       if (!inPageLang(el)) continue;
       for (const a of ["aria-label", "placeholder", "title", "alt"]) { const v = el.getAttribute(a); if (v) out.push(v); }
     }
-    return out;
+    return { lines: out, names: [...(mine?.courses ?? []), ...(mine?.archived ?? [])].map((c) => c.name).sort((a, b) => b.length - a.length) };
   });
-  return lines.map((l) => l.trim()).filter((l) => l && l !== "Français" && looksFrench(l));
+  return lines.map((l) => names.reduce((rest, name) => rest.replaceAll(name, ""), l).trim()).filter((l) => l && l !== "Français" && looksFrench(l));
 }
 
 /** Règles axe de la langue (WCAG 3.1.1 et 3.1.2) : `lang` présent, valide, jamais vide. */

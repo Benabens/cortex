@@ -56,9 +56,10 @@ export function GenerationPill({ placement }: { placement: "topbar" | "dock" }) 
 /**
  * NOTIFICATIONS DE FIN — une génération suivie ailleurs se termine : prête (lien direct) ou en
  * échec (sa cause, et la page d'où la relancer). Une réussite s'efface seule après 15 s, sauf
- * survolée ou focalisée ; un échec reste jusqu'à ce qu'on le ferme.
+ * survolée ou focalisée ; un échec reste jusqu'à ce qu'on le ferme. `children` : les autres messages
+ * de la coquille (cours archivé), dans la même pile pour ne jamais se recouvrir.
  */
-export function GenerationToasts() {
+export function GenerationToasts({ children }: { children?: React.ReactNode }) {
   const t = useTranslations("generation");
   const { toasts } = useTracker();
   // Fin arrivée onglet caché : le titre de l'onglet le dit, jusqu'au retour sur l'onglet.
@@ -84,6 +85,7 @@ export function GenerationToasts() {
       <div aria-live="polite" className="flex flex-col gap-2">
         {toasts.map((toast) => <Toast key={toast.key} toast={toast} />)}
       </div>
+      {children}
       <GenerationPill placement="dock" />
     </div>
   );

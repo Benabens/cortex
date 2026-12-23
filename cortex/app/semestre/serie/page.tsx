@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ListChecks } from "lucide-react";
@@ -31,9 +31,11 @@ const TONE: Record<Status, Tone> = { todo: "neutral", attempted: "success", skip
  * Même règle que l'outil MCP skip_exercise et le plan du jour (lib/method/exercises).
  */
 export default function SeriePage() {
+  const { courseId } = useCourse();
   return (
     <Suspense fallback={null}>
-      <Serie />
+      {/* Une série choisie dans un cours n'existe pas dans un autre : l'état repart de zéro. */}
+      <Serie key={courseId} />
     </Suspense>
   );
 }
@@ -41,16 +43,7 @@ export default function SeriePage() {
 function Serie() {
   const t = useTranslations("sheet");
   const params = useSearchParams();
-  const { courseId, ready, setCourseId } = useCourse();
-  // Le lien de la page Semestre porte son cours : il le choisit une fois, le sélecteur de cours garde la main ensuite.
-  const wantedCourse = params.get("course");
-  const applied = useRef(false);
-  useEffect(() => {
-    if (!ready || applied.current) return;
-    applied.current = true;
-    if (wantedCourse && wantedCourse !== courseId) setCourseId(wantedCourse);
-  }, [ready, wantedCourse, courseId, setCourseId]);
-
+  const { courseId, ready } = useCourse();
   const fromUrl = params.get("sheet");
   const [picked, setPicked] = useState<number | null>(null);
   const sheetId = picked ?? (fromUrl && /^\d+$/.test(fromUrl) ? Number(fromUrl) : null);
