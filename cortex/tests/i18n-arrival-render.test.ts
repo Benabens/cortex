@@ -2,21 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement, type ReactElement } from "react";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { LoginCard } from "../app/login/LoginCard";
 import { CourseForm } from "../components/cours/CourseForm";
 import { ImportPanel } from "../components/sources/ImportPanel";
 import { CourseProvider } from "../lib/ux/api";
-import { renderIntl } from "./helpers/intl";
-
-const router = {
-  back() {}, forward() {}, refresh() {}, hmrRefresh() {},
-  push() {}, replace() {}, prefetch() {},
-};
-
-function withRouter(child: ReactElement): ReactElement {
-  return createElement(AppRouterContext.Provider, { value: router as never }, child);
-}
+import { renderIntl, withRouter } from "./helpers/intl";
 
 function withCourse(child: ReactElement): ReactElement {
   return createElement(CourseProvider, null, child);
@@ -42,7 +32,7 @@ test("CourseForm se rend entièrement en anglais", () => {
 });
 
 test("ImportPanel se rend entièrement en anglais", () => {
-  const html = renderIntl(withCourse(createElement(ImportPanel, { onChanged() {} })), "en");
+  const html = renderIntl(withRouter(withCourse(createElement(ImportPanel, { onChanged() {} }))), "en");
   assert.match(html, /Import/);
   assert.match(html, /Prepare course/);
   assert.doesNotMatch(html, french);

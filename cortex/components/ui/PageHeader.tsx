@@ -26,8 +26,9 @@ export function PageHeader({
       )}
     >
       <div className="min-w-0">
+        {/* Sous 1024 px, le nom du cours est déjà juste au-dessus (CourseHeading). */}
         {context && course && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-accent-hi">
+          <div className="hidden flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-accent-hi lg:flex">
             <span>{course.short}</span>
             <span className="text-ink-4">·</span>
             <span className="truncate">{course.name}</span>

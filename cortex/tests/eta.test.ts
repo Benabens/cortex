@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { createElement } from "react";
-import { renderIntl } from "./helpers/intl";
+import { renderIntl, withRouter } from "./helpers/intl";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-eta-"));
 process.env.CORTEX_DATA_DIR = tmp;
@@ -58,15 +58,15 @@ test("rendu du suivi (components/generation) : étape, barre, fourchette, file d
   const { GenerationProgress } = await import("../components/generation/GenerationProgress");
   const { CourseProvider } = await import("../lib/ux/api");
   const job = { id: 1, type: "qcm", status: "running", progress: 50, currentStep: "Vérification des questions · 8/20 QCM prêts", resultPath: null, etaRange: { lowMs: 3 * MIN, highMs: 7 * MIN } };
-  const html = renderIntl(createElement(CourseProvider, null, createElement(GenerationProgress, { job })));
+  const html = renderIntl(withRouter(createElement(CourseProvider, null, createElement(GenerationProgress, { job }))));
   assert.match(html, /Vérification des questions · 8\/20 QCM prêts/);
   assert.match(html, /Encore 3 à 7 min/);
   assert.match(html, /aria-valuenow="50"/);
   assert.match(html, /scaleX\(0\.5\)/);
-  const queued = renderIntl(createElement(CourseProvider, null, createElement(GenerationProgress, { job: { ...job, status: "queued", progress: 0, currentStep: null } })));
+  const queued = renderIntl(withRouter(createElement(CourseProvider, null, createElement(GenerationProgress, { job: { ...job, status: "queued", progress: 0, currentStep: null } }))));
   assert.match(queued, /En file d’attente/);
   assert.match(queued, /3 à 7 min une fois lancée/);
-  const late = renderIntl(createElement(CourseProvider, null, createElement(GenerationProgress, { job: { ...job, etaRange: null, etaLate: true } })));
+  const late = renderIntl(withRouter(createElement(CourseProvider, null, createElement(GenerationProgress, { job: { ...job, etaRange: null, etaLate: true } }))));
   assert.match(late, /Plus long que d’habitude/);
 });
 

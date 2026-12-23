@@ -878,6 +878,16 @@ h4 {
   }
 }
 
+/* Feuille des cours (components/shell/CourseSheet) : le même dialogue, qui monte du bas. */
+.sheet-dialog:not([open]) .drawer-panel {
+  transform: translateY(100%);
+}
+@starting-style {
+  .sheet-dialog[open] .drawer-panel {
+    transform: translateY(100%);
+  }
+}
+
 /* Dialogue de confirmation de la console (offrir des crédits) : centré, entre en fondu avec un
    léger zoom depuis 0,97 ; sans mouvement si l'utilisateur le demande. */
 .admin-dialog,

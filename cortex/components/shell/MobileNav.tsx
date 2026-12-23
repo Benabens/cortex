@@ -1,56 +1,23 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { Wordmark } from "./Logo";
-import { CourseSelector } from "./CourseSelector";
 import Link from "next/link";
 import { NavList } from "./NavList";
+import { useModalDialog } from "@/lib/ux/use-modal-dialog";
 import { useTranslations } from "use-intl/react";
 
+/** Menu des pages. Le cours, lui, se change en haut de la page (CourseSheet), sans passer par ici. */
 export function MobileNav({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useTranslations("shell");
-  const dialog = useRef<HTMLDialogElement>(null);
-  const close = useRef(onClose);
-  useEffect(() => { close.current = onClose; }, [onClose]);
-
-  useEffect(() => {
-    const node = dialog.current;
-    if (!node || !open) return;
-    // Le dialogue natif isole le fond, retient le focus et le rend au bouton d’ouverture.
-    const previousOverflow = document.body.style.overflow;
-    node.showModal();
-    document.body.style.overflow = "hidden";
-    const desktop = window.matchMedia("(min-width: 1024px)");
-    const onResize = () => { if (desktop.matches) close.current(); };
-    desktop.addEventListener("change", onResize);
-    return () => {
-      node.close();
-      document.body.style.overflow = previousOverflow;
-      desktop.removeEventListener("change", onResize);
-    };
-  }, [open]);
+  const { ref, onCancel, onKeyDown } = useModalDialog(open, onClose);
 
   return (
     <dialog
-      ref={dialog}
+      ref={ref}
       aria-label={t("navigation")}
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
-      onKeyDown={(event) => {
-        if (event.key !== "Tab") return;
-        const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), select:not([disabled]), [tabindex="0"]'
-        )).filter((element) => element.tabIndex >= 0 && element.getClientRects().length > 0);
-        const first = controls[0];
-        const last = controls.at(-1);
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      }}
+      onCancel={onCancel}
+      onKeyDown={onKeyDown}
       className="drawer-dialog fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-transparent p-0 text-ink-1 backdrop:bg-scrim backdrop:backdrop-blur-sm"
     >
       <button type="button" onClick={onClose} aria-label={t("closeNavigation")}
@@ -70,10 +37,7 @@ export function MobileNav({ open, onClose }: { open: boolean; onClose: () => voi
             <X className="size-5" />
           </button>
         </div>
-        <div className="px-3">
-          <CourseSelector />
-        </div>
-        <div className="mt-4 flex-1 overflow-y-auto overscroll-contain px-3">
+        <div className="flex-1 overflow-y-auto overscroll-contain px-3">
           <NavList onNavigate={onClose} />
           <div className="my-3 border-t border-line" />
           <Link href="/cours" onClick={onClose} className="flex min-h-11 items-center px-3 text-sm text-ink-2">{t("manageCourses")}</Link>

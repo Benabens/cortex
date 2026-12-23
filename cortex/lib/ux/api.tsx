@@ -6,7 +6,8 @@
  * Couche d'accès aux VRAIES routes /api/* pour la nouvelle UX.
  * - CourseProvider : cours du compte, chargés depuis /api/courses ; cours courant
  *   (init : ?course= → localStorage → premier cours), persisté, propagé à tous les
- *   fetchs via `?course=` (priorité n°1 du back, cf. lib/req.ts).
+ *   fetchs via `?course=` (priorité n°1 du back, cf. lib/req.ts). L'adresse fait foi : choisir un
+ *   cours l'y écrit, arriver sur une adresse qui en porte un l'ouvre.
  * - useApi<T> : fetch + états loading/error, cache mémoire + dédup des requêtes en vol
  *   (Topbar et page partagent la même requête /api/dashboard sans doublon réseau).
  * - apiPost : POST JSON, erreurs typées (le 503 « moteur LLM injoignable » se gère à l'écran).
@@ -16,12 +17,16 @@
 
 import {
   createContext,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { courseAfterArchive, courseHref } from "./course-list";
 import { watchJob } from "./job-watch";
 import type { Job } from "./job-status";
 import type { AnswerMode, DocumentRule } from "@/lib/exam-format";
@@ -51,16 +56,29 @@ export type CourseInfo = {
 
 const LS_KEY = "cortex-course";
 
-function storedCourse(): string | null {
-  if (typeof window === "undefined") return null;
+/** Cours demandés, par priorité : celui de l'adresse, puis le dernier ouvert ici. L'un ou l'autre peut ne plus être actif. */
+function wantedCourses(): (string | null)[] {
+  if (typeof window === "undefined") return [];
+  const fromUrl = new URLSearchParams(window.location.search).get("course");
   try {
-    const fromUrl = new URLSearchParams(window.location.search).get("course");
-    if (fromUrl) return fromUrl;
-    return localStorage.getItem(LS_KEY);
+    return [fromUrl, localStorage.getItem(LS_KEY)];
   } catch {
-    return null;
+    return [fromUrl];
   }
 }
+
+function rememberCourse(id: string): void {
+  try {
+    if (id) localStorage.setItem(LS_KEY, id);
+    else localStorage.removeItem(LS_KEY);
+  } catch {}
+}
+
+/** Ce que le dernier archivage a fait, à dire à l'étudiant (components/shell/CourseNotice). */
+export type CourseNotice =
+  | { kind: "archived"; course: CourseInfo; wasOpen: boolean }
+  | { kind: "restored"; course: CourseInfo }
+  | { kind: "error"; course: CourseInfo; message: string };
 
 type CourseCtx = {
   /** Cours du compte connecté qu'on peut choisir, sans les archivés (vide tant que la liste n'est pas chargée). */
@@ -75,28 +93,51 @@ type CourseCtx = {
   /** true = compte SANS aucun cours → état de premier lancement. */
   empty: boolean;
   error: string | null;
+  /** Ouvre un cours de la liste : l'adresse le porte (`?course=`), un rechargement ou un lien partagé le garde. */
   setCourseId: (id: string) => void;
+  /** Archive ou réactive un cours, puis recharge la liste ; le résultat (ou l'échec) est dans `notice`.
+   *  `reopen` : le cours réactivé redevient le cours ouvert (annulation de l'archivage du cours ouvert). */
+  setArchived: (id: string, archived: boolean, reopen?: boolean) => Promise<void>;
+  notice: CourseNotice | null;
+  dismissNotice: () => void;
   /** Recharge la liste (après création/suppression) et renvoie la nouvelle liste. */
   refresh: (select?: string) => Promise<CourseInfo[]>;
 };
 
-const Ctx = createContext<CourseCtx | null>(null);
+/** Exporté pour les tests de rendu ; dans l'app, passer par `useCourse`. */
+export const CourseContext = createContext<CourseCtx | null>(null);
+
+/**
+ * Suit l'adresse : un lien ou un retour arrière vers `?course=X` ouvre X. À part, sous Suspense, pour que
+ * `useSearchParams` ne sorte pas toute la coquille du rendu statique.
+ */
+function CourseFromUrl({ onCourse }: { onCourse: (id: string) => void }) {
+  const pathname = usePathname();
+  const wanted = useSearchParams().get("course");
+  useEffect(() => {
+    if (wanted) onCourse(wanted);
+  }, [wanted, pathname, onCourse]);
+  return null;
+}
 
 export function CourseProvider({ children }: { children: React.ReactNode }) {
   const t = useTranslations("api");
+  const router = useRouter();
   const [courses, setCourses] = useState<CourseInfo[]>([]);
-  const [archived, setArchived] = useState<CourseInfo[]>([]);
+  const [archived, setArchivedList] = useState<CourseInfo[]>([]);
   const [courseId, setId] = useState("");
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<CourseNotice | null>(null);
+  // Dernier état, lu par les gestes asynchrones (archiver) et par l'écoute de l'adresse.
+  const latest = useRef({ courses, archived, courseId });
+  useEffect(() => { latest.current = { courses, archived, courseId }; }, [courses, archived, courseId]);
 
   /** Choisit le cours courant : préférence mémorisée si elle existe encore, sinon le premier. */
   const pick = useCallback((list: CourseInfo[], wanted?: string): string => {
     const has = (id: string | null | undefined) => !!id && list.some((c) => c.id === id);
     if (has(wanted)) return wanted!;
-    const remembered = storedCourse();
-    if (has(remembered)) return remembered!;
-    return list[0]?.id ?? "";
+    return wantedCourses().find(has) ?? list[0]?.id ?? "";
   }, []);
 
   const load = useCallback(
@@ -109,14 +150,11 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
         const data = (await res.json()) as { courses?: CourseInfo[]; archived?: CourseInfo[] };
         const list = data.courses ?? [];
         setCourses(list);
-        setArchived(data.archived ?? []);
+        setArchivedList(data.archived ?? []);
         setError(null);
         const next = pick(list, select);
         setId(next);
-        try {
-          if (next) localStorage.setItem(LS_KEY, next);
-          else localStorage.removeItem(LS_KEY);
-        } catch {}
+        rememberCourse(next);
         return list;
       } catch (e) {
         setError((e as Error).message || t("loadCourses"));
@@ -132,17 +170,52 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
     void load();
   }, [load]);
 
-  const setCourseId = useCallback(
-    (id: string) => {
-      if (!courses.some((c) => c.id === id)) return; // un cours hors de SA liste n'est pas sélectionnable
-      try {
-        localStorage.setItem(LS_KEY, id);
-      } catch {}
-      cache.clear(); // nouveau cours → toutes les données changent
-      setId(id);
-    },
-    [courses]
-  );
+  /** Change le cours ouvert, sans toucher à l'adresse. Un cours hors de SA liste n'est pas sélectionnable. */
+  const open = useCallback((id: string): boolean => {
+    const now = latest.current;
+    if (id === now.courseId || !now.courses.some((c) => c.id === id)) return false;
+    rememberCourse(id);
+    cache.clear(); // nouveau cours → toutes les données changent
+    setId(id);
+    return true;
+  }, []);
+
+  const writeUrl = useCallback((id: string) => {
+    const { pathname, search } = window.location;
+    const href = courseHref(pathname, search, id);
+    // Même page : l'adresse est corrigée sur place. Autre page (l'examen de l'ancien cours) : une vraie navigation.
+    if (href.startsWith(`${pathname}?`)) router.replace(href, { scroll: false });
+    else router.push(href);
+  }, [router]);
+
+  const setCourseId = useCallback((id: string) => { if (open(id)) writeUrl(id); }, [open, writeUrl]);
+
+  const setArchived = useCallback(async (id: string, archive: boolean, reopen = false): Promise<void> => {
+    const course = [...latest.current.courses, ...latest.current.archived].find((c) => c.id === id);
+    if (!course) return;
+    try {
+      const res = await fetch(`/api/courses/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived: archive }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as ApiErrorBody | null;
+        throw new Error(typeof body?.error === "string" ? body.error : t("httpError", { status: res.status }));
+      }
+      const before = latest.current;
+      const wasOpen = archive && before.courseId === id;
+      const next = archive ? courseAfterArchive(before.courses, id, before.courseId) : reopen || !before.courseId ? id : before.courseId;
+      cache.clear();
+      await load(next);
+      if (next && next !== before.courseId) writeUrl(next);
+      setNotice(archive ? { kind: "archived", course, wasOpen } : { kind: "restored", course });
+    } catch (e) {
+      // Un échec réseau (TypeError) n'a pas de message lisible : la phrase de l'app.
+      setNotice({ kind: "error", course, message: e instanceof TypeError ? t("connection") : (e as Error).message });
+    }
+  }, [load, t, writeUrl]);
+  const dismissNotice = useCallback(() => setNotice(null), []);
 
   const value = useMemo<CourseCtx>(
     () => ({
@@ -154,18 +227,26 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
       empty: ready && !error && courses.length === 0,
       error,
       setCourseId,
+      setArchived,
+      notice,
+      dismissNotice,
       refresh: (select?: string) => {
         cache.clear();
         return load(select);
       },
     }),
-    [courses, archived, courseId, ready, error, setCourseId, load]
+    [courses, archived, courseId, ready, error, setCourseId, setArchived, notice, dismissNotice, load]
   );
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <CourseContext.Provider value={value}>
+      <Suspense fallback={null}><CourseFromUrl onCourse={open} /></Suspense>
+      {children}
+    </CourseContext.Provider>
+  );
 }
 
 export function useCourse(): CourseCtx {
-  const v = useContext(Ctx);
+  const v = useContext(CourseContext);
   if (!v) throw new Error("useCourse must be used within CourseProvider");
   return v;
 }

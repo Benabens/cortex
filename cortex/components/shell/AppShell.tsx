@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { MobileNav } from "./MobileNav";
+import { CourseHeading, CourseSheet } from "./CourseSheet";
+import { CourseNotice } from "./CourseNotice";
 import { CourseProvider, useCourse } from "@/lib/ux/api";
 import { FirstRunHero } from "@/components/dashboard/FirstRunHero";
 import { FirstSteps } from "@/components/dashboard/FirstSteps";
@@ -52,6 +54,7 @@ export function AppShell({ children, legal, legalEnglish, contact }: {
 }) {
   const t = useTranslations("shell");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [coursesOpen, setCoursesOpen] = useState(false);
   const router = useRouter();
   const shellPathname = usePathname();
 
@@ -82,10 +85,12 @@ export function AppShell({ children, legal, legalEnglish, contact }: {
         <a href="#main-content" className="sr-only fixed left-4 top-4 z-50 rounded-full bg-ink-1 px-5 py-3 text-bg focus:not-sr-only">{t("skip")}</a>
         <Sidebar />
         <MobileNav open={menuOpen} onClose={() => setMenuOpen(false)} />
+        <CourseSheet open={coursesOpen} onClose={() => setCoursesOpen(false)} />
 
         <div className="relative z-10 lg:pl-rail">
           <Topbar onOpenMenu={() => setMenuOpen(true)} />
           <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-[1240px] px-4 pb-16 pt-6 sm:px-6 lg:px-8 lg:pt-8">
+            <CourseHeading open={coursesOpen} onOpen={() => setCoursesOpen(true)} />
             <Body>{children}</Body>
           </main>
           {legal && (
@@ -94,7 +99,8 @@ export function AppShell({ children, legal, legalEnglish, contact }: {
             </footer>
           )}
         </div>
-        <GenerationToasts />
+        {/* Feuille ouverte : son message d'annulation s'affiche dedans, celui-ci serait sous le voile. */}
+        <GenerationToasts>{!coursesOpen && <CourseNotice />}</GenerationToasts>
       </div>
     </CourseProvider>
   );
