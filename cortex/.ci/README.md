@@ -20,7 +20,7 @@ Le budget reste défini dans lint-budget. Les diagnostics ordinaires sont admis 
 La CI GitHub ne joue à chaque PR que typecheck, lint et les tests de `tests-rapides.txt` (forfait Actions gratuit). Le reste tourne sur la machine de dev, sur la tête de la PR :
 
 ```sh
-npm run ci:local                 # tout, puis commentaire « CI locale : OK/KO » sur la PR
+npm run ci:local                 # tout, commentaire « CI locale : OK/KO » sur la PR + statut ci-locale exigé par main
 npm run ci:local -- --sans-e2e   # pour itérer ; --sans-commentaire pour ne rien poster
 ```
 

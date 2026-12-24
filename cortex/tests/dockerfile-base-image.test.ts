@@ -47,8 +47,10 @@ test("la garde voit les détours : image dans un COPY --from, un montage, un fro
   }
 });
 
-test("CI : l'image est construite avec la base du Dockerfile (même condensé), celle que l'hébergeur construira", () => {
-  const ci = fs.readFileSync("../.github/workflows/ci.yml", "utf8");
+test("CI (docker.yml) : l'image est construite avec la base du Dockerfile (même condensé), celle que l'hébergeur construira", () => {
+  // L'image se construit dans docker.yml (sortie de ci.yml pour économiser les minutes) ; ci.yml n'en construit plus.
+  assert.doesNotMatch(fs.readFileSync("../.github/workflows/ci.yml", "utf8"), /docker build/, "ci.yml ne construit plus l'image");
+  const ci = fs.readFileSync("../.github/workflows/docker.yml", "utf8");
   // Un second miroir est permis quand le premier limite, mais seulement avec le condensé lu dans le Dockerfile.
   assert.doesNotMatch(ci, /sha256:[0-9a-f]{64}/, "aucun condensé recopié dans la CI");
   for (const m of ci.matchAll(/NODE_IMAGE=([^\s"]+)/g)) assert.equal(m[1], "$IMAGE", `base passée au build : ${m[1]}`);
