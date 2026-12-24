@@ -57,7 +57,8 @@ export const WSTATE: Record<WState, { labelKey: "weaknessFailed" | "weaknessInPr
 
 /** Tone → foreground text color (used for pills, icons, accents). */
 export const toneText: Record<Tone, string> = {
-  neutral: "text-ink-3",
+  // Le gris des libellés (ink-3) passe sous 4,5:1 sur le voile d'un badge : l'encre secondaire tient.
+  neutral: "text-ink-2",
   accent: "text-accent-hi",
   info: "text-cyan-hi",
   success: "text-emerald-hi",

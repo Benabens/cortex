@@ -7,6 +7,7 @@
  * POST /api/labs/generate {lab?|topic?} → JOB.
  * POST /api/feedback {examId?, topic?, verdict: too_easy|good|not_prof_style|wrong, note?}.
  */
+import { llmHtmlToText } from "../llm-html";
 
 export type DrillListResp = { due: string[]; weaknesses: string[] };
 
@@ -36,4 +37,37 @@ export function examLinkFromResultPath(resultPath: string | null, courseId: stri
   const base = resultPath.split("/").pop();
   if (!base) return null;
   return `/exam/${base}?course=${encodeURIComponent(courseId)}`;
+}
+
+/** Longueur d'énoncé que la correction accepte (lib/field-limits : statement). */
+const STATEMENT_MAX = 8000;
+
+/**
+ * L'énoncé d'un exercice ciblé en texte, pour le donner à corriger (POST /api/check-solution attend
+ * du texte). Lu par le lecteur commun du HTML des générations : « a < b et c > d » reste entier, un
+ * exposant devient « 2^16 », un code garde ses retraits. La même fonction sert à retrouver la
+ * correction d'un exercice au retour sur la page : elle doit rester déterministe.
+ */
+export function drillStatementText(html: string): string {
+  const text = llmHtmlToText(html);
+  // Hors d'un <pre>, la page réduit les espaces et ignore les lignes vides : le texte aussi.
+  const seen = /<pre[\s>]/i.test(html)
+    ? text
+    : text.split("\n").map((line) => line.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
+  return seen.slice(0, STATEMENT_MAX);
+}
+
+/**
+ * Taille à laquelle l'énoncé s'affiche. La maquette M4 en fait le titre du panneau, ce qui ne vaut
+ * que pour une question courte : quelques phrases se lisent en chapeau, un énoncé long, du code ou
+ * un tableau en texte courant (un énoncé de 15 lignes n'est pas un titre de 30 px).
+ */
+export type StatementSize = "title" | "lead" | "body";
+export function statementSize(html: string): StatementSize {
+  if (/<(?:pre|table)[\s>]/i.test(html)) return "body";
+  const text = drillStatementText(html);
+  const lines = text.split("\n").length;
+  if (text.length <= 220 && lines <= 2) return "title";
+  if (text.length <= 600 && lines <= 6) return "lead";
+  return "body";
 }

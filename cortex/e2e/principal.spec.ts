@@ -98,7 +98,8 @@ test("@principal importe un dossier de 60 Mo par fichiers bornés et signale un 
     await expect(page.getByText(/4 fichiers déposés/)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(/Dossier ingéré/)).toBeVisible({ timeout: 60_000 });
     await page.getByRole("radio", { name: /note 2/i }).click();
-    await expect(page.getByText("notes-2.txt", { exact: false })).toBeVisible();
+    // Le nom affiché est lisible (« Notes 2 ») ; le nom du fichier reste celui du lien qui l'ouvre.
+    await expect(page.getByRole("link", { name: /Voir notes-2\.txt/ })).toBeVisible();
 
     const oversized = path.join(root, "trop-gros.pdf");
     fs.writeFileSync(oversized, Buffer.alloc(30 * 1024 * 1024 + 1));
@@ -139,7 +140,7 @@ test("@principal importe les sources d'une archive Moodle de 80 Mo dans un dossi
     await expect(page.getByText(/2 fichiers déposés/)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(/Dossier ingéré/)).toBeVisible({ timeout: 60_000 });
     await page.getByRole("radio", { name: /série/i }).click();
-    await expect(page.getByText("serie-1.txt", { exact: false })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Voir serie-1\.txt/ })).toBeVisible();
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -191,9 +192,12 @@ test("nouveau compte à 0 crédit : import et consultation gratuits, préparatio
   // Le bouton est coupé AVANT le clic, l'encart d'achat dit pourquoi (même verdict que la route).
   await expect(page.getByRole("button", { name: "Préparer le cours" })).toBeDisabled();
   // Encart dans la page (pas une boîte modale) : annoncé comme statut.
-  const paywall = page.getByRole("status").filter({ hasText: "Il te faut 2 crédits" });
+  // Le manque en crédits (coût de la préparation − solde 0), puis les deux façons de recharger.
+  const paywall = page.getByRole("status").filter({ hasText: "Il te manque 2 crédits" });
   await expect(paywall).toBeVisible();
-  await expect(paywall.getByRole("link", { name: "Acheter des crédits" })).toHaveAttribute("href", "/compte#credits");
+  await expect(paywall).toContainText("Cette génération coûte 2 crédits, ton solde est de 0.");
+  await expect(paywall.getByRole("link", { name: "Acheter un pack" })).toHaveAttribute("href", "/compte#offre-credits_10");
+  await expect(paywall.getByRole("link", { name: "Passer au Pro" })).toHaveAttribute("href", "/compte#offre-pro_monthly");
 
   // Mon usage : mêmes chiffres que le bouton (GET /api/usage), aucun montant en dollars.
   await page.goto("/compte#usage");
@@ -203,8 +207,11 @@ test("nouveau compte à 0 crédit : import et consultation gratuits, préparatio
   await expect(usage.locator('[data-limit="credits"]')).toContainText("0 crédits");
   await expect(usage).not.toContainText("$");
 
-  const denied = await api<{ error: string }>(page, `/api/exams/generate?course=${encodeURIComponent(created.body.course.id)}`, { method: "POST", body: "{}" });
+  // Refus au clic (course entre deux onglets) : le manque en chiffres et les liens de l'app, pas seulement la phrase.
+  const denied = await api<{ error: string; needed: number; balance: number; cost: number; links: { packs: string; pro: string } }>(page, `/api/exams/generate?course=${encodeURIComponent(created.body.course.id)}`, { method: "POST", body: "{}" });
   expect(denied.status).toBe(402); expect(denied.body.error).toMatch(/12 crédit/i);
+  expect([denied.body.needed, denied.body.balance, denied.body.cost]).toEqual([12, 0, 12]);
+  expect(denied.body.links).toEqual({ packs: "/compte#offre-credits_10", pro: "/compte#offre-pro_monthly" });
 
   await page.context().clearCookies(); await loginPersona(page, "owner");
   const owner = await api<{ quotas: { gen: number | null; assist: number | null; ingest: number | null } }>(page, "/api/billing");

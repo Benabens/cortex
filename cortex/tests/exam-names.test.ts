@@ -74,3 +74,75 @@ test("relecture : ni des notes « preliminary », ni un dossier qui contient « 
   // Deux partiels numérotés : l'extrait sans numéro reste à part (on ne sait pas lequel il est).
   assert.equal(pickEnonces(titled([["page.html", "Midterm", 2024], ["m1-2024.pdf", "Midterm 1", 2024], ["m2-2024.pdf", "Midterm 2", 2024]])).length, 3);
 });
+
+test("mi-semestre et équivalents : un partiel, dans le classement, l'enregistrement et l'index (21/12)", () => {
+  const midterms: [string, number | null][] = [
+    ["mi-semestre-octobre-2024-avino.pdf", 2024],
+    ["mi-semestre-octobre-2025-enonce.pdf", 2025],
+    ["Mi-semestre_2023.pdf", 2023],
+    ["mi semestre 2023.pdf", 2023],
+    ["Misemestre2022.pdf", 2022],
+    ["Examen de mi-semestre 2024.pdf", 2024],
+    ["mi-parcours-2024.pdf", 2024],
+    ["Controle_continu_2023.pdf", 2023],
+    ["Contrôle continu 2023.pdf", 2023],
+    ["controle-continu-2023.pdf", 2023],
+    ["Intra_2024.pdf", 2024],
+    ["intra-hiver-2023.pdf", 2023],
+    ["Intra2022.pdf", 2022],
+    ["Examen intermédiaire 2024.pdf", 2024],
+    ["examen-intermediaire-2023.pdf", 2023],
+    ["Mid-semester_2023.pdf", 2023],
+    ["midsem2024.pdf", 2024],
+    ["Zwischenklausur_2023.pdf", 2023],
+    ["Esonero_2022.pdf", 2022],
+    ["prova-intermedia-2023.pdf", 2023],
+    ["Compitino_2021.pdf", 2021],
+    ["Tussentoets_2022.pdf", 2022],
+  ];
+  for (const [name, year] of midterms) {
+    assert.deepEqual(classifyFile(name), { bucket: "refs", type: "midterm", year }, name);
+    assert.equal(examKindOf(name), "midterm", name);
+    assert.equal(inferExamMeta(name).kind, "midterm", name);
+  }
+  // Dossier de partiels dans un dossier d'annales (comme « annales/midterm/ »).
+  assert.equal(examKindOf("annales/mi-semestre/octobre-2024.pdf"), "midterm");
+  assert.equal(examKindOf("annales/Intra/2024.pdf"), "midterm");
+  assert.equal(examKindOf("annales/2024.pdf"), "final");
+});
+
+test("mi-semestre : numéroté, il ne se confond pas avec l'autre ; énoncé et corrigé se rejoignent", () => {
+  const rows = (paths: [string, number | null][]) => paths.map(([p, year]) => ({ path: `refs/${p}`, title: p.replace(/\.pdf$/, ""), year }));
+  assert.equal(pickEnonces(rows([["mi-semestre-1-2024.pdf", 2024], ["mi-semestre-2-2024.pdf", 2024], ["final-2024.pdf", 2024]])).length, 3);
+  assert.deepEqual(pickEnonces(rows([["mi-semestre-2024.pdf", 2024], ["mi-semestre-2024-corrige.pdf", 2024]])).map((r) => r.path), ["refs/mi-semestre-2024.pdf"]);
+  // Un mi-semestre et un final de la même année restent deux épreuves.
+  assert.equal(pickEnonces(rows([["mi-semestre-2024.pdf", 2024], ["final-2024.pdf", 2024]])).length, 2);
+});
+
+test("mi-semestre : aucun faux positif (semestre seul, final de semestre, séries, intra dans un mot…)", () => {
+  const unchanged: [string, "final" | "midterm" | null][] = [
+    ["semestre-2024.pdf", null],
+    ["final-semestre-automne-2024.pdf", "final"],
+    ["Final_semestre_automne.pdf", null],
+    ["serie-examen-3.pdf", "final"],
+    ["exam-style-exercises.pdf", "final"],
+    ["Controle_de_gestion_2023.pdf", null],
+    ["Contrôle de gestion.pdf", null],
+    ["intranet-2024.pdf", null],
+    ["intraveineux-2023.pdf", null],
+    ["Intraday-trading.pdf", null],
+    ["intra-day-notes-2024.pdf", null],
+    ["intra-cellulaire.pdf", null],
+    ["Intracellular signalling.pdf", null],
+    ["demi-semestre.pdf", null],
+    ["semi-parcours.pdf", null],
+    ["parcours-etudiant.pdf", null],
+    ["examen-final-2024.pdf", "final"],
+    ["Examen_2023.pdf", "final"],
+    ["Intermediate-calculus-notes.pdf", null],
+    ["Esonerazione-fiscale.pdf", null],
+  ];
+  for (const [name, kind] of unchanged) assert.equal(examKindOf(name), kind, name);
+  assert.equal(classifyFile("intranet-2024.pdf").type === "midterm", false);
+  assert.notEqual(classifyFile("semestre-2024.pdf").bucket, "refs");
+});

@@ -1,5 +1,6 @@
 import * as z from "zod/v4";
 import { rankTopics, toNextUp, upNext } from "@/lib/next-up";
+import { topicsSeenBefore } from "@/lib/method/exercises";
 import { programOverview, type ProgramOverview } from "@/lib/program";
 import { scheduleStats } from "@/lib/schedule";
 import { clip, daysUntil } from "../content";
@@ -12,7 +13,7 @@ const topicOut = z.object({
   chapter: z.string().nullable(),
   exam_weight_pct: z.number().describe("Share of past-exam questions on this topic, in %."),
   times_in_exams: z.number(),
-  status: z.enum(["never", "due", "ok"]).describe("never = not practised yet; due = review due now; ok = up to date."),
+  status: z.enum(["never", "seen", "due", "ok"]).describe("never = never seen; seen = in a sheet the student declared done before Cortex (mark_sheets_done), never measured; due = review due now; ok = up to date."),
   mastery: z.number().nullable().describe("Smoothed mastery score 0-10 (null = never practised)."),
 });
 
@@ -36,7 +37,7 @@ const output = z.object({
 
 type TopicOut = z.infer<typeof topicOut>;
 
-function topicOf(t: ProgramOverview["topics"][number], chapters: ProgramOverview["chapters"]): TopicOut {
+function topicOf(t: ProgramOverview["topics"][number], chapters: ProgramOverview["chapters"], seen: ReadonlySet<number>): TopicOut {
   const ch = t.chapterId == null ? undefined : chapters.find((c) => c.id === t.chapterId);
   return {
     id: t.id,
@@ -44,7 +45,8 @@ function topicOf(t: ProgramOverview["topics"][number], chapters: ProgramOverview
     chapter: ch ? clip(ch.title, 160) : null,
     exam_weight_pct: t.examWeight,
     times_in_exams: (t.occurrences ?? 0) > 0 ? t.occurrences! : t.examCount,
-    status: t.status,
+    // Vue dans une série faite avant Cortex : pas une pratique mesurée (maîtrise, couverture et rang ne bougent pas).
+    status: t.status === "never" && seen.has(t.id) ? "seen" : t.status,
     mastery: t.mastery,
   };
 }
@@ -66,6 +68,8 @@ export default defineTool({
     return ctx.inCourse(course, async (c) => {
       let ov: ProgramOverview = { topics: [], chapters: [], planOk: false, stats: { total: 0, covered: 0, mastered: 0, due: 0, coveragePct: 0, masteryPct: 0 } };
       try { ov = await programOverview(); } catch { /* cours pas encore analysé : programme vide */ }
+      let seen: ReadonlySet<number> = new Set();
+      try { seen = await topicsSeenBefore(ov.topics); } catch { /* rien de déclaré */ }
       let sched = { total: 0, due: 0 };
       try { sched = await scheduleStats(); } catch { /* pas de planning */ }
       // rankTopics applique la règle de nextTopic() (lib/next-up) sans recalculer tout le programme.
@@ -82,12 +86,12 @@ export default defineTool({
           coverage_pct: ov.stats.coveragePct, mastery_pct: ov.stats.masteryPct,
         },
         spaced_repetition: { concepts: sched.total, due: sched.due },
-        next_topic: nu && byId.get(nu.id) ? topicOf(byId.get(nu.id)!, ov.chapters) : null,
-        then: upNext(ov, next?.id ?? null).map((u) => byId.get(u.id)).filter((t): t is NonNullable<typeof t> => !!t).map((t) => topicOf(t, ov.chapters)),
+        next_topic: nu && byId.get(nu.id) ? topicOf(byId.get(nu.id)!, ov.chapters, seen) : null,
+        then: upNext(ov, next?.id ?? null).map((u) => byId.get(u.id)).filter((t): t is NonNullable<typeof t> => !!t).map((t) => topicOf(t, ov.chapters, seen)),
         chapters: ov.chapters.slice(0, 40).map((ch) => ({
           seq: ch.seq, lecture: ch.lectureNo, title: clip(ch.title, 160), topics: ch.notionCount, topics_seen_in_exams: ch.fallenCount,
         })),
-        topics: ranked.slice(0, MAX_TOPICS).map((t) => topicOf(t, ov.chapters)),
+        topics: ranked.slice(0, MAX_TOPICS).map((t) => topicOf(t, ov.chapters, seen)),
         truncated: ranked.length > MAX_TOPICS,
         app_link: `${ctx.appOrigin}/programme?course=${encodeURIComponent(c.id)}`,
       };

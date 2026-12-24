@@ -129,7 +129,7 @@ export function CoursePicker({ open = true, onDone }: {
   if (!ready) {
     return (
       <div className="flex flex-col gap-1.5" aria-busy="true" aria-label={t("loading")}>
-        {[0, 1, 2].map((i) => <div key={i} className="skeleton h-12 rounded-lg" />)}
+        {[0, 1, 2].map((i) => <div key={i} className="skeleton h-12 rounded-sm" />)}
       </div>
     );
   }
@@ -138,15 +138,15 @@ export function CoursePicker({ open = true, onDone }: {
   return (
     <div ref={root} className="flex min-h-0 flex-col gap-1.5">
       {error && !courses.length && (
-        <div role="alert" className="px-2.5 py-2 text-[0.82rem] leading-snug text-ink-2">
+        <div role="alert" className="px-2.5 py-2 text-[0.8125rem] leading-[1.45] text-ink-2">
           {error}
           <button type="button" onClick={() => void refresh()} className="mt-1 flex min-h-9 items-center font-medium text-accent-hi pointer-coarse:min-h-11">{t("retry")}</button>
         </div>
       )}
 
       {filterable && (
-        <div className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-line bg-surface-2/50 px-2.5 transition-colors focus-within:border-accent pointer-coarse:h-11">
-          <Search className="size-4 shrink-0 text-ink-3" strokeWidth={2} aria-hidden="true" />
+        <div className="flex h-9 shrink-0 items-center gap-2.5 rounded-shell bg-wash px-2.5 transition-colors duration-quick hover:bg-wash-hi focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent-hi pointer-coarse:h-11">
+          <Search className="size-[1.0625rem] shrink-0 text-ink-3" strokeWidth={1.75} aria-hidden="true" />
           <input
             type="search"
             data-focus-parent
@@ -157,7 +157,7 @@ export function CoursePicker({ open = true, onDone }: {
             aria-controls={`${id}-list`}
             placeholder={t("filter")}
             autoComplete="off"
-            className="min-w-0 flex-1 bg-transparent text-[0.85rem] text-ink-1 placeholder:text-ink-3 [&::-webkit-search-cancel-button]:appearance-none"
+            className="min-w-0 flex-1 bg-transparent text-[0.875rem] text-ink-1 placeholder:text-ink-3 [&::-webkit-search-cancel-button]:appearance-none"
           />
         </div>
       )}
@@ -165,9 +165,9 @@ export function CoursePicker({ open = true, onDone }: {
       <div ref={scroller} className="relative -mx-1 min-h-0 max-h-(--picker-max) overflow-y-auto overscroll-contain px-1">
         {courses.length === 1 ? (
           // Un seul cours : son nom, sans liste ni choix promis.
-          <div ref={grid} className={cn("flex flex-col justify-center rounded-lg px-2.5 py-1.5", row)}>
-            <span lang={courses[0].language || undefined} className="text-[0.88rem] font-medium leading-snug text-ink-1">{courses[0].name}</span>
-            <span className="mt-0.5 font-data text-[0.76rem] text-ink-3">{meta(courses[0])}</span>
+          <div ref={grid} className={cn("flex flex-col justify-center rounded-sm px-2.5 py-1.5", row)}>
+            <span lang={courses[0].language || undefined} className="text-[0.875rem] font-medium leading-[1.35] text-ink-1">{courses[0].name}</span>
+            <span className="mt-0.5 font-data text-[0.75rem] text-ink-3">{meta(courses[0])}</span>
           </div>
         ) : shown.length > 0 ? (
           <div ref={grid} className="grid" style={{ gridTemplateRows: `repeat(${shown.length}, auto)` }} onPointerLeave={() => setHot(null)}>
@@ -192,18 +192,18 @@ export function CoursePicker({ open = true, onDone }: {
                     onPointerEnter={(e) => { if (e.pointerType === "mouse") setHot(c.id); }}
                     onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) setHot(c.id); }}
                     className={cn(
-                      "flex cursor-pointer scroll-my-10 items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors duration-150 pointer-coarse:pr-13",
+                      "flex cursor-pointer scroll-my-10 items-center gap-2 rounded-sm px-2.5 py-1.5 transition-colors duration-quick pointer-coarse:pr-13",
                       "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-hi",
                       row,
-                      selected ? "bg-accent/15" : hot === c.id ? "bg-surface-2" : "active:bg-surface-2",
+                      selected ? "bg-(--nav-active-bg)" : hot === c.id ? "bg-card" : "active:bg-card",
                     )}
                   >
                     <span className="min-w-0 flex-1">
-                      <span lang={c.language || undefined} className={cn("line-clamp-2 text-[0.86rem] font-medium leading-snug", selected ? "text-ink-1" : "text-ink-2")}>{c.name}</span>
+                      <span lang={c.language || undefined} className={cn("line-clamp-2 text-[0.875rem] leading-[1.35]", selected ? "font-medium text-ink-1" : "text-ink-2")}>{c.name}</span>
                       {/* Au survol, l'action se pose au bout de cette ligne : elle raccourcit, le nom ne bouge pas. */}
-                      <span className={cn("mt-0.5 block truncate font-data text-[0.76rem] text-ink-3", hot === c.id && (selected ? "pointer-fine:pr-3" : "pointer-fine:pr-8"))}>{meta(c)}</span>
+                      <span className={cn("mt-0.5 block truncate font-data text-[0.75rem] text-ink-3", hot === c.id && (selected ? "pointer-fine:pr-3" : "pointer-fine:pr-8"))}>{meta(c)}</span>
                     </span>
-                    {selected && <Check className={cn("size-4 shrink-0 text-accent-hi", hot === c.id && "pointer-fine:invisible")} strokeWidth={2.5} aria-hidden="true" />}
+                    {selected && <Check className={cn("size-4 shrink-0 text-accent-hi", hot === c.id && "pointer-fine:invisible")} strokeWidth={2} aria-hidden="true" />}
                   </div>
                 );
               })}
@@ -225,18 +225,18 @@ export function CoursePicker({ open = true, onDone }: {
                   onClick={() => void archive(c.id, true)}
                   onPointerEnter={(e) => { if (e.pointerType === "mouse") setHot(c.id); }}
                   className={cn(
-                    "pointer-events-auto mr-1 mb-1 grid size-7 place-items-center self-end rounded-md text-ink-3 hover:bg-surface-3 hover:text-ink-1 focus-visible:opacity-100",
+                    "pointer-events-auto mr-1 mb-1 grid size-7 place-items-center self-end rounded-xs text-ink-3 transition-colors duration-quick hover:bg-card-active hover:text-ink-1 focus-visible:opacity-100",
                     "pointer-coarse:mr-0.5 pointer-coarse:mb-0 pointer-coarse:size-11 pointer-coarse:self-center pointer-coarse:opacity-100",
                     hot === c.id ? "opacity-100" : "pointer-fine:pointer-events-none opacity-0",
                   )}
                 >
-                  <Archive className="size-4" strokeWidth={2} aria-hidden="true" />
+                  <Archive className="size-4" strokeWidth={1.75} aria-hidden="true" />
                 </button>
               ))}
             </div>
           </div>
         ) : (
-          courses.length > 0 && <p role="status" className="px-2.5 py-3 text-[0.82rem] text-ink-3">{t("noMatch", { query: query.trim() })}</p>
+          courses.length > 0 && <p role="status" className="px-2.5 py-3 text-[0.8125rem] text-ink-3">{t("noMatch", { query: query.trim() })}</p>
         )}
 
         {archived.length > 0 && !query.trim() && (
@@ -247,24 +247,24 @@ export function CoursePicker({ open = true, onDone }: {
               aria-expanded={showArchived}
               aria-controls={`${id}-archived`}
               onClick={toggleArchived}
-              className="sticky bottom-0 z-10 flex min-h-9 w-full items-center gap-2 bg-[var(--picker-bg)] px-2.5 text-left text-[0.82rem] font-medium text-ink-3 transition-colors hover:text-ink-1 pointer-coarse:min-h-11"
+              className="sticky bottom-0 z-10 flex min-h-9 w-full items-center gap-2 bg-[var(--picker-bg)] px-2.5 text-left text-[0.8125rem] font-medium text-ink-3 transition-colors duration-quick hover:text-ink-1 pointer-coarse:min-h-11"
             >
-              <ChevronDown className={cn("size-4 shrink-0 transition-transform duration-150", !showArchived && "-rotate-90")} strokeWidth={2} aria-hidden="true" />
+              <ChevronDown className={cn("size-4 shrink-0 transition-transform duration-quick", !showArchived && "-rotate-90")} strokeWidth={1.75} aria-hidden="true" />
               {t("archived", { count: archived.length })}
             </button>
             <ul id={`${id}-archived`} hidden={!showArchived}>
               {archived.map((c) => (
                 <li key={c.id} className={cn("flex items-center gap-2 pl-2.5", row)}>
                   <span className="min-w-0 flex-1">
-                    <span lang={c.language || undefined} className="block truncate text-[0.84rem] text-ink-2" title={c.name}>{c.name}</span>
-                    {c.code && <span className="block truncate font-data text-[0.76rem] text-ink-3">{c.code}</span>}
+                    <span lang={c.language || undefined} className="block truncate text-[0.8125rem] text-ink-2" title={c.name}>{c.name}</span>
+                    {c.code && <span className="block truncate font-data text-[0.75rem] text-ink-3">{c.code}</span>}
                   </span>
                   <button
                     type="button"
                     disabled={busy !== null}
                     aria-label={t("restoreCourse", { name: c.name })}
                     onClick={() => void archive(c.id, false)}
-                    className="min-h-8 shrink-0 rounded-md px-2 text-[0.8rem] font-medium text-accent-hi transition-colors hover:bg-surface-2 disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:px-3"
+                    className="min-h-8 shrink-0 rounded-xs px-2 text-[0.8125rem] font-medium text-accent-hi transition-colors duration-quick hover:bg-card disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:px-3"
                   >
                     {t("restore")}
                   </button>
@@ -279,9 +279,9 @@ export function CoursePicker({ open = true, onDone }: {
         <Link
           href="/cours/nouveau"
           onClick={onDone}
-          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-[0.84rem] font-medium text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink-1 pointer-coarse:min-h-11"
+          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-shell px-2.5 text-[0.8125rem] text-ink-2 transition-colors duration-quick hover:bg-card hover:text-ink-1 pointer-coarse:min-h-11"
         >
-          <Plus className="size-4 shrink-0" strokeWidth={2.25} aria-hidden="true" />
+          <Plus className="size-4 shrink-0 text-ink-3" strokeWidth={1.75} aria-hidden="true" />
           {t("add")}
         </Link>
         {(courses.length > 0 || archived.length > 0) && (
@@ -289,7 +289,7 @@ export function CoursePicker({ open = true, onDone }: {
             href="/cours"
             onClick={onDone}
             aria-label={t("manageLabel")}
-            className="flex min-h-9 shrink-0 items-center rounded-lg px-2.5 text-[0.8rem] text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink-1 pointer-coarse:min-h-11"
+            className="flex min-h-9 shrink-0 items-center rounded-shell px-2.5 text-[0.8125rem] text-ink-3 transition-colors duration-quick hover:bg-card hover:text-ink-1 pointer-coarse:min-h-11"
           >
             {t("manage")}
           </Link>

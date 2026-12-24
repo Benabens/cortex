@@ -82,7 +82,7 @@ test("gate de crédits : le coût du TYPE est exigé (exam = 6), pas le minimum"
     // Un examen coûte 6 : 4 crédits ne suffisent PAS.
     const gateExam = await credits.creditsGate("exam");
     assert.ok(gateExam && gateExam.status === 402, "exam à 6 crédits doit être refusé avec 4 crédits");
-    assert.match(gateExam!.error, /génération à 6/);
+    assert.match(gateExam!.error, /il te manque 2 crédits \(cette génération coûte 6/);
     // Un QCM coûte 4 : ça passe.
     assert.equal(await credits.creditsGate("qcm"), null);
   });

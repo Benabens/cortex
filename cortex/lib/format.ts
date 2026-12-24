@@ -5,6 +5,7 @@ import { courseRefImages, courseRefPdfs } from "@/lib/course-vision";
 import { surveyAnnalePdfs } from "@/lib/exam-layout-survey";
 import { DATA_RULE, dataBlock } from "@/lib/prompt-safety";
 import { ANSWER_MODES, EXAM_KINDS, cleanProfile, type AnswerMode, type ExamKind, type StoredProfile } from "@/lib/exam-format";
+import { corpusOrderBy } from "@/lib/corpus-order";
 
 /**
  * DÉTECTION DE FORMAT (générique, par matière). Le moteur ne hardcode RIEN : il LIT le
@@ -97,7 +98,7 @@ async function ensureFormatSchema(): Promise<void> {
 async function gatherExamsText(cap = 18000): Promise<string> {
   const rows = await q.all<{ title: string; year: number | null; text: string }>(
     `SELECT s.title, s.year, i.text FROM items i JOIN sources s ON s.id = i.source_id
-       WHERE s.type IN ('final','midterm') ORDER BY (s.year IS NULL), s.year DESC, s.id`
+       WHERE s.type IN ('final','midterm') ORDER BY (s.year IS NULL), s.year DESC, ${await corpusOrderBy({ sources: "s" })}`
   );
   let out = "";
   for (const r of rows) {
@@ -178,7 +179,7 @@ const PASSAGES_CHARS = 9000;
 
 async function textsOfType(type: string, cap: number): Promise<Passage[]> {
   const rows = await q.all<{ src: string; text: string }>(
-    `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type = ? ORDER BY s.id, i.id`, type,
+    `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type = ? ORDER BY ${await corpusOrderBy({ sources: "s", items: "i" })}`, type,
   );
   const out: Passage[] = [];
   let used = 0;
@@ -220,7 +221,7 @@ export async function gatherFormatEvidence(): Promise<FormatEvidence | null> {
   const info = await textsOfType("exam_info", PASSAGES_CHARS);
   if (info.length) return { basis: "course_info", passages: info };
   const rows = await q.all<{ src: string; text: string }>(
-    `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id ORDER BY s.recency_weight DESC, s.id, i.id LIMIT 4000`,
+    `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id ORDER BY s.recency_weight DESC, ${await corpusOrderBy({ sources: "s", items: "i" })} LIMIT 4000`,
   );
   const out: Passage[] = [];
   let used = 0;

@@ -5,6 +5,7 @@ import { Segmented, type SegmentedOption } from "@/components/ui/Segmented";
 import { useTheme } from "@/lib/ux/use-theme";
 import type { ThemePref } from "@/lib/ux/theme";
 import { useTranslations } from "use-intl/react";
+import { section, sectionHint, sectionTitle } from "./section";
 
 /** Apparence : thème sombre, clair, ou celui du système (défaut). Gardé sur cet appareil. */
 export function AppearanceSetting() {
@@ -17,13 +18,13 @@ export function AppearanceSetting() {
   ];
 
   return (
-    <section className="d2-card p-5 sm:p-6" aria-labelledby="appearance-title">
-      <h2 id="appearance-title" className="text-xl font-semibold text-ink-1">{t("title")}</h2>
-      <p className="mt-1 max-w-2xl text-[0.9rem] text-ink-2">
-        {t("description")}
-      </p>
+    <section className={section} aria-labelledby="appearance-title">
+      <div className="grid gap-1">
+        <h2 id="appearance-title" className={sectionTitle}>{t("title")}</h2>
+        <p className={sectionHint}>{t("description")}</p>
+      </div>
       <Segmented
-        className="mt-3"
+        className="justify-self-start"
         label={t("label")}
         options={options}
         value={pref}

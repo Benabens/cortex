@@ -20,7 +20,7 @@ export default defineTool({
   description:
     "Typesets the student's cheat sheet (Markdown: headings, lists, tables, formulas between $…$) as a compact two-column PDF with " +
     "Cortex's LaTeX chain, and returns its link in the app. Send the final version the student validated (fiches/cheat-sheet.md). " +
-    `No model call: free of credits; ${CHEAT_SHEETS_PER_DAY} per course and per day; part of the Pro plan.`,
+    `No model call: free of credits; ${CHEAT_SHEETS_PER_DAY} per course and per day; part of the method (Pro plan or lifetime access).`,
   kind: "write",
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   userSummary: "renderCheatSheet",

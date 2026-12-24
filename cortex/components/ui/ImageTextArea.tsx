@@ -83,8 +83,8 @@ export function ImageTextArea({
         setDragOver(false);
       }}
       className={cn(
-        "rounded-xl border bg-surface-2/40 transition-colors focus-within:border-[color-mix(in_oklch,var(--color-accent)_50%,transparent)] focus-within:ring-2 focus-within:ring-[color-mix(in_oklch,var(--color-accent)_22%,transparent)]",
-        dragOver ? "border-[color-mix(in_oklch,var(--color-accent)_60%,transparent)] bg-[color-mix(in_oklch,var(--color-accent)_7%,transparent)]" : "border-line-strong",
+        "rounded-sm border bg-wash transition-colors duration-quick focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent-hi",
+        dragOver ? "border-accent-hi bg-[color-mix(in_oklch,var(--color-accent)_8%,transparent)]" : "border-line-strong",
         disabled && "opacity-60",
         className
       )}
@@ -93,17 +93,17 @@ export function ImageTextArea({
         <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
           <div className="relative">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={url} alt={t("previewAlt")} className="h-16 w-16 rounded-lg border border-line object-cover" />
+            <img src={url} alt={t("previewAlt")} className="h-16 w-16 rounded-sm border border-line object-cover" />
             <button
               type="button"
               onClick={() => onImageChange(null)}
               aria-label={t("remove")}
-              className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-line-strong bg-surface-3 text-ink-2 shadow-[var(--shadow-pop)] transition-colors hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+              className="absolute -right-2 -top-2 grid size-6 place-items-center rounded-full border border-line-strong bg-surface-3 text-ink-2 transition-colors duration-quick after:absolute after:-inset-2 hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-accent-hi focus-visible:outline-offset-2"
             >
-              <X className="size-3" strokeWidth={2.5} />
+              <X className="size-3" strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
-          <span className="truncate text-[0.74rem] text-ink-4">{image.name}</span>
+          <span className="truncate text-[0.75rem] text-ink-3">{image.name}</span>
         </div>
       )}
       <textarea
@@ -118,12 +118,12 @@ export function ImageTextArea({
         disabled={disabled}
         autoFocus={autoFocus}
         data-focus-parent
-        className="w-full resize-none bg-transparent px-3.5 py-3 text-[0.9rem] leading-relaxed text-ink-1 placeholder:text-ink-4 focus:outline-none"
+        className="w-full resize-none bg-transparent px-3 py-2.5 text-[0.875rem] leading-relaxed text-ink-1 placeholder:text-ink-3 focus:outline-none"
       />
       {/* Toujours présent (visuellement masqué quand une image est jointe) → l'aide « coller une
           image » est annoncée aux lecteurs d'écran via aria-describedby, pas seulement visible. */}
-      <div id={hintId} className={cn("pointer-events-none flex items-center gap-1.5 px-3.5 pb-2.5 text-[0.72rem] text-ink-4", image && "sr-only")}>
-        <ImagePlus className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+      <div id={hintId} className={cn("pointer-events-none flex items-center gap-1.5 px-3 pb-2.5 text-[0.75rem] text-ink-3", image && "sr-only")}>
+        <ImagePlus className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         {t("hint")}
       </div>
     </div>

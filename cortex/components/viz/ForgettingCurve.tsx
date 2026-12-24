@@ -1,6 +1,5 @@
 "use client";
 
-import { useId } from "react";
 import { useTranslations } from "use-intl/react";
 
 type Props = {
@@ -22,7 +21,6 @@ export function ForgettingCurve({
   className,
 }: Props) {
   const t = useTranslations("forgettingCurve");
-  const id = useId().replace(/:/g, "");
   const padX = 4;
   const padTop = 8;
   const padBottom = 6;
@@ -55,17 +53,6 @@ export function ForgettingCurve({
       role="img"
       aria-label={t("ariaLabel")}
     >
-      <defs>
-        <linearGradient id={`fc-fill-${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--color-accent)" stopOpacity="0.34" />
-          <stop offset="100%" stopColor="var(--color-accent)" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id={`fc-line-${id}`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="var(--color-accent-hi)" />
-          <stop offset="100%" stopColor="var(--color-accent)" />
-        </linearGradient>
-      </defs>
-
       {/* baseline */}
       <line
         x1={padX}
@@ -75,11 +62,11 @@ export function ForgettingCurve({
         stroke="var(--color-line)"
         strokeWidth="1"
       />
-      <path d={area} fill={`url(#fc-fill-${id})`} />
+      <path d={area} fill="var(--color-accent)" fillOpacity="0.12" />
       <path
         d={line}
         fill="none"
-        stroke={`url(#fc-line-${id})`}
+        stroke="var(--color-accent-hi)"
         strokeWidth="2.25"
         strokeLinecap="round"
         pathLength={1}

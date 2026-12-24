@@ -98,6 +98,19 @@ test("checkout exige le consentement correspondant à l'achat", async () => {
   await assert.rejects(POST(post("http://cortex.test/api/billing/checkout", { plan: "credits_10", consent: true }, "carl")), /Invalid API Key/);
 });
 
+test("checkout de la méthode sans consentement : le refus parle de la méthode, pas de crédits", async () => {
+  setLegal();
+  const { authRun } = await import("../db/auth-store");
+  const { nowStr } = await import("../db/q");
+  await authRun(`INSERT INTO terms_acceptances (user_id, version, accepted_at) VALUES (?,?,?)`, "mia", "2026-09", nowStr());
+  const { POST } = await import("../app/api/billing/checkout/route");
+  const r = await POST(post("http://cortex.test/api/billing/checkout", { plan: "methode_lifetime" }, "mia"));
+  const text = await r.text();
+  assert.equal(r.status, 400, text);
+  assert.match(text, /méthode/i);
+  assert.doesNotMatch(text, /crédits/i);
+});
+
 test("checkout : sans acceptation des CGV → 403 avant tout appel Stripe ; achat fermé en prod sans liens → 503", async () => {
   setLegal();
   const { POST } = await import("../app/api/billing/checkout/route");

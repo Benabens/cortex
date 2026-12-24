@@ -3,6 +3,8 @@ import { billingEnabled, creditCost, fromCenti, purchasedBalanceCenti, subscript
 import { dailyLimit, usedToday } from "@/lib/billing/guards";
 import { getUsageLimits } from "@/lib/billing/limits";
 import { remainingLine } from "@/lib/billing/limits-text";
+import { getUsageAccount, getUsageHistory, type UsageEntry } from "@/lib/billing/usage-history";
+import { translator } from "@/lib/i18n/translate";
 import { isOwner } from "@/lib/billing/owner";
 import { dailyIngestLimit, usedIngestsToday } from "@/lib/billing/reserve";
 import { costForJob } from "@/lib/jobs";
@@ -42,6 +44,21 @@ const usageLimits = z.object({
   })),
 }).loose();
 
+// Soldes séparés, mois en cours et derniers mouvements (lib/billing/usage-history, comme la page
+// Usage de l'app). Ajouté à la RACINE, ouverte : un client au schéma d'avant l'accepte (#52).
+const accountUsage = z.object({
+  unlimited: z.boolean().describe("true = owner of this instance: nothing is charged, there is no balance or monthly gauge."),
+  pro_credits_left: z.number().nullable().describe("Pro subscription credits left in the current window; null when unlimited or billing is off."),
+  pack_credits_left: z.number().nullable().describe("Credits from purchased packs; they never expire. null when unlimited or billing is off."),
+  pro_used_this_month: z.number().nullable().describe("Pro credits used in the current window; null without an active Pro subscription."),
+  pro_monthly_allowance: z.number().nullable().describe("Pro credits granted per window; null without an active Pro subscription."),
+  pro_resets_at: z.string().nullable().describe("When Pro credits are reset to the allowance (ISO 8601, UTC). null without Pro: pack credits never reset."),
+  pro_ends: z.boolean().describe("true when the subscription stops at pro_resets_at instead of renewing (cancellation scheduled)."),
+  pack_credits_used_this_month: z.number().nullable().describe("Pack credits spent since month_since, refunds deducted."),
+  month_since: z.string().nullable().describe("Start of the counted period (current Pro window, otherwise the first day of the month), ISO 8601 UTC."),
+  recent: z.array(z.string()).describe("Most recent credit movements, newest first, one compact line each: date · action · course · credits (Pro/packs split) · refund · origin."),
+});
+
 const output = z.object({
   billing_enabled: z.boolean(),
   owner_mode: z.boolean().describe("true = owner of this Cortex instance: nothing is charged or counted, credits and daily limits do not apply."),
@@ -68,9 +85,24 @@ const output = z.object({
     check_answer: z.number(),
   }).loose().describe("Credits per kind of generation, as charged on this instance (owner: nothing is charged)."),
   quotas: z.object({ generations: quota, assistance: quota, imports: quota.describe("New course sources added per day (add_course_source, request_upload); higher on the Pro plan (D9).") }),
+  account_usage: accountUsage.describe("Balance split between Pro and pack credits, this month's consumption, when Pro credits reset, and the latest movements: the same as the Usage page of the app."),
   usage_limits: usageLimits.describe("Every limit that can stop a generation, and how many of each kind can still be launched. Check it before suggesting a paid action."),
   app_link: z.string(),
 });
+
+/** « 2026-12-15 · Written exam · ML · -30 (Pro 12, packs 18) · refunded +10 (partial) · via Claude » — anglais, comme le reste du connecteur. */
+export function movementLine(e: UsageEntry): string {
+  const t = translator("en");
+  const n = (x: number) => String(Math.round(x * 100) / 100);
+  const parts = [e.at.slice(0, 10), t(`account.usage.history.action.${e.action}`)];
+  if (e.course) parts.push(e.course.short);
+  let amount = `${e.credits > 0 ? "+" : ""}${n(e.credits)}`;
+  if (e.fromPro > 0) amount += e.fromPacks > 0 ? ` (Pro ${n(e.fromPro)}, packs ${n(e.fromPacks)})` : " (Pro)";
+  parts.push(amount);
+  if (e.refund) parts.push(`refunded +${n(e.refund.credits)}${e.refund.partial ? " (partial)" : ""}`);
+  if (e.origin) parts.push(e.origin.channel === "web" ? "via the app" : `via ${e.origin.client ?? "an AI assistant"}`);
+  return parts.join(" · ");
+}
 
 export default defineTool({
   name: "get_account_status",
@@ -80,7 +112,8 @@ export default defineTool({
     "format detection, drill, answer check), and today's usage against the daily limits " +
     "(mock exams count as generations; drills and answer checks count as assistance). " +
     "usage_limits gives every limit that can stop a generation (credits, daily quotas, daily compute, monthly capacity, storage) with its reset time, " +
-    "and how many of each kind the student can still launch: the same numbers the app shows and the paid tools enforce. Read-only and free.",
+    "and how many of each kind the student can still launch: the same numbers the app shows and the paid tools enforce. " +
+    "account_usage splits the balance between Pro and pack credits, gives this month's consumption, when Pro credits reset, and the latest credit movements. Read-only and free.",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "getAccountStatus",
@@ -99,6 +132,8 @@ export default defineTool({
         blocked_reason: g.reason === null ? null : assistantSafeMessage(g.reason), cost_credits: g.costCredits, summary: remainingLine(g, usage.now),
       };
     };
+    const account = await getUsageAccount(ctx.principal.userId);
+    const recent = account.billing && !account.owner ? (await getUsageHistory(ctx.principal.userId, { limit: 10 })).entries : [];
     return {
       billing_enabled: on,
       owner_mode: owner,
@@ -125,6 +160,18 @@ export default defineTool({
           prepare_course: left("prepare"), check_answer: left("check"), drill: left("drill"),
         },
         limits: usage.limits.map((l) => ({ key: l.key, label: l.label, used: l.used, limit: l.limit, remaining: l.remaining, unit: l.unit, resets_at: l.resetAt })),
+      },
+      account_usage: {
+        unlimited: account.owner,
+        pro_credits_left: account.balance?.pro ?? null,
+        pack_credits_left: account.balance?.packs ?? null,
+        pro_used_this_month: account.month?.pro?.used ?? null,
+        pro_monthly_allowance: account.month?.pro?.granted ?? null,
+        pro_resets_at: account.month?.pro?.resetAt ?? null,
+        pro_ends: account.month?.pro?.ends ?? false,
+        pack_credits_used_this_month: account.month?.packsUsed ?? null,
+        month_since: account.month?.since ?? null,
+        recent: recent.map(movementLine),
       },
       app_link: `${ctx.appOrigin}/compte#usage`,
     };

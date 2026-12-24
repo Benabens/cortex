@@ -48,3 +48,6 @@ backups/
 
 # Paquet de soumission ChatGPT (scripts/build-chatgpt-plugin.sh) : se reconstruit
 /cortex-chatgpt-plugin.zip
+
+# Cache ESLint de la CI GitHub (ci.yml)
+.eslintcache

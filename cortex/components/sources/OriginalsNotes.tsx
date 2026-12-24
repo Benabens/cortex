@@ -1,4 +1,5 @@
 import { HardDrive } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { OriginalsInfo } from "@/lib/ux/sources";
 import { useTranslations } from "use-intl/react";
@@ -16,9 +17,9 @@ export const PREMIUM_HREF = "/compte#credits";
 export function LocalImportNote({ transitHours }: { transitHours: number }) {
   const t = useTranslations("originals");
   return (
-    <div data-testid="originals-local-note" className="flex gap-3 rounded-lg border border-line bg-surface-2/30 px-3.5 py-3">
-      <HardDrive className="mt-0.5 size-4 shrink-0 text-ink-3" strokeWidth={2} aria-hidden="true" />
-      <div className="text-[0.8rem] leading-relaxed text-ink-2">
+    <div data-testid="originals-local-note" className="flex gap-2.5 rounded-sm border border-line px-3 py-2.5">
+      <HardDrive className="mt-0.5 size-4 shrink-0 text-ink-3" strokeWidth={1.75} aria-hidden="true" />
+      <div className="text-[0.8125rem] leading-normal text-ink-2">
         <p>
           {t("localNote", { hours: transitHours })}
         </p>
@@ -35,15 +36,14 @@ export function LocalImportNote({ transitHours }: { transitHours: number }) {
 export function OnComputerBadge() {
   const t = useTranslations("originals");
   return (
-    <span
-      title={t("badgeTitle")}
-      className="ml-2 inline-flex items-center gap-1 rounded-md border border-line px-1.5 py-px text-[0.68rem] text-ink-3"
-    >
-      <HardDrive className="size-3" strokeWidth={2} aria-hidden="true" />
-      {t("onComputer")}
+    <span title={t("badgeTitle")} className="inline-flex">
+      <Badge size="xs" Icon={HardDrive}>{t("onComputer")}</Badge>
     </span>
   );
 }
+
+// Une annonce de la page, pas une carte de plus : un filet marqué, le texte, l'action à droite.
+const NOTICE_BOX = "flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-sm border border-line-strong px-4 py-3.5";
 
 /** Fichiers encore dans le cloud d'un compte qui n'est plus (ou pas) Premium : le jour où ils partent. */
 export function CloudRetentionBanner({ originals }: { originals: OriginalsInfo }) {
@@ -53,14 +53,16 @@ export function CloudRetentionBanner({ originals }: { originals: OriginalsInfo }
   const date = f.date(originals.purgeOn);
   const n = originals.cloudFiles;
   return (
-    <div role="status" data-testid="originals-retention" className="rounded-xl border border-accent/40 bg-accent/10 p-4 text-sm text-ink-1">
-      <p className="font-semibold">
-        {originals.wasPremium ? t("premiumEnded") : t("freeCloudEnded")}
-      </p>
-      <p className="mt-1 text-ink-2">
-        {t("retention", { count: n, date })}
-      </p>
-      <Button variant="primary" size="md" href={PREMIUM_HREF} className="mt-3">
+    <div role="status" data-testid="originals-retention" className={NOTICE_BOX}>
+      <div className="min-w-0 max-w-[44rem] text-[0.875rem]">
+        <p className="font-semibold text-ink-1">
+          {originals.wasPremium ? t("premiumEnded") : t("freeCloudEnded")}
+        </p>
+        <p className="mt-0.5 leading-normal text-ink-2">
+          {t("retention", { count: n, date })}
+        </p>
+      </div>
+      <Button variant="secondary" size="sm" href={PREMIUM_HREF}>
         {originals.wasPremium ? t("resumePremium") : t("goPremium")}
       </Button>
     </div>
@@ -76,11 +78,13 @@ export function BackToCloudNote({ originals }: { originals: OriginalsInfo }) {
   const n = originals.onComputer.length;
   if (originals.home !== "cloud" || n === 0) return null;
   return (
-    <div role="status" data-testid="originals-back-to-cloud" className="rounded-xl border border-line bg-surface-2/30 p-4 text-sm text-ink-1">
-      <p className="font-semibold">{t("backTitle", { count: n })}</p>
-      <p className="mt-1 text-ink-2">
-        {t("backHint", { replacement: n > 1 ? t("backMany") : t("backOne") })}
-      </p>
+    <div role="status" data-testid="originals-back-to-cloud" className={NOTICE_BOX}>
+      <div className="min-w-0 max-w-[44rem] text-[0.875rem]">
+        <p className="font-semibold text-ink-1">{t("backTitle", { count: n })}</p>
+        <p className="mt-0.5 leading-normal text-ink-2">
+          {t("backHint", { replacement: n > 1 ? t("backMany") : t("backOne") })}
+        </p>
+      </div>
     </div>
   );
 }

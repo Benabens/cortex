@@ -44,8 +44,12 @@ export type DashExam = {
   id: number;
   createdAt: string; // "YYYY-MM-DD HH:mm:ss"
   status: string;
+  /** Forme de l'examen (lib/exam listExams) : décide du libellé d'un examen encore en cours. */
+  kind?: "qcm" | "blocks" | "written";
   questionCount: number;
   verifySummary: MaybeText;
+  /** Page en ligne (/mock/N) ou, à défaut, le fichier : ce qu'ouvre le titre de la ligne. */
+  onlineUrl?: string | null;
   url: string | null;
   solutionsUrl: string | null;
 };

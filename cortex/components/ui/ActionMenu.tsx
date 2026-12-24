@@ -52,9 +52,9 @@ export function ActionMenu({ label, actions, className }: { label: string; actio
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); } }}
-        className="grid size-11 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink-1 aria-expanded:bg-surface-2 aria-expanded:text-ink-1"
+        className="grid size-9 place-items-center rounded-shell text-ink-3 transition-colors duration-quick hover:bg-card hover:text-ink-1 aria-expanded:bg-card-active aria-expanded:text-ink-1 pointer-coarse:size-11"
       >
-        <MoreHorizontal className="size-5" strokeWidth={2} aria-hidden="true" />
+        <MoreHorizontal className="size-[1.125rem]" strokeWidth={1.75} aria-hidden="true" />
       </button>
       {open && (
         <div
@@ -63,7 +63,7 @@ export function ActionMenu({ label, actions, className }: { label: string; actio
           role="menu"
           aria-label={label}
           onKeyDown={onKeyDown}
-          className="absolute right-0 top-[calc(100%+0.25rem)] z-10 min-w-44 rounded-xl border border-line-strong bg-surface-2 p-1"
+          className="account-pop absolute right-0 top-[calc(100%+0.25rem)] z-10 min-w-44 origin-top-right overflow-hidden rounded-sm border border-line-strong bg-surface-2 py-1 shadow-[var(--shadow-pop)]"
         >
           {actions.map(({ label: name, Icon, onSelect, danger, disabled }) => (
             <button
@@ -74,11 +74,11 @@ export function ActionMenu({ label, actions, className }: { label: string; actio
               disabled={disabled}
               onClick={() => { setOpen(false); trigger.current?.focus(); onSelect(); }}
               className={cn(
-                "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[0.88rem] transition-colors hover:bg-surface-3 focus-visible:bg-surface-3 disabled:opacity-50",
+                "flex min-h-9 w-full items-center gap-2.5 px-3 text-left text-[0.8125rem] transition-colors duration-quick hover:bg-card focus-visible:bg-card focus-visible:-outline-offset-2 disabled:opacity-50 pointer-coarse:min-h-11",
                 danger ? "text-danger-hi" : "text-ink-1",
               )}
             >
-              <Icon className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
+              <Icon className={cn("size-4 shrink-0", !danger && "text-ink-3")} strokeWidth={1.75} aria-hidden="true" />
               {name}
             </button>
           ))}

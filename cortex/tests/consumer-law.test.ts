@@ -93,6 +93,30 @@ test("seul un pack live payé et non repris est éligible à la rétractation", 
   }]);
 });
 
+test("la méthode achetée à vie apparaît au formulaire de rétractation pendant 14 jours, tant qu’elle n’est pas retirée", async () => {
+  const { authRun } = await import("../db/auth-store");
+  const { createWithdrawalRequest, eligibleWithdrawals } = await import("../lib/consumer-law");
+  const now = new Date("2026-12-20T12:00:00Z");
+  const insert = (user: string, source: string, ref: string | null, grantedAt: string, revokedAt: string | null = null) => authRun(
+    `INSERT INTO entitlements (user_id, kind, source, stripe_ref, payment_intent, granted_at, revoked_at) VALUES (?,?,?,?,?,?,?)`,
+    user, "methode", source, ref, ref ? `pi_${ref}` : null, grantedAt, revokedAt,
+  );
+  await authRun(`INSERT INTO users (id, email) VALUES (?,?)`, "methode-buyer", "buyer@example.com");
+  await insert("methode-buyer", "purchase", "cs_methode", "2026-12-16 10:00:00");
+  await insert("methode-refunded", "purchase", "cs_methode_refunded", "2026-12-16 10:00:00", "2026-12-17 10:00:00");
+  await insert("methode-old", "purchase", "cs_methode_old", "2026-11-01 10:00:00");
+  await insert("methode-granted", "grant", null, "2026-12-16 10:00:00");
+
+  assert.deepEqual(await eligibleWithdrawals("methode-buyer", now), [{
+    id: "cs_methode", type: "pack", item: "methode", purchasedAt: "2026-12-16 10:00:00", label: "La méthode (accès à vie)",
+  }]);
+  for (const user of ["methode-refunded", "methode-old", "methode-granted"]) {
+    assert.deepEqual(await eligibleWithdrawals(user, now), [], `${user} : pas d’achat à rétracter`);
+  }
+  const request = await createWithdrawalRequest("methode-buyer", "pack", "cs_methode");
+  assert.equal(request.status, "reçue");
+});
+
 test("la notification éditeur utilise PUBLISHER_EMAIL et est omise sans configuration", async () => {
   const { authRun } = await import("../db/auth-store");
   const { POST } = await import("../app/api/account/withdrawal/route");

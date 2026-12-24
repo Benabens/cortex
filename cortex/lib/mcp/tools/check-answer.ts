@@ -47,7 +47,7 @@ export default defineTool({
   description:
     "Grades the student's answer to an exam question the way the course's examiner would: verdict, rubric criterion by criterion, score, feedback and a correct solution. " +
     "Input: the exact question and the student's answer; or, for an exercise of a sheet stored on Cortex, sheet and exercise instead of the " +
-    "question (part of the Pro plan): the grading then uses the official solution, keeps it out of the result until reveal_solution, records the " +
+    "question (part of the method, with the Pro plan or lifetime access): the grading then uses the official solution, keeps it out of the result until reveal_solution, records the " +
     "attempt and returns a line for the error log. " +
     paidCall("assistance") +
     " After confirmation, the grading runs in the background (usually under 2 minutes): read it with get_job_status and the returned job_id.",

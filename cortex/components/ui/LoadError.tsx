@@ -12,13 +12,13 @@ import { useTranslations } from "use-intl/react";
 export function LoadError({ title, hint, onRetry }: { title: string; hint?: string; onRetry?: () => void }) {
   const t = useTranslations("common");
   return (
-    <Panel className="flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center" role="alert">
-      <WifiOff className="size-6 text-danger-hi" strokeWidth={2} aria-hidden="true" />
-      <p className="text-[0.95rem] font-medium text-ink-1">{title}</p>
-      {hint && <p className="max-w-xs text-[0.85rem] leading-relaxed text-ink-3">{hint}</p>}
+    <Panel className="flex flex-col items-center gap-2 px-6 py-10 text-center" role="alert">
+      <WifiOff className="mb-1 size-5 text-danger-hi" strokeWidth={1.75} aria-hidden="true" />
+      <p className="text-[0.9375rem] font-medium text-ink-1">{title}</p>
+      {hint && <p className="max-w-xs text-[0.875rem] leading-normal text-ink-3">{hint}</p>}
       {onRetry && (
-        <Button variant="secondary" size="sm" onClick={onRetry}>
-          <RotateCw className="size-4" strokeWidth={2.25} aria-hidden="true" />
+        <Button variant="secondary" size="sm" onClick={onRetry} className="mt-2">
+          <RotateCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
           {t("retry")}
         </Button>
       )}

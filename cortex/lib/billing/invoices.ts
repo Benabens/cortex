@@ -12,17 +12,20 @@ import { loadOrder, type ReceiptStripe } from "./receipts";
  * répond comme un id inconnu (introuvable, sans dire qu'il existe).
  */
 
-export type AccountPayment = { id: string; kind: OrderKind; amountCents: number; currency: string; paidAt: string };
+/** `plan` : l'offre payée quand le reçu la connaît (la méthode à vie est un paiement unique, pas un pack de crédits). */
+export type AccountPayment = { id: string; kind: OrderKind; plan?: string | null; amountCents: number; currency: string; paidAt: string };
 
 /** `stripe_payments.kind` → genre de commande (une valeur inconnue est un pack, le seul autre paiement). */
 const kindOf = (kind: string): OrderKind => (kind === "subscription" ? "subscription" : "pack");
 
 export async function accountInvoices(userId: string): Promise<AccountPayment[]> {
-  const rows = await authAll<{ source_id: string; kind: string; amount_cents: number | string; currency: string; paid_at: string }>(
-    `SELECT source_id, kind, amount_cents, currency, paid_at FROM stripe_payments WHERE user_id = ? AND amount_cents > 0 ORDER BY paid_at DESC LIMIT 100`,
+  const rows = await authAll<{ source_id: string; kind: string; plan: string | null; amount_cents: number | string; currency: string; paid_at: string }>(
+    `SELECT p.source_id, p.kind, r.plan, p.amount_cents, p.currency, p.paid_at FROM stripe_payments p
+     LEFT JOIN stripe_receipts r ON r.source_id = p.source_id
+     WHERE p.user_id = ? AND p.amount_cents > 0 ORDER BY p.paid_at DESC LIMIT 100`,
     userId,
   );
-  return rows.map((r) => ({ id: r.source_id, kind: kindOf(r.kind), amountCents: Number(r.amount_cents), currency: r.currency, paidAt: r.paid_at }));
+  return rows.map((r) => ({ id: r.source_id, kind: kindOf(r.kind), plan: r.plan ?? null, amountCents: Number(r.amount_cents), currency: r.currency, paidAt: r.paid_at }));
 }
 
 export type InvoicePdfResult =

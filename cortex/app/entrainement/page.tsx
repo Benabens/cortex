@@ -1,6 +1,5 @@
 "use client";
 
-import styles from "@/app/secondary.module.css";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { TrainingStudio } from "@/components/entrainement/TrainingStudio";
 import { LabsSeries } from "@/components/entrainement/LabsSeries";
@@ -10,13 +9,10 @@ import { useTranslations } from "use-intl/react";
 export default function EntrainementPage() {
   const t = useTranslations("trainingPage");
   const { courseId } = useCourse();
-
   return (
-    <div className={styles.page}>
-      <PageHeader title={t("title")} description={t("description")} />
-      <TrainingStudio key={courseId} />
-      {/* La série Labs est propre à CS-202 (moule Q6 2025 sur le code des labs). */}
+    // Deux panneaux : le studio (et la série Labs de cs-202) à gauche, l'exercice actif à droite.
+    <TrainingStudio key={courseId} header={<PageHeader title={t("title")} description={t("description")} />}>
       {courseId === "cs-202" && <LabsSeries />}
-    </div>
+    </TrainingStudio>
   );
 }

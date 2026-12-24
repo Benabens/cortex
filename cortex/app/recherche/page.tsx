@@ -5,7 +5,7 @@ import { getT } from "@/lib/i18n/server";
 export default async function RecherchePage() {
   const t = await getT("searchPage");
   return (
-    <div className="flex flex-col gap-7">
+    <div className="flex flex-col gap-6">
       <PageHeader
         title={t("title")}
         description={t("description")}

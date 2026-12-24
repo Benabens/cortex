@@ -1,6 +1,5 @@
 "use client";
 
-import { useId } from "react";
 import { useTranslations } from "use-intl/react";
 
 type Props = {
@@ -13,7 +12,7 @@ type Props = {
   ariaLabel?: string;
 };
 
-/** Compact gradient-fill trend line for at-a-glance progress. */
+/** Courbe de tendance compacte : trait plein, aire en voile uni (aucun dégradé). */
 export function Sparkline({
   values,
   width = 120,
@@ -24,7 +23,6 @@ export function Sparkline({
   ariaLabel,
 }: Props) {
   const t = useTranslations("sparkline");
-  const id = useId().replace(/:/g, "");
   const pad = 3;
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -52,21 +50,11 @@ export function Sparkline({
       role="img"
       aria-label={ariaLabel ?? t("ariaLabel")}
     >
-      <defs>
-        <linearGradient id={`sp-fill-${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={from} stopOpacity="0.28" />
-          <stop offset="100%" stopColor={from} stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id={`sp-line-${id}`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor={from} />
-          <stop offset="100%" stopColor={to} />
-        </linearGradient>
-      </defs>
-      <path d={area} fill={`url(#sp-fill-${id})`} />
+      <path d={area} fill={from} fillOpacity="0.1" />
       <path
         d={line}
         fill="none"
-        stroke={`url(#sp-line-${id})`}
+        stroke={from}
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"

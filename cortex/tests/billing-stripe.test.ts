@@ -134,7 +134,7 @@ test("checkout : aucun moyen de paiement figé par le code, c'est le tableau de 
   const { checkoutParams } = await import("../lib/billing/checkout-params");
   const { PLANS } = await import("../lib/billing/stripe-events");
   const plans = Object.keys(PLANS) as Array<keyof typeof PLANS>;
-  assert.deepEqual([...plans].sort(), ["credits_10", "credits_40", "pro_monthly", "pro_yearly"]);
+  assert.deepEqual([...plans].sort(), ["credits_10", "credits_40", "methode_lifetime", "pro_monthly", "pro_yearly"]);
   for (const plan of plans) {
     const params = checkoutParams({ plan, priceId: "price_test", userId: "alice", email: "alice@example.com" });
     assert.equal("payment_method_types" in params, false, `${plan} : une liste figée (['card']) retirerait Link`);
@@ -146,12 +146,12 @@ test("checkout : aucun moyen de paiement figé par le code, c'est le tableau de 
     assert.equal(params.metadata.cortexUserId, "alice");
     assert.equal(params.metadata.plan, plan);
     assert.deepEqual(params.line_items, [{ price: "price_test", quantity: 1 }]);
-    // Champ « code promo » proposé sur chaque offre (seuls les codes du tableau de bord valent).
-    assert.equal(params.allow_promotion_codes, true, plan);
+    // Champ « code promo » sur chaque offre (seuls les codes du tableau de bord valent), sauf la méthode à vie.
+    assert.equal(params.allow_promotion_codes, plan !== "methode_lifetime", plan);
   }
   // La route envoie ces paramètres tels quels : rien n'y est ajouté après coup.
   const route = fs.readFileSync(path.join(__dirname, "..", "app", "api", "billing", "checkout", "route.ts"), "utf8");
-  assert.ok(route.includes("openCheckout({ stripe, userId, plan, priceId: price.id, email })"));
+  assert.ok(route.includes("openCheckout({ stripe, userId, plan, priceId, email })"));
   const open = fs.readFileSync(path.join(__dirname, "..", "lib", "billing", "checkout-session.ts"), "utf8");
   assert.equal((open.match(/checkout\.sessions\.create\(checkoutParams\(\{/g) ?? []).length, 2, "pack et abonnement : les paramètres de checkoutParams, tels quels");
 });

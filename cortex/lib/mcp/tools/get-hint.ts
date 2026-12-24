@@ -23,7 +23,7 @@ export default defineTool({
     "Gives one graded hint for an exercise of a sheet stored on Cortex, written server-side without revealing the solution: level 1 = a hint " +
     "toward the key idea, 2 = the method, 3 = the outline of the steps with symbols instead of values. Any line that repeats the official " +
     "solution (or, without one, the answer the server worked out) is removed before the hint is returned. Optional attempt: the student's " +
-    "work so far, used to aim the hint and recorded as an attempt once the hint is written. Free of credits; part of the Pro plan; counts " +
+    "work so far, used to aim the hint and recorded as an attempt once the hint is written. Free of credits; part of the method (Pro plan or lifetime access); counts " +
     "toward the daily assistance quota.",
   kind: "write",
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

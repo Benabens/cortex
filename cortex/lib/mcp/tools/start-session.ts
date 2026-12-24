@@ -57,7 +57,7 @@ export default defineTool({
     "lecture: one week of a lecture; exercises: an exercise sheet; preparer: preparing a course or a sheet ahead of the student; onboarding: setting up " +
     "the student, their courses and their sources), a summary of the student profile, the course state (last progress entry, next step) and the date " +
     "of Cortex's copy of every note file: local files newer than their copy go to sync_course, copies missing locally (to_pull) are read with " +
-    "get_course_file. Free of credits, read-only; part of the Pro plan.",
+    "get_course_file. Free of credits, read-only; part of the method (Pro plan or lifetime access).",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "startSession",

@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { signOut } from "next-auth/react";
 import { Button } from "@/components/ui/Button";
+import { StatusLine } from "@/components/ui/Notice";
+import { Input } from "@/components/ui/primitives";
 import { useTranslations } from "use-intl/react";
+import { section, sectionHint, sectionTitle } from "./section";
 
 /**
  * Zone de danger : suppression de compte. Confirmation forte (retaper un mot),
@@ -112,13 +115,16 @@ export function DeleteAccount() {
   }
 
   return (
-    <section className="rounded-[18px] border border-[color-mix(in_oklch,var(--color-danger)_35%,var(--color-line))] bg-[color-mix(in_oklch,var(--color-danger)_6%,transparent)] p-5">
-      <h2 className="text-xl font-semibold text-ink-1">{t("title")}</h2>
-      <p className="mt-1.5 max-w-2xl text-[0.85rem] leading-relaxed text-ink-2">
-        {t("description")}
-      </p>
-      <div ref={triggerWrapRef} className="mt-4">
-        <Button variant="secondary" onClick={() => setOpen(true)}>
+    <section className={section}>
+      <div className="grid gap-1">
+        <h2 className={sectionTitle}>{t("title")}</h2>
+        <p className={sectionHint}>
+          {t("description")}
+        </p>
+      </div>
+      {/* Un seul bouton dans ce conteneur : c'est lui qui reprend le focus à la fermeture. */}
+      <div ref={triggerWrapRef}>
+        <Button variant="danger" size="sm" onClick={() => setOpen(true)}>
           {t("title")}
         </Button>
       </div>
@@ -139,14 +145,14 @@ export function DeleteAccount() {
             tabIndex={-1}
             aria-modal="true"
             aria-labelledby="del-title"
-            className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-line-strong bg-surface-1 p-6 shadow-[var(--shadow-pop)]"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-md border border-line-strong bg-surface-1 p-5 shadow-[var(--shadow-pop)]"
           >
-            <h3 id="del-title" className="text-[1.05rem] font-semibold text-ink-1">
+            <h3 id="del-title" className="text-[0.9375rem] font-semibold leading-[1.3] text-ink-1">
               {t("dialogTitle")}
             </h3>
-            <div className="mt-3 space-y-2 text-[0.85rem] leading-relaxed text-ink-2">
+            <div className="mt-3 grid gap-2 text-[0.8125rem] leading-[1.5] text-ink-2">
               <p>{t("definitive")}</p>
-              <ul className="list-disc space-y-1 pl-5">
+              <ul className="grid list-disc gap-1 pl-5">
                 <li>{t("itemAccount")}</li>
                 <li>{t("itemCourses")}</li>
                 <li>{t("itemFiles")}</li>
@@ -156,10 +162,10 @@ export function DeleteAccount() {
               </p>
             </div>
 
-            <label htmlFor="del-confirm" className="mt-4 block text-[0.82rem] text-ink-2">
+            <label htmlFor="del-confirm" className="mt-4 block text-[0.8125rem] leading-[1.5] text-ink-2">
               {t.rich("confirm", { word: () => <span className="font-semibold text-ink-1">{confirmWord}</span> })}
             </label>
-            <input
+            <Input
               id="del-confirm"
               ref={inputRef}
               type="text"
@@ -168,33 +174,23 @@ export function DeleteAccount() {
               disabled={state === "deleting" || state === "done"}
               onChange={(e) => setTyped(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && canDelete) confirmDelete(); }}
-              className="mt-1.5 w-full rounded-md border border-line-strong bg-surface-2 px-3 py-2 text-sm text-ink-1 outline-none focus:border-[color-mix(in_oklch,var(--color-danger)_55%,transparent)]"
+              className="mt-1.5"
               placeholder={confirmWord}
             />
 
-            {error && (
-              <p role="alert" className="mt-3 text-[0.82rem]" style={{ color: "var(--color-danger)" }}>
-                {error}
-              </p>
-            )}
+            {error && <StatusLine tone="error" className="mt-3">{error}</StatusLine>}
             {state === "done" && (
-              <p className="mt-3 text-[0.82rem] text-ink-2">{t("done")}</p>
+              <p className="mt-3 text-[0.8125rem] leading-[1.5] text-ink-2">{t("done")}</p>
             )}
 
-            <div className="mt-5 flex justify-end gap-2.5">
+            <div className="mt-5 flex flex-wrap justify-end gap-2.5">
               <Button variant="ghost" onClick={() => setOpen(false)} disabled={state === "deleting" || state === "done"}>
                 {t("cancel")}
               </Button>
-              <button
-                type="button"
-                onClick={confirmDelete}
-                disabled={!canDelete}
-                // Texte sombre sur le rouge : 5,9:1 (blanc : 3,2:1, sous le seuil AA de 4,5:1).
-                // Couleurs en classes : un `style` inline l'emporterait sur le survol.
-                className="inline-flex h-11 items-center justify-center rounded-full border border-transparent bg-danger px-4 text-sm font-semibold text-on-danger transition-[background-color,opacity] duration-150 enabled:hover:bg-danger-hi disabled:cursor-not-allowed disabled:opacity-50"
-              >
+              {/* Contour rouge, jamais un aplat (design system) : le mot à retaper porte déjà la gravité. */}
+              <Button type="button" variant="danger" onClick={confirmDelete} disabled={!canDelete}>
                 {state === "deleting" ? t("deleting") : t("deleteForever")}
-              </button>
+              </Button>
             </div>
           </div>
         </div>,

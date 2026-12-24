@@ -8,6 +8,7 @@ import { cookieValue, LOCALE_COOKIE, resolveLocale, type Locale } from "@/lib/i1
 import { magicLinkMail } from "@/lib/magic-link-mail";
 import { log } from "@/lib/metrics";
 import { markIntroPending } from "@/lib/onboarding/intro";
+import { markRedesignNoticePending } from "@/lib/onboarding/redesign-notice";
 import { REVIEW_PROVIDER_ID, authorizeReview, reviewLoginActive, reviewLoginDeclared } from "@/lib/review-login";
 
 /**
@@ -79,6 +80,9 @@ export function authProviders(env: Partial<NodeJS.ProcessEnv> = process.env): Pr
           // Les personas « intro-… » naissent comme une vraie inscription (intro en attente,
           // e2e/intro.spec.ts) ; les autres restent des comptes d'avant pour ne pas dérouter les parcours.
           if (email.startsWith("intro-")) await markIntroPending(id);
+          // Les personas « annonce-… » sont des comptes d'avant le nouveau design : la visite les attend
+          // (e2e/annonce.spec.ts).
+          if (email.startsWith("annonce-")) await markRedesignNoticePending(id);
           user = { id, email, name };
         }
         return user;

@@ -89,19 +89,19 @@ const sentence = (r: ReturnType<typeof reason>) => r.lead + r.strong + r.rest;
 const facts = { count: 12, examWeight: 9.2, status: "never", mastery: null, chapter: null };
 
 test("raison : les vrais chiffres, et la fin selon l'état réel de la notion", () => {
-  assert.equal(sentence(reason(facts)), "Tombée 12 fois dans les finals, 9,2 % des questions, et tu ne l’as jamais travaillée.");
+  assert.equal(sentence(reason(facts)), "Tombée 12 fois dans les finals, 9,2\u00a0% des questions, et tu ne l’as jamais travaillée.");
   assert.equal(reason(facts).strong, "12 fois");
   assert.equal(
     sentence(reason({ ...facts, status: "due", mastery: 6.5 })),
-    "Tombée 12 fois dans les finals, 9,2 % des questions, et sa révision est due (6,5/10)."
+    "Tombée 12 fois dans les finals, 9,2\u00a0% des questions, et sa révision est due (6,5/10)."
   );
   assert.equal(
     sentence(reason({ ...facts, status: "ok", mastery: 4 })),
-    "Tombée 12 fois dans les finals, 9,2 % des questions, et elle reste à revoir (4/10)."
+    "Tombée 12 fois dans les finals, 9,2\u00a0% des questions, et elle reste à revoir (4/10)."
   );
   assert.equal(
     sentence(reason({ ...facts, status: "ok", mastery: 8 })),
-    "Tombée 12 fois dans les finals, 9,2 % des questions, et tu la tiens à 8/10."
+    "Tombée 12 fois dans les finals, 9,2\u00a0% des questions, et tu la tiens à 8/10."
   );
 });
 
@@ -124,13 +124,13 @@ test("chapitre et marge d'une ligne « Ensuite »", () => {
   assert.equal(chapterLine({ lectureNo: null, title: "Graphes" }), "Chapitre : Graphes.");
   assert.equal(chapterLine(null), null);
   assert.equal(chapterLine({ lectureNo: 4, title: "  " }), null);
-  assert.equal(rowFacts({ count: 9, examWeight: 6.9, chapter: { lectureNo: 11, title: "x" } }), "L11 · tombé 9 fois · 6,9 %");
-  assert.equal(rowFacts({ count: 18, examWeight: 13, chapter: null }), "tombé 18 fois · 13 %");
+  assert.equal(rowFacts({ count: 9, examWeight: 6.9, chapter: { lectureNo: 11, title: "x" } }), "L11 · tombé 9 fois · 6,9\u00a0%");
+  assert.equal(rowFacts({ count: 18, examWeight: 13, chapter: null }), "tombé 18 fois · 13\u00a0%");
   assert.equal(rowFacts({ count: 0, examWeight: 0, chapter: null }), "au programme");
   // la version lue à voix haute dit les mêmes faits, sans abréviation
   assert.equal(
     rowFactsSpoken({ count: 9, examWeight: 6.9, chapter: { lectureNo: 11, title: "x" } }),
-    "lecture 11, tombé 9 fois, 6,9 % des questions"
+    "lecture 11, tombé 9 fois, 6,9\u00a0% des questions"
   );
   assert.equal(rowFactsSpoken({ count: 0, examWeight: 0, chapter: null }), "au programme");
 });

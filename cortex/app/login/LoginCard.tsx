@@ -3,8 +3,11 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { Wordmark } from "@/components/shell/Logo";
+import { ARRIVAL_FOOT_LINK, ArrivalFrame, ArrivalLead, ArrivalNotice, ArrivalPanel, ArrivalSplit, ArrivalTitle } from "@/components/arrivee/ArrivalFrame";
 import { LocaleSwitcher } from "@/components/i18n/LocaleSwitcher";
+import { Button } from "@/components/ui/Button";
+import { Alert } from "@/components/ui/Notice";
+import { Field, Input } from "@/components/ui/primitives";
 import { loginErrorMessage } from "@/lib/i18n/login-errors";
 import { useLocale, useTranslations } from "use-intl/react";
 
@@ -60,226 +63,188 @@ export function LoginCard({
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
+  const legalLink = "text-ink-2 underline decoration-line-strong underline-offset-[0.22em] transition-colors duration-quick hover:text-ink-1";
+
   return (
-    <main
-      style={{ background: "var(--bare-bg)", color: "var(--bare-ink)" }}
-      className="flex min-h-dvh flex-col items-center justify-center px-4 py-10"
+    <ArrivalFrame
+      dots
+      brandHref={landing}
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line pt-3">
+          <p className="flex flex-wrap items-center gap-x-5">
+            <a href={noticeHref} className={ARRIVAL_FOOT_LINK}>
+              {t("legalNotice")}
+            </a>
+            <a href={`mailto:${contact}`} className={ARRIVAL_FOOT_LINK}>
+              {t("contact")}
+            </a>
+            {/* Discret : seuls les relecteurs des annuaires de connecteurs en ont l'usage. */}
+            {review && !reviewOpen && (
+              <button type="button" onClick={() => setReviewOpen(true)} className={ARRIVAL_FOOT_LINK}>
+                {t("reviewerAccess")}
+              </button>
+            )}
+          </p>
+          {/* Avant connexion, le choix vit dans un cookie ; il est copié sur le compte à la première visite. */}
+          <LocaleSwitcher persist={false} />
+        </div>
+      }
     >
-      <div className="d2-card w-full max-w-[28rem] p-6 sm:p-9">
-        <div className="flex justify-center">
-          <Wordmark markSize={30} />
-        </div>
+      <ArrivalSplit
+        intro={
+          <>
+            <ArrivalTitle>{t("title")}</ArrivalTitle>
+            <ArrivalLead>{t("tagline")}</ArrivalLead>
+          </>
+        }
+      >
+        <ArrivalPanel>
+          {error === "EmailWait" ? (
+            // Pas un échec : le lien est déjà parti, il faut juste patienter.
+            <ArrivalNotice role="alert" className="mb-5">{loginErrorMessage(error, t)}</ArrivalNotice>
+          ) : error && <Alert className="mb-5">{loginErrorMessage(error, t)}</Alert>}
 
-        <h1 className="mt-8 text-center text-[1.8rem] font-semibold tracking-tight">
-          {t("title")}
-        </h1>
-        <p className="mt-2 text-center text-[0.88rem] leading-relaxed" style={{ color: "var(--bare-muted)" }}>
-          {t("tagline")}
-        </p>
+          <div className="flex flex-col gap-3">
+            {e2eTest && (
+              <Button
+                type="button"
+                data-testid="e2e-login"
+                disabled={busy !== null}
+                onClick={() => {
+                  setBusy("email");
+                  const params = new URLSearchParams(window.location.search);
+                  const email = params.get("persona") ?? "alice@e2e.cortex.test";
+                  // Clé exigée par une preview de PR (lib/auth-providers, personaKeyAccepted) ; vide en local.
+                  void signIn("e2e-test", { email, key: params.get("persona_key") ?? "", callbackUrl });
+                }}
+                className="w-full border-dashed"
+              >
+                {t("e2eLogin")}
+              </Button>
+            )}
+            {google && (
+              // Le bouton principal de l'app : aplat clair à texte sombre (inversé en clair), jamais bleu.
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                disabled={busy !== null}
+                onClick={() => {
+                  setBusy("google");
+                  void signIn("google", { callbackUrl });
+                }}
+                className="w-full"
+              >
+                <GoogleGlyph />
+                {busy === "google" ? t("redirecting") : t("continueGoogle")}
+              </Button>
+            )}
 
-        {error && (
-          <div
-            role="alert"
-            className="mt-6 rounded-lg px-4 py-3 text-[0.83rem] leading-relaxed"
-            style={{ background: "var(--bare-error-bg)", border: "1px solid var(--bare-error-line)", color: "var(--error-ink)" }}
-          >
-            {loginErrorMessage(error, t)}
+            {email && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const address = addr.trim();
+                  if (!address) return;
+                  setBusy("email");
+                  setEmailError(null);
+                  // Sans redirection : on choisit nous-mêmes la page d'arrivée (/verify-request,
+                  // avec l'adresse en query) plutôt que celle, sans adresse, que NextAuth calculerait.
+                  const res = await signIn("email", { email: address, callbackUrl, redirect: false }).catch(() => null);
+                  if (res?.ok && !res.error) {
+                    router.push(`/verify-request?email=${encodeURIComponent(address)}`);
+                    return;
+                  }
+                  setEmailError(loginErrorMessage(res?.error ?? "unknown", t));
+                  setBusy(null);
+                }}
+                className="flex flex-col gap-3"
+              >
+                {google && (
+                  <div className="flex items-center gap-3 text-[0.75rem] text-ink-3">
+                    <span className="h-px flex-1 bg-line" />
+                    {t("or")}
+                    <span className="h-px flex-1 bg-line" />
+                  </div>
+                )}
+                <Field label={t("emailLabel")} error={emailError}>
+                  {(control) => (
+                    <Input
+                      {...control}
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={addr}
+                      onChange={(e) => setAddr(e.target.value)}
+                      placeholder={t("emailPlaceholder")}
+                    />
+                  )}
+                </Field>
+                {/* Chemin secondaire tant que Google est là : le bouton clair reste l'action principale. */}
+                <Button type="submit" variant={google ? "secondary" : "primary"} size={google ? "md" : "lg"} disabled={busy !== null} className="w-full">
+                  {busy === "email" ? t("sending") : t("sendLink")}
+                </Button>
+              </form>
+            )}
+
+            {review && reviewOpen && (
+              <form
+                data-testid="review-login"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = new FormData(e.currentTarget);
+                  setBusy("review");
+                  setReviewError(null);
+                  // Sans redirection : une faute de frappe garde la page et son callbackUrl
+                  // (retour au consentement du connecteur MCP après la connexion).
+                  const res = await signIn("review", {
+                    email: String(form.get("email") ?? "").trim(),
+                    password: String(form.get("password") ?? ""),
+                    redirect: false,
+                    callbackUrl,
+                  });
+                  if (res?.ok && !res.error) {
+                    window.location.assign(res.url ?? callbackUrl);
+                    return;
+                  }
+                  setReviewError(loginErrorMessage(res?.code === "rate_limited" ? "rate_limited" : "CredentialsSignin", t));
+                  setBusy(null);
+                }}
+                className="flex flex-col gap-3 border-t border-line pt-4"
+              >
+                <Field label={t("emailLabel")}>
+                  {(control) => (
+                    <Input
+                      {...control}
+                      name="email"
+                      type="email"
+                      required
+                      // Ouvert par un clic sur « Accès relecteur » : le focus suit, au clavier aussi.
+                      autoFocus
+                      autoComplete="username"
+                    />
+                  )}
+                </Field>
+                <Field label={t("passwordLabel")} error={reviewError}>
+                  {(control) => <Input {...control} name="password" type="password" required autoComplete="current-password" />}
+                </Field>
+                <Button type="submit" variant="secondary" disabled={busy !== null} className="w-full">
+                  {busy === "review" ? t("signingIn") : t("signIn")}
+                </Button>
+              </form>
+            )}
+
+            {!google && !email && !e2eTest && !review && <p className="text-[0.875rem] leading-normal text-ink-2">{t("noMethod")}</p>}
           </div>
-        )}
 
-        <div className="mt-7 flex flex-col gap-3">
-          {e2eTest && (
-            <button
-              type="button"
-              data-testid="e2e-login"
-              disabled={busy !== null}
-              onClick={() => {
-                setBusy("email");
-                const params = new URLSearchParams(window.location.search);
-                const email = params.get("persona") ?? "alice@e2e.cortex.test";
-                // Clé exigée par une preview de PR (lib/auth-providers, personaKeyAccepted) ; vide en local.
-                void signIn("e2e-test", { email, key: params.get("persona_key") ?? "", callbackUrl });
-              }}
-              className="inline-flex h-12 w-full items-center justify-center rounded-full border border-dashed text-[0.92rem] font-semibold"
-            >
-              {t("e2eLogin")}
-            </button>
-          )}
-          {google && (
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => {
-                setBusy("google");
-                void signIn("google", { callbackUrl });
-              }}
-              // Couleurs en classes : un `style` inline l'emporterait sur le survol. En clair, le
-              // bouton reste blanc bordé : le « G » multicolore ne se pose pas sur un aplat bleu.
-              className="inline-flex h-12 w-full items-center justify-center gap-3 rounded-full border border-[var(--bare-cta-line)] bg-[var(--bare-cta)] text-[0.92rem] font-semibold text-[var(--bare-cta-ink)] transition-[background-color,opacity] duration-150 enabled:hover:bg-[var(--bare-cta-hover)] enabled:active:bg-[var(--bare-cta-active)] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <GoogleGlyph />
-              {busy === "google" ? t("redirecting") : t("continueGoogle")}
-            </button>
-          )}
-
-          {email && (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const address = addr.trim();
-                if (!address) return;
-                setBusy("email");
-                setEmailError(null);
-                // Sans redirection : on choisit nous-mêmes la page d'arrivée (/verify-request,
-                // avec l'adresse en query) plutôt que celle, sans adresse, que NextAuth calculerait.
-                const res = await signIn("email", { email: address, callbackUrl, redirect: false }).catch(() => null);
-                if (res?.ok && !res.error) {
-                  router.push(`/verify-request?email=${encodeURIComponent(address)}`);
-                  return;
-                }
-                setEmailError(loginErrorMessage(res?.error ?? "unknown", t));
-                setBusy(null);
-              }}
-              className="flex flex-col gap-2"
-            >
-              <div className="my-1 flex items-center gap-3 text-[0.72rem]" style={{ color: "var(--bare-faint)" }}>
-                <span className="h-px flex-1" style={{ background: "var(--bare-line)" }} />
-                {t("or")}
-                <span className="h-px flex-1" style={{ background: "var(--bare-line)" }} />
-              </div>
-              <label htmlFor="login-email" className="text-[0.75rem] font-medium" style={{ color: "var(--bare-muted)" }}>
-                {t("emailLabel")}
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                required
-                autoComplete="email"
-                value={addr}
-                onChange={(e) => setAddr(e.target.value)}
-                placeholder={t("emailPlaceholder")}
-                className="h-12 w-full rounded-lg border px-3.5 text-[0.9rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-hi"
-                style={{ background: "var(--bare-surface)", color: "var(--bare-ink)", borderColor: "var(--bare-field-line)" }}
-              />
-              {emailError && (
-                <p role="alert" className="text-[0.8rem]" style={{ color: "var(--error-ink)" }}>
-                  {emailError}
-                </p>
-              )}
-              {/* Chemin secondaire : surface neutre bordée (le bouton clair reste Google, l'action principale). */}
-              <button
-                type="submit"
-                disabled={busy !== null}
-                className="inline-flex h-12 w-full items-center justify-center rounded-full border text-[0.92rem] font-medium transition-[background,opacity] duration-150 disabled:opacity-60"
-                style={{ background: "var(--bare-surface)", color: "var(--bare-ink)", borderColor: "var(--bare-field-line)" }}
-              >
-                {busy === "email" ? t("sending") : t("sendLink")}
-              </button>
-            </form>
-          )}
-
-          {review && reviewOpen && (
-            <form
-              data-testid="review-login"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = new FormData(e.currentTarget);
-                setBusy("review");
-                setReviewError(null);
-                // Sans redirection : une faute de frappe garde la page et son callbackUrl
-                // (retour au consentement du connecteur MCP après la connexion).
-                const res = await signIn("review", {
-                  email: String(form.get("email") ?? "").trim(),
-                  password: String(form.get("password") ?? ""),
-                  redirect: false,
-                  callbackUrl,
-                });
-                if (res?.ok && !res.error) {
-                  window.location.assign(res.url ?? callbackUrl);
-                  return;
-                }
-                setReviewError(loginErrorMessage(res?.code === "rate_limited" ? "rate_limited" : "CredentialsSignin", t));
-                setBusy(null);
-              }}
-              className="mt-1 flex flex-col gap-2"
-            >
-              <label className="text-[0.75rem] font-medium" style={{ color: "var(--bare-muted)" }} htmlFor="review-email">
-                {t("emailLabel")}
-              </label>
-              <input
-                id="review-email"
-                name="email"
-                type="email"
-                required
-                // Ouvert par un clic sur « Accès relecteur » : le focus suit, au clavier aussi.
-                autoFocus
-                autoComplete="username"
-                className="h-12 w-full rounded-lg border px-3.5 text-[0.9rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-hi"
-                style={{ background: "var(--bare-surface)", color: "var(--bare-ink)", borderColor: "var(--bare-field-line)" }}
-              />
-              <label className="mt-1 text-[0.75rem] font-medium" style={{ color: "var(--bare-muted)" }} htmlFor="review-password">
-                {t("passwordLabel")}
-              </label>
-              <input
-                id="review-password"
-                name="password"
-                type="password"
-                required
-                autoComplete="current-password"
-                className="h-12 w-full rounded-lg border px-3.5 text-[0.9rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-hi"
-                style={{ background: "var(--bare-surface)", color: "var(--bare-ink)", borderColor: "var(--bare-field-line)" }}
-              />
-              {reviewError && (
-                <p role="alert" className="text-[0.8rem]" style={{ color: "var(--error-ink)" }}>
-                  {reviewError}
-                </p>
-              )}
-              <button
-                type="submit"
-                disabled={busy !== null}
-                className="mt-1 inline-flex h-12 w-full items-center justify-center rounded-full border text-[0.92rem] font-medium transition-[background,opacity] duration-150 disabled:opacity-60"
-                style={{ background: "var(--bare-surface)", color: "var(--bare-ink)", borderColor: "var(--bare-field-line)" }}
-              >
-                {busy === "review" ? t("signingIn") : t("signIn")}
-              </button>
-            </form>
-          )}
-
-          {!google && !email && !e2eTest && !review && (
-            <p className="text-center text-[0.83rem]" style={{ color: "var(--bare-muted)" }}>
-              {t("noMethod")}
-            </p>
-          )}
-        </div>
-
-        <p className="mt-8 text-center text-[0.75rem] leading-relaxed" style={{ color: "var(--bare-faint)" }}>
-          {t.rich("legal", {
-            terms: (chunks) => <a href={termsHref} className="underline underline-offset-2" style={{ color: "var(--bare-muted)" }}>{chunks}</a>,
-            privacy: (chunks) => <a href={privacyHref} className="underline underline-offset-2" style={{ color: "var(--bare-muted)" }}>{chunks}</a>,
-          })}
-        </p>
-        <p className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-center text-[0.75rem]">
-          <a href={noticeHref} className="underline underline-offset-2" style={{ color: "var(--bare-muted)" }}>
-            {t("legalNotice")}
-          </a>
-          <a href={`mailto:${contact}`} className="underline underline-offset-2" style={{ color: "var(--bare-muted)" }}>
-            {t("contact")}
-          </a>
-          {/* Discret : seuls les relecteurs des annuaires de connecteurs en ont l'usage. */}
-          {review && !reviewOpen && (
-            <button
-              type="button"
-              onClick={() => setReviewOpen(true)}
-              className="underline underline-offset-2"
-              style={{ color: "var(--bare-muted)" }}
-            >
-              {t("reviewerAccess")}
-            </button>
-          )}
-        </p>
-        {/* Avant connexion, le choix vit dans un cookie ; il est copié sur le compte à la première visite. */}
-        <LocaleSwitcher persist={false} className="mt-5 flex flex-col items-center" />
-      </div>
-    </main>
+          <p className="mt-5 text-[0.75rem] leading-relaxed text-ink-3">
+            {t.rich("legal", {
+              terms: (chunks) => <a href={termsHref} className={legalLink}>{chunks}</a>,
+              privacy: (chunks) => <a href={privacyHref} className={legalLink}>{chunks}</a>,
+            })}
+          </p>
+        </ArrivalPanel>
+      </ArrivalSplit>
+    </ArrivalFrame>
   );
 }

@@ -43,11 +43,11 @@ export function CourseNotice({ className }: { className?: string }) {
   return (
     <div role="status" aria-live="polite">
       {notice && (
-        <div ref={box} className={cn("gen-toast pointer-events-auto flex items-center gap-3 rounded-xl border border-line-strong bg-surface-2 py-1.5 pl-4 pr-1.5", className)}>
+        <div ref={box} className={cn("gen-toast pointer-events-auto flex items-center gap-3 rounded-md border border-line-strong bg-surface-2 py-1.5 pl-4 pr-1.5 shadow-[var(--shadow-pop)]", className)}>
           <Icon className={cn("size-4 shrink-0", notice.kind === "error" ? "text-danger-hi" : "text-ink-3")} strokeWidth={2} aria-hidden="true" />
           <div className="min-w-0 flex-1 py-1">
-            <p className="text-[0.86rem] font-medium text-ink-1">{t(`notice.${notice.kind}`)}</p>
-            <p className={cn("text-[0.78rem] text-ink-3", notice.kind !== "error" && "truncate")}>
+            <p className="text-[0.875rem] font-medium text-ink-1">{t(`notice.${notice.kind}`)}</p>
+            <p className={cn("text-[0.8125rem] text-ink-3", notice.kind !== "error" && "truncate")}>
               {notice.kind === "error" ? notice.message : notice.course.name}
             </p>
           </div>
@@ -55,13 +55,13 @@ export function CourseNotice({ className }: { className?: string }) {
             <button
               type="button"
               onClick={() => { dismissNotice(); void setArchived(notice.course.id, false, notice.wasOpen); }}
-              className="min-h-11 shrink-0 rounded-lg px-3 text-[0.86rem] font-semibold text-accent-hi transition-colors hover:bg-surface-3"
+              className="min-h-11 shrink-0 rounded-xs px-3 text-[0.875rem] font-medium text-accent-hi transition-colors duration-quick hover:bg-card-active"
             >
               {t("undo")}
             </button>
           )}
-          <button type="button" onClick={dismissNotice} aria-label={t("dismiss")} className="grid size-11 shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:text-ink-1">
-            <X className="size-4" strokeWidth={2} aria-hidden="true" />
+          <button type="button" onClick={dismissNotice} aria-label={t("dismiss")} className="grid size-11 shrink-0 place-items-center rounded-xs text-ink-3 transition-colors duration-quick hover:bg-card-active hover:text-ink-1">
+            <X className="size-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       )}

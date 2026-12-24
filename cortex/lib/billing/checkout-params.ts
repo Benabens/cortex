@@ -26,7 +26,8 @@ export function checkoutParams(o: {
     branding_settings: checkoutBranding(origin),
     // Champ « code promo » : seuls les codes créés dans le tableau de bord fonctionnent.
     // Un pack à 0 € n'est crédité que si son code est dans STRIPE_FREE_PROMO_CODES (webhook).
-    allow_promotion_codes: true,
+    // Pas de code sur la méthode à vie : un code à 100 % y donnerait une session à 0 €, que le webhook n'honore pas.
+    allow_promotion_codes: o.plan !== "methode_lifetime",
     success_url: `${origin}/compte?achat=ok`,
     cancel_url: `${origin}/compte?achat=annule`,
     ...(o.customer ? { customer: o.customer } : o.email ? { customer_email: o.email } : {}),

@@ -15,7 +15,7 @@ import { apiPost, useApi, useCourse, type ApiError } from "@/lib/ux/api";
 import { cn } from "@/lib/ux/cn";
 import type { Tone } from "@/lib/ux/labels";
 
-type Status = "todo" | "attempted" | "skipped";
+type Status = "todo" | "attempted" | "done_before" | "skipped";
 type SheetData = {
   method: { allowed: boolean };
   sheets: Array<{ id: number; title: string; finished: boolean }>;
@@ -23,10 +23,11 @@ type SheetData = {
   exercises: Array<{ n: number; label: string; status: Status }>;
 };
 
-const TONE: Record<Status, Tone> = { todo: "neutral", attempted: "success", skipped: "warning" };
+// Fait avant Cortex : compté comme fait (la série peut être finie), mais distinct d'un exercice tenté et mesuré.
+const TONE: Record<Status, Tone> = { todo: "neutral", attempted: "success", done_before: "info", skipped: "warning" };
 
 /**
- * UNE SÉRIE ET SES EXERCICES (décision de Ben du 16/12) : l'état de chacun (à faire, tenté, sauté) et le geste
+ * UNE SÉRIE ET SES EXERCICES (décision de Ben du 16/12) : l'état de chacun (à faire, tenté, fait avant Cortex, sauté) et le geste
  * « sauter » — un bonus ou un faux titre « Exercice N » ne bloque plus la série, sans jamais compter comme fait.
  * Même règle que l'outil MCP skip_exercise et le plan du jour (lib/method/exercises).
  */
@@ -138,7 +139,7 @@ function Serie() {
             <header className="flex flex-col gap-1 border-b border-line pb-4">
               <h2 id="sheet-title" className="text-lg font-semibold text-ink-1">{data.sheet.title}</h2>
               <p className="text-[0.85rem] text-ink-3">
-                {t("summary", { attempted: count("attempted"), skipped: count("skipped"), todo: count("todo") })}
+                {t("summary", { attempted: count("attempted"), done_before: count("done_before"), skipped: count("skipped"), todo: count("todo") })}
               </p>
               <p className="max-w-2xl text-[0.8rem] leading-relaxed text-ink-3">{data.method.allowed ? t("skipHint") : t("proHint")}</p>
             </header>
@@ -152,7 +153,7 @@ function Serie() {
                   </div>
                   <div className="flex items-center gap-3">
                     <Badge size="xs" tone={TONE[e.status]}>{t(`status.${e.status}`)}</Badge>
-                    {data.method.allowed && e.status !== "attempted" && (
+                    {data.method.allowed && e.status !== "attempted" && e.status !== "done_before" && (
                       <Button
                         size="sm"
                         variant={e.status === "skipped" ? "secondary" : "ghost"}

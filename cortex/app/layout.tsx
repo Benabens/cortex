@@ -1,10 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Funnel_Display } from "next/font/google";
+import { headers } from "next/headers";
 import "./globals.css";
 // Formules (components/ui/MathText) : polices servies par l'app, chargées seulement quand une formule s'affiche
 import "katex/dist/katex.min.css";
 import "@/components/ui/math.css";
-import "./legacy-compat.css";
 import { AppShell } from "@/components/shell/AppShell";
 import { ErrorTracking } from "@/components/ErrorTracking";
 import { ProductAnalytics } from "@/components/ProductAnalytics";
@@ -14,15 +13,13 @@ import { getRequestLocale, getT } from "@/lib/i18n/server";
 import { contactEmail } from "@/lib/contact";
 import { legalEnglishUrl, legalLinks } from "@/lib/legal";
 import { NOINDEX } from "@/lib/seo";
+import { redesignNoticeDue } from "@/lib/onboarding/redesign-notice";
 import { THEME_COLORS, THEME_INIT_SCRIPT } from "@/lib/ux/theme";
 
-// Funnel Display pour le logo uniquement ; Inter local pour toute l’interface.
-const funnelDisplay = Funnel_Display({
-  variable: "--font-funnel-display",
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  display: "swap",
-});
+// Polices locales (app/typography.css, fichiers de public/brand/fonts). On ne précharge que les
+// deux visibles dès le premier écran : le texte de l'interface et le logo. Le mono des chiffres
+// arrive en « swap ».
+const PRELOADED_FONTS = ["/brand/fonts/funnel-sans-v3-latin.woff2", "/brand/fonts/funnel-display-v3-latin.woff2"];
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT("meta");
@@ -39,6 +36,9 @@ export const viewport: Viewport = {
   ],
   width: "device-width",
   initialScale: 1,
+  // Plein écran sur iPhone : la coquille gère elle-même les marges de l'encoche et de la barre
+  // d'accueil (env(safe-area-inset-*), components/shell).
+  viewportFit: "cover",
 };
 
 export default async function RootLayout({
@@ -47,23 +47,29 @@ export default async function RootLayout({
   // Langue du compte, sinon du sélecteur, sinon du navigateur (lib/i18n/locale) : `lang` fait
   // lire l'interface avec la bonne voix ; le contenu d'un cours porte la sienne (WCAG 3.1.2).
   const { locale, fromAccount } = await getRequestLocale();
+  // Annonce du nouveau design : lue ici, une fois par chargement complet, pour toutes les pages de la coquille.
+  const signedIn = (await headers()).get("x-cortex-user");
+  const redesignNotice = signedIn && await redesignNoticeDue(signedIn) ? signedIn : null;
   return (
     <html
       lang={locale}
-      className={`${funnelDisplay.variable} h-full antialiased`}
+      className="h-full antialiased"
       // data-theme est posé par le script ci-dessous avant l'hydratation : React ne doit pas s'en offusquer.
       suppressHydrationWarning
     >
       <head>
         {/* Thème (sombre / clair / système) posé avant le premier rendu : aucun flash. */}
         <script>{THEME_INIT_SCRIPT}</script>
+        {PRELOADED_FONTS.map((href) => (
+          <link key={href} rel="preload" as="font" type="font/woff2" href={href} crossOrigin="anonymous" />
+        ))}
       </head>
       <body className="min-h-full">
         {/* Suivi d'erreurs du navigateur : sans SENTRY_DSN, rien n'est téléchargé. */}
         <ErrorTracking />
         <ProductAnalytics />
         <IntlProvider locale={locale} messages={MESSAGES[locale]} syncCookie={fromAccount}>
-          <AppShell legal={legalLinks()} legalEnglish={legalEnglishUrl()} contact={contactEmail()}>{children}</AppShell>
+          <AppShell legal={legalLinks()} legalEnglish={legalEnglishUrl()} contact={contactEmail()} redesignNotice={redesignNotice}>{children}</AppShell>
         </IntlProvider>
       </body>
     </html>

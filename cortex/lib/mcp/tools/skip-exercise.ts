@@ -8,7 +8,7 @@ const output = z.object({
   course: courseRef,
   sheet: sheetRef,
   exercise: z.number(),
-  status: z.enum(["todo", "attempted", "skipped"]).describe("The exercise's state now: skipped, todo (unskipped), or attempted (an attempt is recorded: the work done counts, whatever the mark)."),
+  status: z.enum(["todo", "attempted", "done_before", "skipped"]).describe("The exercise's state now: skipped, todo (unskipped), attempted (an attempt is recorded: the work done counts, whatever the mark), or done_before (declared done before Cortex: it stays done, whatever the mark)."),
 });
 
 /**
@@ -23,7 +23,7 @@ export default defineTool({
     "Marks an exercise of a sheet stored on Cortex as skipped (a bonus, a heading that is not a real exercise, an exercise the student " +
     "chose to leave out), or unmarks it with skip=false. A skipped exercise no longer keeps its sheet from being finished, is never counted as " +
     "done, and stays shown as skipped; an attempt recorded later wins over the mark. The semester overview and the plan of the day follow it. " +
-    "Free of credits, outside the daily quotas, no model; part of the Pro plan.",
+    "Free of credits, outside the daily quotas, no model; part of the method (Pro plan or lifetime access).",
   kind: "write",
   // Pose ou retire une marque : rejouable à l'identique, et réversible (skip=false).
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -46,5 +46,7 @@ export default defineTool({
     ? `Exercise ${o.exercise} of “${o.sheet.title}” skipped: it no longer holds the sheet back and does not count as done.`
     : o.status === "todo"
       ? `Exercise ${o.exercise} of “${o.sheet.title}” is to do again.`
-      : `Exercise ${o.exercise} of “${o.sheet.title}” already has an attempt: it counts as attempted.`,
+      : o.status === "done_before"
+        ? `Exercise ${o.exercise} of “${o.sheet.title}” is declared done before Cortex: it counts as done.`
+        : `Exercise ${o.exercise} of “${o.sheet.title}” already has an attempt: it counts as attempted.`,
 });

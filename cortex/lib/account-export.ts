@@ -181,7 +181,9 @@ export async function writeAccountExport(userId: string, dir: string, budget: Bu
   const consents = await authAll(`SELECT stripe_session_id, purchase_type, terms_version, consented_at FROM purchase_consents WHERE user_id = ? ORDER BY consented_at`, userId).catch(() => []);
   const withdrawals = await authAll(`SELECT id, purchase_type, purchase_id, requested_at, status FROM withdrawal_requests WHERE user_id = ? ORDER BY requested_at`, userId).catch(() => []);
   const subscription = await authGet(`SELECT status, plan, monthly_credits, remaining, period_end, month_anchor, updated_at FROM subscriptions WHERE user_id = ?`, userId).catch(() => undefined);
-  write("profil.json", { user: user ?? { id: userId }, terms, consents, withdrawals, subscription: subscription ?? null });
+  // Droits permanents (la méthode achetée à vie, ou accordée) : effacés avec le compte, donc exportés aussi.
+  const entitlements = await authAll(`SELECT kind, source, stripe_ref, granted_at, revoked_at, revoked_why FROM entitlements WHERE user_id = ? ORDER BY granted_at`, userId).catch(() => []);
+  write("profil.json", { user: user ?? { id: userId }, terms, consents, withdrawals, subscription: subscription ?? null, entitlements });
 
   const courses = await authAll(`SELECT * FROM courses WHERE owner_user_id = ? ORDER BY created_at`, userId);
   write("cours.json", courses);

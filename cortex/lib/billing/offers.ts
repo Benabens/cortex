@@ -10,9 +10,10 @@ import { fromCenti, subscriptionMonthlyCreditsCenti } from "./credits";
  */
 export type Offer = {
   plan: PlanKey;
-  kind: "subscription" | "pack";
+  /** `lifetime` : la méthode en achat unique (accès à vie, aucun crédit). */
+  kind: "subscription" | "pack" | "lifetime";
   label: string;
-  /** Crédits du pack, ou crédits par mois de l'abonnement. */
+  /** Crédits du pack, ou crédits par mois de l'abonnement ; 0 pour la méthode à vie. */
   credits: number;
   interval: "month" | "year" | null;
   price: { amount: number; currency: string } | null;
@@ -33,10 +34,19 @@ export async function stripePrices(): Promise<Record<string, PriceInfo>> {
     const keys = Object.values(PLANS).map((p) => p.lookupKey);
     const list = await stripe.prices.list({ lookup_keys: keys, active: true, limit: 10 });
     const prices: Record<string, PriceInfo> = {};
-    for (const p of list.data) {
-      if (!p.lookup_key || typeof p.unit_amount !== "number") continue;
+    const put = (key: string, p: { id: string; unit_amount: number | null; currency: string; recurring?: { interval?: string } | null }) => {
+      if (typeof p.unit_amount !== "number") return;
       const interval = p.recurring?.interval === "year" ? "year" : p.recurring?.interval === "month" ? "month" : null;
-      prices[p.lookup_key] = { id: p.id, amount: p.unit_amount / 100, currency: p.currency.toUpperCase(), interval };
+      prices[key] = { id: p.id, amount: p.unit_amount / 100, currency: p.currency.toUpperCase(), interval };
+    };
+    for (const p of list.data) if (p.lookup_key) put(p.lookup_key, p);
+    // Prix donné par une variable (ex. STRIPE_PRICE_METHODE) : il prime sur le lookup_key.
+    for (const spec of Object.values(PLANS)) {
+      const id = spec.priceEnv ? process.env[spec.priceEnv]?.trim() : "";
+      if (id) {
+        const p = await stripe.prices.retrieve(id).catch(() => null);
+        if (p?.active) put(spec.lookupKey, p);
+      }
     }
     _cache = { at: Date.now(), prices };
     return prices;
@@ -51,7 +61,7 @@ export async function listOffers(): Promise<Offer[]> {
 
 /** Les offres à partir des prix Stripe résolus (pur, testé sans réseau). */
 export function offersFrom(prices: Record<string, Pick<PriceInfo, "amount" | "currency">>, perMonth: number): Offer[] {
-  // Stripe joignable mais un pack sans prix (pas encore créé dans ce compte) : on le cache plutôt
+  // Stripe joignable mais un pack (ou la méthode à vie) sans prix (pas encore créé dans ce compte) : on le cache plutôt
   // que d'afficher une offre impossible à acheter. Sans aucun prix, tout reste affiché « indisponible ».
   const resolved = Object.keys(prices).length > 0;
   return (Object.keys(PLANS) as PlanKey[]).filter((plan) => !resolved || PLANS[plan].mode !== "payment" || !!prices[PLANS[plan].lookupKey]).map((plan) => {
@@ -59,9 +69,9 @@ export function offersFrom(prices: Record<string, Pick<PriceInfo, "amount" | "cu
     const p = prices[spec.lookupKey];
     return {
       plan,
-      kind: spec.mode === "subscription" ? "subscription" : "pack",
+      kind: spec.mode === "subscription" ? "subscription" : spec.credits ? "pack" : "lifetime",
       label: spec.label,
-      credits: spec.credits ?? perMonth,
+      credits: spec.mode === "subscription" ? perMonth : spec.credits ?? 0,
       interval: spec.mode === "subscription" ? (plan === "pro_yearly" ? "year" : "month") : null,
       price: p ? { amount: p.amount, currency: p.currency } : null,
     };
@@ -79,4 +89,25 @@ export async function lookupKeyOfPriceId(priceId: string): Promise<string | null
   if (hit) return hit;
   if (_cache && Date.now() - _cache.at > 60_000) { _cache = null; return find(await stripePrices()); }
   return null;
+}
+
+/**
+ * Id du prix Stripe d'une offre pour ouvrir un Checkout : la variable de secours de l'offre si elle
+ * est posée et active (STRIPE_PRICE_METHODE), sinon le prix actif de son lookup_key. null : pas de prix.
+ */
+export async function priceIdFor(
+  stripe: {
+    prices: {
+      list(p: { lookup_keys: string[]; active: boolean; limit: number }): Promise<{ data: Array<{ id: string }> }>;
+      retrieve(id: string): Promise<{ id: string; active: boolean }>;
+    };
+  },
+  plan: PlanKey,
+): Promise<string | null> {
+  const spec = PLANS[plan];
+  const fromEnv = spec.priceEnv ? process.env[spec.priceEnv]?.trim() : "";
+  // Variable périmée (prix archivé) : repli sur le lookup_key, comme stripePrices pour l'affichage.
+  if (fromEnv && (await stripe.prices.retrieve(fromEnv).catch(() => null))?.active) return fromEnv;
+  const prices = await stripe.prices.list({ lookup_keys: [spec.lookupKey], active: true, limit: 1 });
+  return prices.data[0]?.id ?? null;
 }

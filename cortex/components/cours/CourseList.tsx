@@ -3,36 +3,48 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, Pencil, Trash2, Check, AlertTriangle, BookPlus } from "lucide-react";
-import { Panel } from "@/components/ui/primitives";
+import { Archive, Pencil, Plus, Trash2, Check, BookPlus } from "lucide-react";
+import { EmptyState, Field, Input, Skeleton } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/Button";
 import { ActionMenu } from "@/components/ui/ActionMenu";
-import { cn } from "@/lib/ux/cn";
+import { Badge } from "@/components/ui/Badge";
+import { StatusLine } from "@/components/ui/Notice";
+import { ArchivedCourses } from "@/components/cours/ArchivedCourses";
 import { sortCourses } from "@/lib/ux/course-list";
 import { useCourse, type CourseInfo } from "@/lib/ux/api";
-import { ArchivedCourses } from "@/components/cours/ArchivedCourses";
-import { ExamFormatFields, formatDraftOf, formatPayload, type ExamFormatDraft } from "@/components/cours/ExamFormatFields";
+import {
+  ExamFormatFields,
+  FORMAT_KINDS,
+  formatDraftOf,
+  formatPayload,
+  hasChoices,
+  type DeclaredFormatDto,
+  type ExamFormatDraft,
+} from "@/components/cours/ExamFormatFields";
+import { FormSection } from "@/components/cours/FormSection";
 import { useTranslations } from "use-intl/react";
 import { useFmt } from "@/lib/i18n/use-fmt";
 
-const field =
-  "w-full rounded-lg border border-line-strong bg-surface-2/40 px-3 py-2 text-[0.85rem] text-ink-1 " +
-  "placeholder:text-ink-4 focus:border-[color-mix(in_oklch,var(--color-accent)_50%,transparent)] focus:outline-none";
+/** Colonnes du tableau dès 768 px : le cours, son format déclaré, la date du final, le menu « … ». */
+// Largeur fixe pour le menu : en-tête et lignes sont deux grilles, une colonne `auto` les décalerait.
+const COURSE_COLUMNS = "md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_9.5rem_2.75rem] md:gap-x-6";
 
 /**
- * MES COURS — la ligne ouvre le cours (celui déjà ouvert est marqué « En cours ») ; renommer, dater le final,
- * archiver (16/12 : le cours quitte la liste où l'on choisit, voir ArchivedCourses) et retirer sont dans son
- * menu « … ». Le retrait ne supprime QUE la fiche : le
- * corpus, les examens générés et les faiblesses restent dans le tenant et sur
- * le volume. On le dit explicitement plutôt que de laisser croire à un effacement.
+ * MES COURS : un tableau à filets fins (dialecte M2), une ligne par cours, dans l'ordre de la barre
+ * latérale (prochain final d'abord), avec le format d'examen déclaré. La ligne ouvre le cours (celui
+ * déjà ouvert est marqué « En cours ») ; modifier, archiver (le cours quitte la liste où l'on choisit,
+ * voir ArchivedCourses) et retirer sont dans son menu « … ». Modifier ouvre la fiche sous la ligne ;
+ * retirer demande une confirmation qui dit ce qui est effacé (la fiche seule : corpus, examens et
+ * faiblesses restent dans le compte).
  *
  * `?date=<id du cours>` (lien « ajoute la date » de l'Accueil) ouvre la fiche de ce cours sur le
  * champ de la date du final ; une fois enregistrée, on revient à l'Accueil.
  */
 export function CourseList() {
   const t = useTranslations("courses");
-  const f = useFmt();
-  const { courses, courseId, refresh, setArchived } = useCourse();
+  const formT = useTranslations("courseForm");
+  const formatT = useTranslations("examFormat");
+  const { courses, courseId, ready, refresh, setArchived } = useCourse();
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: "", code: "", university: "", examDate: "" });
   const [format, setFormat] = useState<ExamFormatDraft>(formatDraftOf(null));
@@ -116,134 +128,245 @@ export function CourseList() {
     }
   };
 
+  // La liste n'est pas encore revenue : la forme du tableau, pas un « aucun cours » qui se dédirait.
+  if (!ready) return <CourseListSkeleton label={t("loading")} />;
   if (!courses.length) {
     return (
-      <div className="flex flex-col gap-3">
-        <Panel className="flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center">
-          <BookPlus className="size-6 text-accent-hi" strokeWidth={2} aria-hidden="true" />
-          <p className="text-[0.95rem] font-medium text-ink-1">{t("empty")}</p>
-          <Button variant="primary" size="sm" href="/cours/nouveau">
-            {t("createFirst")}
-          </Button>
-        </Panel>
+      <div className="grid gap-6">
+        <NoCourse />
         <ArchivedCourses />
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {error && (
-        <p role="alert" className="inline-flex items-start gap-1.5 text-[0.8rem] text-danger-hi">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" strokeWidth={2.25} />
-          {error}
-        </p>
-      )}
+    <div className="grid gap-6">
+      {error && <StatusLine tone="error">{error}</StatusLine>}
 
-      <ul className="flex flex-col gap-3">
-        {sortCourses(courses).map((c) => (
-          <li key={c.id}>
-            <Panel className={cn("relative p-4", editing !== c.id && confirming !== c.id && "transition-colors hover:bg-surface-2/60!")}>
+      <div>
+        {/* En-tête de colonnes : un repère visuel ; chaque cellule porte son libellé pour le téléphone et les lecteurs d'écran. */}
+        <div aria-hidden="true" className={`hidden border-b border-line px-2 pb-2 text-[0.75rem] text-ink-3 ${COURSE_COLUMNS}`}>
+          <span>{t("colCourse")}</span>
+          <span>{formatT("legend")}</span>
+          <span>{t("finalDate")}</span>
+          <span />
+        </div>
+        <ul>
+          {sortCourses(courses).map((c) => (
+            <li key={c.id} className="border-b border-line">
               {editing === c.id ? (
-                <div className="flex flex-col gap-3">
-                  <input
-                    value={draft.name}
-                    onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-                    aria-label={t("courseName")}
-                    className={field}
-                  />
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <input
-                      value={draft.code}
-                      onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))}
-                      placeholder={t("code")}
-                      aria-label={t("courseCode")}
-                      className={field}
-                    />
-                    <input
-                      value={draft.university}
-                      onChange={(e) => setDraft((d) => ({ ...d, university: e.target.value }))}
-                      placeholder={t("institution")}
-                      aria-label={t("institution")}
-                      className={field}
-                    />
-                  </div>
-                  <label className="flex flex-col gap-1.5 sm:max-w-[calc(50%-0.375rem)]">
-                    <span className="text-[0.8rem] font-medium text-ink-2">{t("finalDate")}</span>
-                    <input
-                      ref={dateField}
-                      type="date"
-                      value={draft.examDate}
-                      onChange={(e) => setDraft((d) => ({ ...d, examDate: e.target.value }))}
-                      className={field}
-                    />
-                    <span className="text-[0.76rem] leading-relaxed text-ink-3">
-                      {t("finalDateHint")}
-                    </span>
-                  </label>
-                  <ExamFormatFields value={format} onChange={setFormat} fieldClass={field} />
-                  <div className="flex gap-2">
-                    <Button size="sm" variant="primary" loading={busy} onClick={() => save(c.id)}>
-                      <Check className="size-4" strokeWidth={2.5} />
+                <form
+                  className="px-2 py-5"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void save(c.id);
+                  }}
+                >
+                  <FormSection title={formT("section")}>
+                    <Field label={t("courseName")} className="sm:col-span-2">
+                      {(control) => (
+                        <Input {...control} value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} />
+                      )}
+                    </Field>
+                    <Field label={t("courseCode")}>
+                      {(control) => (
+                        <Input {...control} value={draft.code} onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))} />
+                      )}
+                    </Field>
+                    <Field label={t("institution")}>
+                      {(control) => (
+                        <Input {...control} value={draft.university} onChange={(e) => setDraft((d) => ({ ...d, university: e.target.value }))} />
+                      )}
+                    </Field>
+                    <Field label={t("finalDate")} hint={t("finalDateHint")} className="sm:col-span-2">
+                      {(control) => (
+                        <Input
+                          {...control}
+                          ref={dateField}
+                          type="date"
+                          value={draft.examDate}
+                          onChange={(e) => setDraft((d) => ({ ...d, examDate: e.target.value }))}
+                          className="sm:max-w-[calc(50%-0.5rem)]"
+                        />
+                      )}
+                    </Field>
+                  </FormSection>
+                  <ExamFormatFields value={format} onChange={setFormat} />
+                  <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+                    <Button type="submit" size="sm" variant="primary" loading={busy}>
+                      <Check className="size-4" strokeWidth={2} aria-hidden="true" />
                       {t("save")}
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setEditing(null)} disabled={busy}>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)} disabled={busy}>
+                      {t("cancel")}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <CourseLine
+                  course={c}
+                  current={c.id === courseId}
+                  onEdit={() => startEdit(c)}
+                  onArchive={() => void setArchived(c.id, true)}
+                  onRemove={() => {
+                    setError(null);
+                    setEditing(null);
+                    setConfirming(c.id);
+                  }}
+                />
+              )}
+
+              {confirming === c.id && (
+                <div className="grid justify-items-start gap-3 px-2 pb-4">
+                  <p className="max-w-[46rem] text-[0.875rem] leading-normal text-ink-2">
+                    {t.rich("deleteConfirm", { name: c.name, strong: (chunks) => <strong className="font-semibold text-ink-1">{chunks}</strong> })}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="danger" loading={busy} onClick={() => remove(c.id)}>
+                      <Trash2 className="size-3.5" strokeWidth={2} aria-hidden="true" />
+                      {t("deleteAll")}
+                    </Button>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
                       {t("cancel")}
                     </Button>
                   </div>
                 </div>
-              ) : (
-                <div className="flex items-center gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                      {/* Le lien couvre toute la ligne (::after) ; le menu passe au-dessus. */}
-                      <Link
-                        aria-current={c.id === courseId ? "true" : undefined}
-                        lang={c.language || undefined}
-                        href={`/tableau-de-bord?course=${encodeURIComponent(c.id)}`}
-                        className="text-[0.95rem] font-semibold leading-snug text-ink-1 after:absolute after:inset-0 after:rounded-2xl after:content-['']"
-                      >
-                        {c.name}
-                      </Link>
-                      {c.id === courseId && <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[0.74rem] font-medium text-accent-hi">{t("current")}</span>}
-                    </p>
-                    <p className="mt-0.5 text-[0.8rem] text-ink-3">
-                      {[c.code, c.university, c.examDate ? t("finalOn", { date: f.date(c.examDate) }) : null].filter(Boolean).join(" · ") ||
-                        t("withoutDetails")}
-                    </p>
-                  </div>
-                  <ActionMenu
-                    label={t("actions", { name: c.name })}
-                    className="z-[1] shrink-0 has-aria-expanded:z-10"
-                    actions={[
-                      { label: t("edit"), Icon: Pencil, onSelect: () => startEdit(c) },
-                      { label: t("archive"), Icon: Archive, onSelect: () => void setArchived(c.id, true) },
-                      { label: t("remove"), Icon: Trash2, danger: true, onSelect: () => { setError(null); setEditing(null); setConfirming(c.id); } },
-                    ]}
-                  />
-                </div>
               )}
-
-              {confirming === c.id && (
-                <div className="relative z-[1] mt-3 rounded-lg border border-line bg-surface-2/40 p-3">
-                  <p className="text-[0.82rem] leading-relaxed text-ink-2">
-                    {t.rich("deleteConfirm", { name: c.name, strong: (chunks) => <strong className="text-ink-1">{chunks}</strong> })}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button size="sm" variant="secondary" loading={busy} onClick={() => remove(c.id)}>
-                      <Trash2 className="size-3.5" strokeWidth={2.25} />
-                      {t("deleteAll")}
-                    </Button>
-                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>{t("cancel")}</Button>
-                  </div>
-                </div>
-              )}
-            </Panel>
-          </li>
-        ))}
-      </ul>
+            </li>
+          ))}
+        </ul>
+      </div>
 
       <ArchivedCourses />
+    </div>
+  );
+}
+
+/**
+ * Le format d'examen déclaré, en une ligne : « QCM · 20 questions · 45 min ». Rien de déclaré :
+ * `null` (la ligne dit « Non déclaré »). On compte des questions quand l'épreuve en a, des
+ * exercices ou sujets sinon, comme le formulaire.
+ */
+function useFormatSummary(): (format: DeclaredFormatDto | null) => string | null {
+  const t = useTranslations("courses");
+  const formatT = useTranslations("examFormat");
+  return (format) => {
+    const kind = format && FORMAT_KINDS.find((k) => k.value && k.value === format.kind);
+    if (!format || !kind) return null;
+    return [
+      formatT(kind.key),
+      format.questionCount ? t(hasChoices(format.kind) ? "formatQuestions" : "formatSubjects", { count: format.questionCount }) : null,
+      format.durationMin ? t("formatMinutes", { minutes: format.durationMin }) : null,
+    ].filter(Boolean).join(" · ");
+  };
+}
+
+/**
+ * La ligne d'un cours : nom (lien qui ouvre le cours, sur toute la ligne), code et établissement,
+ * format déclaré, date du final, et le menu « … » (modifier, archiver, retirer), posé au-dessus du lien.
+ */
+export function CourseLine({
+  course: c,
+  current,
+  onEdit,
+  onArchive,
+  onRemove,
+}: {
+  course: CourseInfo;
+  /** Le cours ouvert dans l'app : marqué « En cours ». */
+  current: boolean;
+  onEdit: () => void;
+  onArchive: () => void;
+  onRemove: () => void;
+}) {
+  const t = useTranslations("courses");
+  const formatT = useTranslations("examFormat");
+  const f = useFmt();
+  const summary = useFormatSummary()(c.examFormat);
+  const details = [c.code, c.university].filter(Boolean).join(" · ");
+  /** Libellé de la cellule : visible au téléphone (pas d'en-tête de colonnes), lu seulement dès 768 px. */
+  const cellLabel = (label: string) => <span className="text-ink-3 md:sr-only">{t("labelled", { label })}</span>;
+
+  return (
+    <div className={`relative grid gap-y-1.5 px-2 py-3.5 text-[0.875rem] transition-colors duration-quick has-[a:hover]:bg-card max-md:pr-12 md:items-center ${COURSE_COLUMNS}`}>
+      <div className="grid min-w-0 gap-y-0.5">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {/* Le lien couvre toute la ligne (::after) ; le menu passe au-dessus. */}
+          <Link
+            href={`/tableau-de-bord?course=${encodeURIComponent(c.id)}`}
+            aria-current={current ? "true" : undefined}
+            lang={c.language || undefined}
+            className="font-medium leading-[1.35] text-ink-1 [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-['']"
+          >
+            {c.name}
+          </Link>
+          {current && <Badge tone="accent" size="xs">{t("current")}</Badge>}
+        </p>
+        <p className="text-[0.8125rem] leading-[1.4] text-ink-3 [overflow-wrap:anywhere]">{details || t("withoutDetails")}</p>
+      </div>
+      <p className="min-w-0 leading-[1.4] [overflow-wrap:anywhere]">
+        {cellLabel(formatT("legend"))}
+        <span className={summary ? "text-ink-2" : "text-ink-3"}>{summary ?? t("formatUndeclared")}</span>
+      </p>
+      {/* Sans date, la cellule reste vide : rien à dire, rien d'inventé. */}
+      <p className="min-w-0 leading-[1.4] text-ink-2 max-md:empty:hidden">
+        {c.examDate && (
+          <>
+            {cellLabel(t("finalDate"))}
+            <time dateTime={c.examDate}>{f.date(c.examDate)}</time>
+          </>
+        )}
+      </p>
+      <ActionMenu
+        label={t("actions", { name: c.name })}
+        className="z-[1] justify-self-end max-md:absolute max-md:right-1 max-md:top-2.5 has-aria-expanded:z-10"
+        actions={[
+          { label: t("edit"), Icon: Pencil, onSelect: onEdit },
+          { label: t("archive"), Icon: Archive, onSelect: onArchive },
+          { label: t("remove"), Icon: Trash2, danger: true, onSelect: onRemove },
+        ]}
+      />
+    </div>
+  );
+}
+
+/**
+ * « Ajouter un cours », dans l'en-tête de la page. Compte sans cours : l'état vide porte déjà
+ * l'action (« Créer ma première matière »), on n'en montre pas deux pour la même intention.
+ */
+export function AddCourseLink() {
+  const t = useTranslations("courses");
+  const { courses, ready } = useCourse();
+  if (ready && !courses.length) return null;
+  return (
+    <Button variant="primary" href="/cours/nouveau">
+      <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
+      {t("add")}
+    </Button>
+  );
+}
+
+/** Compte sans cours : ce qui manque et l'unique action pour commencer. */
+export function NoCourse() {
+  const t = useTranslations("courses");
+  return (
+    <EmptyState Icon={BookPlus} title={t("empty")}>
+      <Button variant="primary" href="/cours/nouveau">
+        {t("createFirst")}
+      </Button>
+    </EmptyState>
+  );
+}
+
+function CourseListSkeleton({ label }: { label: string }) {
+  return (
+    <div aria-busy="true" aria-label={label} className="grid">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="grid gap-2 border-b border-line px-2 py-4">
+          <Skeleton className="h-4 w-48 max-w-full" />
+          <Skeleton className="h-3 w-72 max-w-full" />
+        </div>
+      ))}
     </div>
   );
 }

@@ -1,7 +1,7 @@
-import { ensureFts, currentCourse } from "@/db/client";
+import { currentCourse } from "@/db/client";
 import { currentUser } from "@/db/context";
 import { q } from "@/db/q";
-import { indexItemForSearch, rebuildVocab, unindexSource } from "@/lib/search";
+import { rebuildVocab, unindexSource } from "@/lib/search";
 import { sourceHref } from "@/lib/deeplink";
 import { existingSourcePaths } from "@/lib/source-files";
 import { localOriginals } from "@/lib/originals/registry";
@@ -13,6 +13,8 @@ import { extractText, getDocumentProxy } from "unpdf";
 import { extractOfficeText } from "@/lib/office-documents";
 import { htmlPageText } from "@/lib/html-text";
 import { purgePdfPages } from "@/lib/page-cache";
+import { corpusOrderBy } from "@/lib/corpus-order";
+import { ensureCorpusTables, syncCorpus, type CorpusSource as CorpusEntry } from "@/lib/corpus-sync";
 import { storage } from "@/lib/storage";
 import { failureStatus, ingestProblems, readStatus, type IngestFileOutcome, type IngestProblem } from "@/lib/ingest-report";
 import { lastIngestReport } from "@/lib/jobs";
@@ -54,12 +56,6 @@ function recencyWeight(year: number | null): number {
 export function inferExamMeta(filename: string): { kind: "final" | "midterm"; year: number | null } {
   return { kind: examKind(filename) ?? "final", year: examYear(filename) };
 }
-
-// ---- insertion bas niveau (mêmes tables que l'ingestion) via la façade q,
-// qui met les statements en cache sur la DB du cours courant ----
-const INS_SOURCE_SQL = `INSERT INTO sources (type, title, path, year, recency_weight) VALUES (?,?,?,?,?)`;
-const INS_ITEM_SQL = `INSERT INTO items (source_id, type, lecture_id, title, text, html, images, tags, anchor)
-     VALUES (?,?,?,?,?,?,?,?,?)`;
 
 /**
  * Lit un fichier de référence et en extrait un titre + des pages de texte. `ocr` : les pages
@@ -108,49 +104,56 @@ async function readRefFile(relPath: string, opts: { ocr?: boolean } = {}): Promi
 }
 
 /**
- * Écrit une annale lue dans sources/items/fts et exam_refs. Idempotent par chemin : purge
- * l'ancienne source de même path avant de réinsérer. Rend le nombre de passages indexés.
+ * Le support d'une annale lue, tel que lib/corpus-sync l'écrit : un passage par page. L'année et le type
+ * choisis par l'étudiant (lib/reclassify) priment sur le nom du fichier.
  */
-export async function writeRef({ relPath, title, pages, ocr }: ParsedRef): Promise<number> {
-  ensureFts();
-  // L'année et le type choisis par l'étudiant (lib/reclassify) priment sur le nom du fichier.
+export async function refSource({ relPath, title, pages, ocr }: ParsedRef): Promise<CorpusEntry> {
   await q.ensureTable("exam_labels");
   const label = await q.get<{ kind: string; year: number | string | null }>(`SELECT kind, year FROM exam_labels WHERE path = ?`, relPath);
   const { kind, year } = label ? { kind: label.kind, year: label.year == null ? null : Number(label.year) } : inferExamMeta(path.basename(relPath));
-  const old = await q.all<{ id: number }>(`SELECT id FROM sources WHERE path = ?`, relPath);
-  for (const { id } of old) {
-    await unindexSource(id);
-    await q.run(`DELETE FROM items WHERE source_id = ?`, id);
-    await q.run(`DELETE FROM sources WHERE id = ?`, id);
-  }
-
-  const sid = await q.insert(INS_SOURCE_SQL, kind, title, relPath, year, recencyWeight(year));
   const chunks = refChunks(pages);
-  for (const [i, text] of chunks.entries()) {
-    if (text.length < 3) continue;
-    const label = chunks.length > 1 ? `${title}, p. ${i + 1}` : title;
-    const anchor = chunks.length > 1 ? `${relPath}#page=${i + 1}` : relPath;
-    const itemId = await q.insert(
-      INS_ITEM_SQL,
-      sid, "exercise", null, label, text, null, null, ocr?.[i] ? JSON.stringify(["ocr"]) : null, anchor
-    );
-    await indexItemForSearch(itemId, sid, label, text);
-  }
+  return {
+    type: kind, title, path: relPath, year, recencyWeight: recencyWeight(year),
+    items: chunks.map((text, i) => ({
+      type: "exercise", lectureId: null,
+      title: chunks.length > 1 ? `${title}, p. ${i + 1}` : title,
+      text,
+      tags: ocr?.[i] ? ["ocr"] : null,
+      anchor: chunks.length > 1 ? `${relPath}#page=${i + 1}` : relPath,
+    })),
+  };
+}
 
-  // Tout fichier de data/refs/ EST un examen de référence (la sélection survit au ré-ingest).
+/**
+ * Inscrit une annale écrite au corpus comme examen de référence (tout fichier de data/refs/ en est un ; la
+ * sélection survit au ré-ingest). Rend le nombre de passages indexés.
+ */
+export async function markRef(ref: ParsedRef, source: CorpusEntry): Promise<number> {
   await ensureRefsSchema();
-  const wasUploaded = (await q.get<{ uploaded: number }>(`SELECT uploaded FROM exam_refs WHERE path = ?`, relPath))?.uploaded ?? 1;
+  const wasUploaded = (await q.get<{ uploaded: number }>(`SELECT uploaded FROM exam_refs WHERE path = ?`, ref.relPath))?.uploaded ?? 1;
   await q.run(
     `INSERT INTO exam_refs (path, title, year, kind, uploaded) VALUES (?,?,?,?,?)
      ON CONFLICT(path) DO UPDATE SET title = excluded.title, year = excluded.year, kind = excluded.kind, uploaded = excluded.uploaded`,
-    relPath, title, year, kind, wasUploaded
+    ref.relPath, source.title, source.year, source.type, wasUploaded
   );
-  return indexableCount(pages);
+  return indexableCount(ref.pages);
+}
+
+/**
+ * Écrit une annale lue dans sources/items/fts et exam_refs, à la place de ce qu'avait son chemin : son
+ * support et ses pages gardent leurs identifiants (lib/corpus-sync). Rend le nombre de passages indexés.
+ */
+export async function writeRef(ref: ParsedRef): Promise<number> {
+  const source = await refSource(ref);
+  await syncCorpus([source], new Set([ref.relPath]));
+  return markRef(ref, source);
 }
 
 /** Lit puis écrit UNE annale (dépôt depuis l'app) ; lève si elle ne se lit pas. */
 export async function ingestRefFile(relPath: string): Promise<{ items: number }> {
   const parsed = await readRefFile(relPath);
+  await ensureCorpusTables();
+  await ensureRefsSchema();
   // Lu hors transaction, réécrit d'un bloc : une erreur en route laisse l'annale d'avant intacte.
   // Le vocabulaire (correction des fautes de la recherche) suit le corpus : sans lui, les termes
   // propres à l'annale déposée n'étaient corrigés qu'après la préparation suivante.
@@ -276,7 +279,7 @@ export async function listCorpusSources(): Promise<CorpusSource[]> {
   const rows = await q.all<{ type: string; title: string; path: string; year: number | null; items: number; anchor: string | null }>(
     `SELECT s.type, s.title, s.path, s.year,
             (SELECT count(*) FROM items i WHERE i.source_id = s.id) items,
-            (SELECT i2.anchor FROM items i2 WHERE i2.source_id = s.id ORDER BY i2.id LIMIT 1) anchor
+            (SELECT i2.anchor FROM items i2 WHERE i2.source_id = s.id ORDER BY ${await corpusOrderBy({ items: "i2" })} LIMIT 1) anchor
        FROM sources s
       WHERE s.id IN (SELECT min(id) FROM sources GROUP BY path)
       ORDER BY s.type, (s.year IS NULL), s.year DESC, s.title`

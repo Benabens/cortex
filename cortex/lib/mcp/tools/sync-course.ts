@@ -29,7 +29,7 @@ export default defineTool({
     "version written elsewhere that was never brought back, both are kept: the most recent at its path, the other as NAME.conflit-YYYY-MM-DD.md. " +
     "When the Cortex app reads the course folder from the computer (start_session app_reads_folder), only the files of sync_only " +
     "(notes/avancement.md and notes/journal-erreurs.md) are copied: the other notes stay on the disk (rejected with local_only, nothing to fix). " +
-    "Free of credits; part of the Pro plan.",
+    "Free of credits; part of the method (Pro plan or lifetime access).",
   kind: "write",
   // Remplace la copie d'un fichier (jamais sans garder l'autre version en cas de conflit) ; rejouable.
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },

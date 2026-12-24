@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCountUp, useReducedMotion } from "@/lib/ux/hooks";
 
 /** Polar point with 0° at top, increasing clockwise. */
@@ -24,7 +24,9 @@ type Props = {
   thickness?: number;
   label: string;
   sublabel?: string;
+  /** Couleur de l'arc, en aplat. */
   from?: string;
+  /** Accepté pour les appels existants : l'arc n'a plus de dégradé, seule `from` compte. */
   to?: string;
   /** total sweep of the dial in degrees (default 270 → instrument gauge) */
   sweep?: number;
@@ -37,10 +39,8 @@ export function RadialGauge({
   label,
   sublabel,
   from = "var(--color-accent)",
-  to = "var(--color-accent)",
   sweep = 270,
 }: Props) {
-  const id = useId().replace(/:/g, "");
   const reduced = useReducedMotion();
   const count = useCountUp(value, 1100);
 
@@ -75,13 +75,6 @@ export function RadialGauge({
       aria-label={`${label} : ${value}%${sublabel ? `, ${sublabel}` : ""}`}
     >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="overflow-visible">
-        <defs>
-          <linearGradient id={`grad-${id}`} x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor={from} />
-            <stop offset="100%" stopColor={to} />
-          </linearGradient>
-        </defs>
-
         {/* track */}
         <path
           d={track}
@@ -103,11 +96,12 @@ export function RadialGauge({
         <path
           d={track}
           fill="none"
-          stroke={`url(#grad-${id})`}
+          stroke={from}
           strokeWidth={thickness}
           strokeLinecap="round"
           pathLength={1}
-          strokeDasharray={1}
+          // Vide plus long que l'arc : à 0 %, le trait suivant ne pose pas sa tête ronde en bout de cadran.
+          strokeDasharray="1 2"
           strokeDashoffset={offset}
           style={{ transition: reduced ? "none" : "stroke-dashoffset 1.15s var(--ease-out-quint)" }}
         />

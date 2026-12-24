@@ -63,3 +63,25 @@ test("sans dossier de catégorie, le même classifieur que l'import : un projet 
     ["misc/final-project-2024.pdf", "exercise", null],
   ]);
 });
+
+test("annales « mi-semestre » : l'ingestion les type midterm (année lue), « semestre » et « intranet » restent des exercices", async () => {
+  const c = await newCourse("Orvelle mi-semestre");
+  fs.mkdirSync(path.join(c.contentRoot, "misc"), { recursive: true });
+  const put = (name: string, text: string) => fs.writeFileSync(path.join(c.contentRoot, "misc", name), textPdf(text));
+  put("mi-semestre-octobre-2024-avino.pdf", "Mi-semestre 2024, exercice 1");
+  put("mi-semestre-octobre-2025-enonce.pdf", "Mi-semestre 2025, exercice 1");
+  put("final-semestre-automne.pdf", "Notes de fin de semestre");
+  put("intranet-2024.pdf", "Guide de l'intranet");
+  const r = ingest(c.id);
+  assert.equal(r.status, 0, r.output);
+  const { runWithCourse } = await import("../db/client");
+  const { q } = await import("../db/q");
+  const rows = await runWithCourse(c.id, () => q.all<{ path: string; type: string; year: number | null }>(`SELECT path, type, year FROM sources ORDER BY path`));
+  assert.deepEqual(rows.map((x) => [x.path, x.type, x.year]), [
+    ["misc/final-semestre-automne.pdf", "exercise", null],
+    ["misc/intranet-2024.pdf", "exercise", null],
+    ["misc/mi-semestre-octobre-2024-avino.pdf", "midterm", 2024],
+    ["misc/mi-semestre-octobre-2025-enonce.pdf", "midterm", 2025],
+  ]);
+  assert.equal(await runWithCourse(c.id, async () => (await import("../lib/sources")).pastExamCount()), 2);
+});

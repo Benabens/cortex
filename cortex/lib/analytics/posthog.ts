@@ -51,7 +51,8 @@ export type ServerEvent =
   | "generation_completed"
   | "checkout_started"
   | "subscription_started"
-  | "pack_purchased";
+  | "pack_purchased"
+  | "methode_purchased";
 
 type Props = Record<string, string | number | boolean | null>;
 

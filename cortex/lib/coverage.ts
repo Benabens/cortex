@@ -2,6 +2,7 @@ import { q } from "@/db/q";
 import { EXAM_SOURCE_TYPES } from "@/lib/exam-format";
 import { normalize, tokenize } from "@/lib/text";
 import { excludedSourceIds, materialLabel } from "@/lib/source-scope";
+import { corpusOrderBy } from "@/lib/corpus-order";
 
 /**
  * COUVERTURE DES CHAPITRES — les questions d'un examen se répartissent sur
@@ -234,7 +235,7 @@ export async function assignChapters(
     const exam = new Set<string>(EXAM_SOURCE_TYPES);
     const excluded = await excludedSourceIds();
     const rows = await q.all<{ sid: number; title: string; type: string; text: string | null }>(
-      `SELECT s.id sid, s.title, s.type, i.text FROM items i JOIN sources s ON s.id = i.source_id ORDER BY s.id, i.id`,
+      `SELECT s.id sid, s.title, s.type, i.text FROM items i JOIN sources s ON s.id = i.source_id ORDER BY ${await corpusOrderBy({ sources: "s", items: "i" })}`,
     );
     const bySource = new Map<string, Set<string>>();
     for (const r of rows) {

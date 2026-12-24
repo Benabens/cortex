@@ -1,6 +1,8 @@
 import { apiError } from "@/lib/i18n/api-error";
 import { billingEnabled, getSubscription } from "@/lib/billing/credits";
 import { isPlanKey, PLANS } from "@/lib/billing/stripe-events";
+import { methodePurchaseRefusal } from "@/lib/billing/entitlements";
+import { priceIdFor } from "@/lib/billing/offers";
 import { secondSubscriptionRefusal, standingOf } from "@/lib/billing/subscription-windows";
 import { authGet } from "@/db/auth-store";
 import { nowStr } from "@/db/q";
@@ -18,7 +20,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Checkout Stripe — abonnement Pro (mensuel/annuel) ou pack de 10 crédits.
+ * Checkout Stripe — abonnement Pro (mensuel/annuel), pack de crédits, ou la méthode à vie
+ * (achat unique, refusé en 409 si le compte l'a déjà).
  * Prix référencés par LOOKUP_KEY (jamais d'ID en dur → bascule test/live sans
  * code). Le webhook attribue APRÈS paiement confirmé — jamais ici.
  * Les URLs de retour viennent d'AUTH_URL, jamais de l'en-tête Origin.
@@ -42,7 +45,8 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
   if (!isPlanKey(plan)) return apiError(req, { code: "plan_unknown", params: { plan: String(plan ?? "") } }, 400);
   if (consent !== true) {
     const kind = consentForPlan(plan).type;
-    return apiError(req, kind === "pack" ? "pack_consent_required" : "subscription_consent_required", 400);
+    const code = plan === "methode_lifetime" ? "methode_consent_required" : kind === "pack" ? "pack_consent_required" : "subscription_consent_required";
+    return apiError(req, code, 400);
   }
   const spec = PLANS[plan];
 
@@ -58,16 +62,19 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
     const refusal = secondSubscriptionRefusal(standingOf(await getSubscription(userId), nowStr()));
     if (refusal) return apiError(req, refusal, 409);
   }
+  // La méthode à vie ne s'achète qu'une fois (un second paiement n'apporterait rien).
+  const owned = await methodePurchaseRefusal(userId, plan);
+  if (owned) return apiError(req, owned, 409);
 
   const stripe = stripeClient(key);
-  const prices = await stripe.prices.list({ lookup_keys: [spec.lookupKey], active: true, limit: 1 });
-  const price = prices.data[0];
-  if (!price) {
+  // Id du prix : variable de secours de l'offre (STRIPE_PRICE_METHODE) ou lookup_key.
+  const priceId = await priceIdFor(stripe, plan);
+  if (!priceId) {
     return apiError(req, { code: "stripe_price_not_found", params: { lookupKey: spec.lookupKey } }, 400);
   }
   const email = (await authGet<{ email: string | null }>(`SELECT email FROM users WHERE id = ?`, userId).catch(() => undefined))?.email ?? null;
   // Client Stripe unique, un seul Checkout d'abonnement ouvert, état réel chez Stripe (lib/billing/checkout-session).
-  const session = await openCheckout({ stripe, userId, plan, priceId: price.id, email });
+  const session = await openCheckout({ stripe, userId, plan, priceId, email });
   if (!session.ok) return apiError(req, session, session.status);
   try {
     await recordPurchaseConsent({ userId, plan, termsVersion: terms.version, stripeSessionId: session.sessionId });

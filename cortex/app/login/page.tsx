@@ -3,14 +3,13 @@ import { contactEmail } from "@/lib/contact";
 import { DEFAULT_LANDING_URL, LANDING_ENGLISH_PATH, landingOrigin, legalLinks } from "@/lib/legal";
 import { LoginCard } from "./LoginCard";
 
-// Inter pour l’interface, Funnel Display uniquement pour le logo.
+// Funnel Sans pour l’interface, Funnel Display pour le logo et le titre de la page.
 export const dynamic = "force-dynamic";
 
 /**
- * Page de connexion : surfaces de l'app (fond D2 en sombre ; suit le thème clair
- * via les jetons --bare-* de globals.css), un seul chemin
- * « Continuer avec Google ». Sert AUSSI de page d'erreur (NextAuth y renvoie via
- * ?error=CODE) : plus jamais la page NextAuth par défaut hors DA.
+ * Page de connexion, hors coquille : le cadre d'arrivée (components/arrivee), le titre posé sur
+ * la page et le panneau des méthodes de connexion à droite. Sert AUSSI de page d'erreur
+ * (NextAuth y renvoie via ?error=CODE) : plus jamais la page NextAuth par défaut hors DA.
  */
 export default async function LoginPage({
   searchParams,

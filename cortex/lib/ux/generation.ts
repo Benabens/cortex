@@ -81,6 +81,21 @@ export function questionOfTarget(target: string | null | undefined): JobQuestion
   }
 }
 
+/**
+ * L'énoncé corrigé par un job de correction lancé SANS question d'examen (exercice de l'entraînement) :
+ * c'est par lui que la page retrouve la correction au retour. Une correction rattachée à une question,
+ * à une réponse courte ou à un exercice de feuille se retrouve par cette attache : null ici.
+ */
+export function statementOfTarget(target: string | null | undefined): string | null {
+  try {
+    const t = JSON.parse(target ?? "null") as { statement?: unknown; question?: unknown; part?: unknown; exercise?: unknown } | null;
+    if (!t || typeof t !== "object" || t.question || t.part || t.exercise) return null;
+    return typeof t.statement === "string" && t.statement ? t.statement : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Aide lancée depuis l'app (`from: "web"`, lib/jobs ASSIST_FROM_WEB) : celles d'un assistant ne se suivent pas dans la page. */
 export function launchedFromApp(target: string | null | undefined): boolean {
   try {

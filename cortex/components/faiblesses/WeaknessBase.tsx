@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ArrowUpRight, Trash2, ImageIcon, FileText, Target, ListTree, LayoutList } from "lucide-react";
 import { SEVERITY, type Severity } from "@/lib/ux/labels";
 import { Badge } from "@/components/ui/Badge";
+import { IconButton } from "@/components/ui/Button";
+import { StatusLine } from "@/components/ui/Notice";
 import { SeverityMeter } from "@/components/viz/SeverityMeter";
-import { SectionHeader } from "@/components/ui/primitives";
+import { EmptyState } from "@/components/ui/primitives";
 import { Segmented, type SegmentedOption } from "@/components/ui/Segmented";
+import { DOC_LINK, DOC_LINK_PLAIN } from "@/components/exam/doc-link";
 import { useCourse } from "@/lib/ux/api";
 import { sevOf, sourceLabelKey, relatedChips, type Weakness } from "@/lib/ux/weaknesses";
 import { cn } from "@/lib/ux/cn";
@@ -26,7 +29,10 @@ const PENDING_TOPIC = "(à analyser)";
 
 const NO_THEME = "￿"; // clé de tri pour « sans chapitre » (en fin)
 
-/** Base RÉELLE des faiblesses suivies (GET /api/weaknesses) + suppression. */
+/**
+ * Base RÉELLE des faiblesses suivies (GET /api/weaknesses) + suppression : un tableau à lignes
+ * fines sous son titre, filtrable par sévérité, en liste ou regroupé par chapitre.
+ */
 export function WeaknessBase({
   weaknesses,
   onChanged,
@@ -42,6 +48,7 @@ export function WeaknessBase({
     { value: "chapter", label: t("byChapter"), Icon: ListTree },
   ];
   const { courseId } = useCourse();
+  const titleId = useId();
   const [filter, setFilter] = useState<Severity | "ALL">("ALL");
   const [grouped, setGrouped] = useState(false); // P-C : grouper par chapitre (thème du plan)
   const [deleting, setDeleting] = useState<number | null>(null);
@@ -91,179 +98,162 @@ export function WeaknessBase({
   })();
 
   return (
-    <section>
-      <SectionHeader title={t("title")} />
-      {deleteError && <p role="alert" className="mb-3 rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm text-danger-hi">{deleteError}</p>}
-
-      {weaknesses.length === 0 ? (
-        <div className="d2-card flex flex-col items-center gap-3 px-6 py-16 text-center">
-          <span className="grid size-12 place-items-center rounded-2xl border border-accent/25 bg-accent/10 text-accent-hi">
-            <Target className="size-5" strokeWidth={2} />
-          </span>
-          <p className="text-[0.95rem] font-medium text-ink-1">{t("emptyTitle")}</p>
-          <p className="max-w-sm text-[0.85rem] leading-relaxed text-ink-3">
-            {t("emptyHint")}
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <section aria-labelledby={titleId}>
+      {/* Titre, filtres et vue sur une ligne, posés sur le filet qui ouvre le tableau. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line pb-2">
+        <h2 id={titleId} className="mr-auto text-[0.875rem] font-semibold leading-[1.3] text-ink-1">{t("title")}</h2>
+        {weaknesses.length > 0 && (
+          <>
             <Segmented
-              variant="pills"
+              size="sm"
               label={t("filterLabel")}
               options={FILTERS.map((f) => ({ value: f.key, label: t(f.labelKey), count: count(f.key) }))}
               value={filter}
               onChange={setFilter}
             />
-
-            {/* P-C — grouper par chapitre du plan (thème), en plus du filtre sévérité */}
+            {/* P-C : grouper par chapitre du plan (thème), en plus du filtre sévérité */}
             <Segmented
-              size="sm"
+              variant="line"
               label={t("organize")}
               options={groupings}
               value={grouped ? "chapter" : "list"}
               onChange={(v) => setGrouped(v === "chapter")}
             />
-          </div>
+          </>
+        )}
+      </div>
+      {deleteError && <StatusLine tone="error" className="mt-3">{deleteError}</StatusLine>}
 
-          {rows.length === 0 ? (
-            <div className="d2-card rounded-xl p-1.5">
-              <p className="px-4 py-8 text-center text-[0.85rem] text-ink-3">
-                {t("filteredEmpty", { filter: t(FILTERS.find((f) => f.key === filter)?.labelKey ?? "filterAll").toLowerCase() })}
-              </p>
+      {weaknesses.length === 0 ? (
+        <EmptyState Icon={Target} title={t("emptyTitle")} hint={t("emptyHint")} className="mt-4" />
+      ) : rows.length === 0 ? (
+        <p className="px-2 py-8 text-center text-[0.875rem] text-ink-3">
+          {t("filteredEmpty", { filter: t(FILTERS.find((f) => f.key === filter)?.labelKey ?? "filterAll").toLowerCase() })}
+        </p>
+      ) : grouped ? (
+        groups.map((g, gi) => (
+          <section key={g.theme ?? `__none-${gi}`}>
+            <div className="flex items-baseline justify-between gap-3 border-b border-line px-2 pb-1.5 pt-5">
+              <h3 className="min-w-0 text-[0.8125rem] font-semibold text-ink-1" lang={g.theme ? language : undefined}>{g.theme ?? t("noChapter")}</h3>
+              <span className="font-data text-[0.8rem] tabular text-ink-3">{g.rows.length}</span>
             </div>
-          ) : grouped ? (
-            <div className="space-y-2.5">
-              {groups.map((g, gi) => (
-                <div key={g.theme ?? `__none-${gi}`} className="d2-card overflow-hidden rounded-xl p-0">
-                  <div className="flex items-center justify-between gap-2 border-b border-line bg-surface-2/30 px-4 py-2.5">
-                    <h3 className="text-[0.88rem] font-semibold text-ink-1" lang={g.theme ? language : undefined}>{g.theme ?? t("noChapter")}</h3>
-                    <span className="font-data text-[0.72rem] tabular text-ink-4">{g.rows.length}</span>
-                  </div>
-                  <div className="p-1.5">
-                    {g.rows.map((w, i) => (
-                      <WeaknessRow key={w.id} w={w} i={i} level="h4" deleting={deleting} onRemove={remove} language={language} />
-                    ))}
-                  </div>
-                </div>
+            <ul>
+              {g.rows.map((w) => (
+                <WeaknessRow key={w.id} w={w} level="h4" grouped deleting={deleting} onRemove={remove} language={language} />
               ))}
-            </div>
-          ) : (
-            <div className="d2-card overflow-hidden rounded-xl p-1.5">
-              {rows.slice().sort(bySeverity).map((w, i) => (
-                <WeaknessRow key={w.id} w={w} i={i} level="h3" deleting={deleting} onRemove={remove} language={language} />
-              ))}
-            </div>
-          )}
-        </>
+            </ul>
+          </section>
+        ))
+      ) : (
+        <ul>
+          {rows.slice().sort(bySeverity).map((w) => (
+            <WeaknessRow key={w.id} w={w} level="h3" deleting={deleting} onRemove={remove} language={language} />
+          ))}
+        </ul>
       )}
     </section>
   );
 }
 
-/** Une ligne « faiblesse ». Le CTA « S'entraîner » pré-remplit /entrainement avec le concept (× + éditable). */
+/**
+ * Une ligne « faiblesse » : jauge, lacune, chapitre et documents reliés, actions. Quatre colonnes
+ * dès 1024 px ; en dessous, la jauge puis tout le reste empilé dans la seconde colonne.
+ * « S'entraîner » pré-remplit /entrainement avec le concept (× + éditable).
+ */
 function WeaknessRow({
   w,
-  i,
   level: Title,
+  grouped = false,
   deleting,
   onRemove,
   language,
 }: {
   w: Weakness;
-  i: number;
   /** h3 dans la liste, h4 sous un chapitre (h3) : l'ordre des titres reste continu. */
   level: "h3" | "h4";
+  /** Sous un titre de chapitre : le chapitre n'est pas redit sur la ligne. */
+  grouped?: boolean;
   deleting: number | null;
   onRemove: (w: Weakness) => void;
   language?: string;
 }) {
   const t = useTranslations("weaknessBase");
+  const labelsT = useTranslations("labels");
   const f = useFmt();
   const sev = SEVERITY[sevOf(w.severity)];
   const chips = relatedChips(w.related);
+  const theme = grouped ? null : w.theme;
   const day = w.loggedAt ? f.date(w.loggedAt, "short") : null;
   const sourceKey = sourceLabelKey(w.source);
   const pending = w.topic === PENDING_TOPIC;
   const topic = pending ? t("pendingTopic") : w.topic;
+  const pdf = w.screenshotUrl ? /\.pdf$/i.test(w.screenshotUrl) : false;
+  const Attachment = pdf ? FileText : ImageIcon;
   return (
-    <div
-      className={cn(
-        "group flex flex-col gap-3 rounded-xl px-4 py-5 transition-colors hover:bg-surface-2/50 lg:flex-row lg:items-start lg:gap-4",
-        i > 0 && "border-t border-line"
-      )}
-    >
-      <div className="flex min-w-0 flex-1 items-start gap-3">
-        <SeverityMeter level={sev.level} tone={sev.tone} className="mt-1 shrink-0" />
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Title className="text-[0.95rem] font-medium text-ink-1" lang={pending ? undefined : language}>{topic}</Title>
-            {/* Pastille « Analysée » retirée (série 3) : seule l'exception reste signalée. */}
-            {!w.analyzed && (
-              <Badge tone="warning" size="xs">
-                {t("toAnalyze")}
-              </Badge>
-            )}
-          </div>
-          {w.description && (
-            <p className="mt-0.5 max-w-2xl text-[0.8rem] text-ink-3" lang={language}>{w.description}</p>
-          )}
-          <p className="mt-1 text-[0.74rem] text-ink-3">
-            {sourceKey ? t(sourceKey) : w.source}
-            {day ? ` · ${day}` : ""}
-            {w.timesSeen > 1 ? ` · ${t("seen", { count: w.timesSeen })}` : ""}
-            {w.screenshotUrl && (
-              <>
-                {" · "}
-                <a
-                  href={w.screenshotUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-ink-3 underline-offset-2 hover:text-accent-hi hover:underline"
-                >
-                  {/\.pdf$/i.test(w.screenshotUrl) ? (
-                    <FileText className="size-3" strokeWidth={2} />
-                  ) : (
-                    <ImageIcon className="size-3" strokeWidth={2} />
-                  )}
-                  {/\.pdf$/i.test(w.screenshotUrl) ? t("sourcePdf") : t("image")}
-                </a>
-              </>
-            )}
-          </p>
-        </div>
+    <li className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-b border-line px-2 py-2.5 lg:grid-cols-[1rem_minmax(0,1fr)_minmax(0,15rem)_auto]">
+      {/* La jauge est un dessin : le niveau est aussi écrit, pour qui ne la voit pas. */}
+      <div className="pt-[0.1875rem]">
+        <SeverityMeter level={sev.level} />
+        <span className="sr-only">{labelsT(sev.labelKey)}</span>
       </div>
 
-      {(chips.length > 0 || w.theme) && (
-        <div className="flex flex-wrap items-center gap-1.5 lg:max-w-[140px] lg:shrink-0">
-          {w.theme && (
-            <span className="rounded-full border border-line bg-surface-1/60 px-2 py-0.5 text-[0.7rem] text-ink-3" lang={language}>{w.theme}</span>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Title className="text-[0.875rem] font-medium leading-[1.35] text-ink-1" lang={pending ? undefined : language}>{topic}</Title>
+          {/* Pastille « Analysée » retirée (série 3) : seule l'exception reste signalée. */}
+          {!w.analyzed && <Badge size="xs">{t("toAnalyze")}</Badge>}
+        </div>
+        {w.description && (
+          <p className="mt-0.5 max-w-[65ch] text-[0.8125rem] leading-normal text-ink-2" lang={language}>{w.description}</p>
+        )}
+        <p className="mt-1 text-xs leading-normal text-ink-3">
+          {sourceKey ? t(sourceKey) : w.source}
+          {day ? ` · ${day}` : ""}
+          {w.timesSeen > 1 ? ` · ${t("seen", { count: w.timesSeen })}` : ""}
+          {w.screenshotUrl && (
+            <>
+              {" · "}
+              <a
+                href={w.screenshotUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-ink-2 underline decoration-line-strong underline-offset-2 transition-colors duration-quick hover:text-accent-hi hover:decoration-accent-hi"
+              >
+                <Attachment className="mr-1 inline size-3 align-[-0.125em]" strokeWidth={1.75} aria-hidden="true" />
+                {pdf ? t("sourcePdf") : t("image")}
+              </a>
+            </>
           )}
+        </p>
+      </div>
+
+      {/* Chapitre du plan, puis les documents du cours reliés à la lacune. */}
+      {(chips.length > 0 || theme) && (
+        <div className="col-start-2 min-w-0 text-xs leading-normal text-ink-3 lg:col-start-3">
+          {theme && <p className="truncate text-ink-2" title={theme} lang={language}>{theme}</p>}
           {chips.map((c) => (
-            <span key={c} className="rounded-full border border-line bg-surface-1/60 px-2 py-0.5 text-[0.7rem] text-ink-3" lang={language}>{c}</span>
+            <p key={c} className="truncate" title={c} lang={language}>{c}</p>
           ))}
         </div>
       )}
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="col-start-2 flex items-center gap-1.5 lg:col-start-4 lg:self-center">
         <a
           href={`/entrainement?prefill=${encodeURIComponent(w.topic)}`}
           aria-label={t("trainOn", { topic })}
-          className="inline-flex min-h-11 items-center justify-center gap-1 rounded-full border border-line bg-surface-2/60 px-3 text-[0.8rem] font-medium text-ink-2 transition-colors hover:border-[color-mix(in_oklch,var(--color-accent)_38%,transparent)] hover:text-ink-1"
+          className={cn(DOC_LINK, DOC_LINK_PLAIN)}
         >
           {t("train")}
-          <ArrowUpRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          <ArrowUpRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
         </a>
-        <button
-          type="button"
+        <IconButton
           onClick={() => onRemove(w)}
           disabled={deleting !== null}
           aria-label={t("remove", { topic })}
-          className="grid size-11 place-items-center rounded-full border border-transparent text-ink-4 transition-colors hover:border-[color-mix(in_oklch,var(--color-danger)_35%,transparent)] hover:text-danger-hi disabled:opacity-50"
         >
-          <Trash2 className="size-4" strokeWidth={2} />
-        </button>
+          <Trash2 className="size-4" strokeWidth={1.75} aria-hidden="true" />
+        </IconButton>
       </div>
-    </div>
+    </li>
   );
 }

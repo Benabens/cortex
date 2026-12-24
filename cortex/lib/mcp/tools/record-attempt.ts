@@ -27,7 +27,7 @@ export default defineTool({
   description:
     "Records the student's attempt at an exercise of a sheet stored on Cortex, as you judged it yourself: verdict correct, partial or wrong, " +
     "and for a mistake the error in one line and the rule for next time, which you write yourself from the mistake. Cortex grades nothing " +
-    "and calls no model: free of credits and outside the daily quotas; part of the Pro plan. The semester overview and the plan of the day count " +
+    "and calls no model: free of credits and outside the daily quotas; part of the method (Pro plan or lifetime access). The semester overview and the plan of the day count " +
     "the attempt. For a mistake it returns the line to add to the error log. To have Cortex grade the answer against the official solution " +
     "instead, use check_answer (paid).",
   kind: "write",

@@ -51,7 +51,7 @@ test("pack payé par carte de test, crédité par le webhook, puis remboursé et
   await expect(pay).toBeVisible({ timeout: 30_000 });
   const number = f.locator("#payment-numberInput");
   // Plusieurs moyens activés : la carte est un choix d'accordéon à ouvrir.
-  if (!(await number.isVisible())) await f.getByText(/^(Card|Carte)$/).first().click();
+  if (!(await number.isVisible())) await f.getByText(/^(Card|Carte|Carte bancaire)$/).first().click();
   await expect(number).toBeVisible({ timeout: 15_000 });
   await number.fill("4242 4242 4242 4242");
   await f.locator("#payment-expiryInput").fill("12 / 34");

@@ -163,6 +163,25 @@ test("le propriétaire voit les signalements de tous les comptes ; une saisie in
   assert.ok(all.some((r) => r.userId === USER && r.status === "open"));
 });
 
+test("route GET /api/reports : la liste pour le propriétaire, 404 pour tout autre compte et sans en-tête", async () => {
+  const { runWithUser } = await import("../db/context");
+  const { GET } = await import("../app/api/reports/route");
+  /** Comme le serveur : le compte n'est connu que par l'en-tête posé par proxy.ts, aucun contexte déjà installé. */
+  const get = (user?: string) => runWithUser(null, () => GET(new Request("http://cortex.test/api/reports", { headers: user ? { "x-cortex-user": user } : {} })));
+  assert.equal((await get()).status, 404, "sans propriétaire déclaré, personne");
+  process.env.CORTEX_OWNER_USER_ID = "usr_patron";
+  try {
+    const owner = await get("usr_patron");
+    assert.equal(owner.status, 200);
+    const { reports } = (await owner.json()) as { reports: { userId: string; reasonLabel: string }[] };
+    assert.ok(reports.some((r) => r.userId === "usr_bis" && r.reasonLabel), "les signalements des autres comptes, avec leur libellé");
+    assert.equal((await get(USER)).status, 404);
+    assert.equal((await get()).status, 404);
+  } finally {
+    delete process.env.CORTEX_OWNER_USER_ID;
+  }
+});
+
 test("route POST /api/questions/report : motif inconnu → 400 au message lisible ; question absente → 404", async () => {
   const { NextRequest } = await import("next/server");
   const { POST } = await import("../app/api/questions/report/route");

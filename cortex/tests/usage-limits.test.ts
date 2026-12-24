@@ -197,7 +197,7 @@ test("GET /api/usage : chiffres, remises à zéro, jamais de dollars ni de nom d
 test("phrases : il reste, remise à 0 à l'heure de Lausanne, après celle-ci", async () => {
   const { remainingLine, afterLine, formatReset } = await import("../lib/billing/limits-text");
   const u = { kind: "qcm", label: "examen QCM (20 questions)", plural: "examens QCM", costCredits: 2, remaining: 3, limitedBy: "daily_generations" as const,
-    resetAt: "2026-11-16T00:00:00.000Z", allowed: true, reason: null, blockedBy: null, blockedUntil: null, status: null };
+    resetAt: "2026-11-16T00:00:00.000Z", allowed: true, reason: null, blockedBy: null, blockedUntil: null, status: null, shortfall: null };
   // 23:30 UTC = 00:30 à Lausanne : la remise de minuit UTC tombe le même jour, à 01:00.
   assert.equal(remainingLine(u, "2026-11-15 23:30:00"), "Il te reste 3 examens QCM aujourd'hui · remise à 0 à 01:00");
   assert.equal(afterLine(u, "2026-11-15 23:30:00"), "Après celle-ci, il te restera 2 examens QCM aujourd'hui (remise à 0 à 01:00)");

@@ -14,7 +14,7 @@ const output = z.object({
   official_solution_on_cortex: z.boolean().describe("true: hints and grading use the official solution, which reveal_solution shows after an attempt."),
   attempts: z.number().describe("Attempts recorded for this exercise (hints with the student's work, gradings)."),
   revealed: z.boolean().describe("true: the solution was already revealed; the exercise counts as missed."),
-  status: z.enum(["todo", "attempted", "skipped"]).describe("attempted: at least one attempt recorded; skipped: marked with skip_exercise, never counted as done; todo otherwise."),
+  status: z.enum(["todo", "attempted", "done_before", "skipped"]).describe("attempted: at least one attempt recorded; done_before: declared done before Cortex (mark_sheets_done), counted as done, never measured; skipped: marked with skip_exercise, never counted as done; todo otherwise."),
 });
 
 export default defineTool({
@@ -23,7 +23,7 @@ export default defineTool({
   description:
     "Returns the statement of one exercise of a sheet stored on Cortex, without its solution, plus the list of exercises of the sheet and the " +
     "attempts recorded so far. The official solution, when uploaded, stays on Cortex: get_hint and check_answer (with sheet and exercise) use it " +
-    "server-side, and reveal_solution shows it once an attempt is recorded. Free of credits, read-only; part of the Pro plan.",
+    "server-side, and reveal_solution shows it once an attempt is recorded. Free of credits, read-only; part of the method (Pro plan or lifetime access).",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "getExercise",
@@ -49,5 +49,5 @@ export default defineTool({
   },
   summarize: (o) =>
     `Exercise ${o.exercise} of document #${o.sheet.id} (exercises ${o.exercises.join(", ")}). Official solution on Cortex: ${o.official_solution_on_cortex ? "yes" : "no"}; ` +
-    `attempts recorded: ${o.attempts}${o.revealed ? "; solution already revealed (counted as missed)" : ""}${o.status === "skipped" ? "; marked as skipped" : ""}.`,
+    `attempts recorded: ${o.attempts}${o.revealed ? "; solution already revealed (counted as missed)" : ""}${o.status === "skipped" ? "; marked as skipped" : o.status === "done_before" ? "; declared done before Cortex" : ""}.`,
 });

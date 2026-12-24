@@ -64,7 +64,7 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
           const s = r.data[0];
           if (!s) return null;
           const credits = Number(s.metadata?.credits ?? 0);
-          return { id: s.id, userId: s.metadata?.cortexUserId ?? null, credits: credits > 0 ? credits : null };
+          return { id: s.id, userId: s.metadata?.cortexUserId ?? null, credits: credits > 0 ? credits : null, plan: s.metadata?.plan ?? null };
         },
         // Format récent : la facture ne porte que l'id du prix → lookup_key via le cache des prix Cortex.
         async lookupKeyOfPrice(priceId) {

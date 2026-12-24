@@ -34,3 +34,14 @@ test("/compte rend ses panneaux en anglais sans texte français visible hors de 
   assert.match(html, /<summary>French version \(legally binding\)<\/summary><p[^>]*lang="fr"/);
   assert.equal(looksFrench(visibleText(html)), false, visibleText(html));
 });
+
+test("le formulaire de rétractation nomme l’achat de la méthode, pas un pack de crédits", () => {
+  const methode = { id: "cs_methode", type: "pack" as const, item: "methode" as const, purchasedAt: "2026-12-16 10:00:00", label: "La méthode (accès à vie)" };
+  const Form = WithdrawalForm as ComponentType<{ initialPurchases: typeof methode[]; initialSelected: string; initialConfirming: boolean }>;
+  const fr = renderIntl(createElement(Form, { initialPurchases: [methode], initialSelected: "pack:cs_methode", initialConfirming: true }), "fr");
+  const en = renderIntl(createElement(Form, { initialPurchases: [methode], initialSelected: "pack:cs_methode", initialConfirming: true }), "en");
+  assert.match(fr, /La méthode \(accès à vie\)/);
+  assert.doesNotMatch(fr, /Pack de 10 crédits/);
+  assert.match(en, /The method \(lifetime access\)/);
+  assert.doesNotMatch(en, /10-credit pack/);
+});

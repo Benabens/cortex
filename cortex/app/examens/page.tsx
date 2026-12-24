@@ -1,28 +1,37 @@
 "use client";
 
-import styles from "@/app/secondary.module.css";
-import { ExternalLink, CheckCircle2, ClipboardList, WifiOff, RotateCw, Trash2, FileText } from "lucide-react";
+import styles from "@/components/examens/examens.module.css";
+import { ClipboardList, ExternalLink, FileText, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Panel, SectionHeader } from "@/components/ui/primitives";
+import { EmptyState, Skeleton } from "@/components/ui/primitives";
+import { LoadError } from "@/components/ui/LoadError";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Alert } from "@/components/ui/Notice";
 import { ExamComposer } from "@/components/examens/ExamComposer";
 import { useApi, useCourse, asText } from "@/lib/ux/api";
 import type { ComposeResp, ExamsResp } from "@/lib/ux/exams";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { apiDelete } from "@/lib/ux/write";
+import { cn } from "@/lib/ux/cn";
 import { useTranslations } from "use-intl/react";
 import { useFmt } from "@/lib/i18n/use-fmt";
+import { DOC_LINK, DOC_LINK_LEAD, DOC_LINK_PLAIN } from "@/components/exam/doc-link";
 
 export default function ExamensPage() {
   const t = useTranslations("examsPage");
+  const to = useTranslations("examOutput");
   const f = useFmt();
   const compose = useApi<ComposeResp>("/api/compose");
   const exams = useApi<ExamsResp>("/api/exams");
   const { courseId, course } = useCourse();
+  const readyId = useId();
   const [deleting, setDeleting] = useState<number | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [recompiling, setRecompiling] = useState<number | null>(null);
+  // Vrai tant que le suivi remplace « Générer l'examen » dans le compositeur.
+  const [generating, setGenerating] = useState(false);
+  const lang = course?.language || undefined;
 
   // PDF manquant (examen QCM) : recompilé depuis la base, sans le modèle, gratuitement.
   const recompile = async (id: number) => {
@@ -54,170 +63,141 @@ export default function ExamensPage() {
     }
   };
 
+  const plan = compose.data?.plan ?? null;
+  const composable = !compose.loading && !compose.error && plan != null && plan.kind !== "unknown";
+  // Un seul bouton plein par écran : « Générer l'examen » (ou « Préparer le cours », « Déclarer
+  // le format »). Pendant une génération il laisse la place au suivi : le premier examen prêt
+  // prend alors le bouton plein, comme sur la maquette. Si le format n'a pas pu être lu, aussi.
+  const leadRow = compose.error ? true : composable && generating;
+
   return (
-    <div className={styles.page}>
-      <PageHeader title={t("title")} description={t("description")} />
+    <div>
+      <PageHeader variant="display" title={t("title")} description={t("description")} />
 
-      {deleteError && (
-        <p role="alert" className="text-[0.85rem] text-danger-hi">
-          {t("deleteFailed", { error: deleteError })}
-        </p>
-      )}
-
-      {/* Compositeur ← GET /api/compose (plan réel, forme variable selon le cours) */}
-      {compose.loading ? (
-        <div
-          className="grid grid-cols-1 gap-5 lg:grid-cols-[1.55fr_1fr]"
-          aria-busy="true"
-          aria-label={t("loadingCompose")}
-        >
-          <div className="skeleton h-96 rounded-xl" />
-          <div className="skeleton h-72 rounded-xl" />
-        </div>
-      ) : compose.error || !compose.data?.plan ? (
-        <Panel className="flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center">
-          <FileText className="size-6 text-ink-3" strokeWidth={2} />
-          <p className="text-[0.95rem] font-medium text-ink-1">
-            {compose.error ? t("formatUnavailable") : t("formatMissing")}
-          </p>
-          <p className="max-w-sm text-[0.85rem] leading-relaxed text-ink-3">
-            {compose.error
-              ? t("formatUnavailableHint")
-              : t("formatMissingHint")}
-          </p>
-          {compose.error ? (
-            <Button variant="secondary" size="sm" onClick={compose.refetch}>
-              <RotateCw className="size-4" strokeWidth={2.25} aria-hidden="true" />
-              {t("retry")}
-            </Button>
-          ) : (
-            <Button variant="primary" size="sm" href="/sources">
+      <div className={styles.body}>
+        {/* Compositeur ← GET /api/compose (plan réel, forme variable selon le cours) */}
+        {compose.loading ? (
+          <div className={styles.grid} aria-busy="true" aria-label={t("loadingCompose")}>
+            <Skeleton className={styles.skeletonMain} />
+            <Skeleton className={styles.skeletonSide} />
+          </div>
+        ) : compose.error ? (
+          <LoadError title={t("formatUnavailable")} hint={t("formatUnavailableHint")} onRetry={compose.refetch} />
+        ) : !plan ? (
+          <EmptyState title={t("formatMissing")} hint={t("formatMissingHint")} Icon={FileText}>
+            <Button variant="primary" href="/sources">
               {t("prepare")}
             </Button>
-          )}
-        </Panel>
-      ) : compose.data.plan.kind === "unknown" ? (
-        <Panel className="flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center">
-          <FileText className="size-6 text-ink-3" strokeWidth={2} />
-          <p className="text-[0.95rem] font-medium text-ink-1">{t("formatUnknown")}</p>
-          <p className="max-w-md text-[0.85rem] leading-relaxed text-ink-3" lang={course?.language || undefined}>{compose.data.plan.summary}</p>
-          <Button variant="primary" size="sm" href="/cours">
-            {t("declareFormat")}
-          </Button>
-        </Panel>
-      ) : (
-        <ExamComposer plan={compose.data.plan} onGenerated={exams.refetch} />
-      )}
-
-      {/* Examens prêts ← GET /api/exams (réel ; 500 possible sur cs-202) */}
-      <section>
-        <SectionHeader title={t("readyTitle")} hint={t("readyHint")} />
-
-        {exams.loading ? (
-          <div
-            className="grid grid-cols-1 gap-3 md:grid-cols-2"
-            aria-busy="true"
-            aria-label={t("loadingReady")}
-          >
-            {[0, 1].map((i) => (
-              <div key={i} className="skeleton h-24 rounded-lg" />
-            ))}
-          </div>
-        ) : exams.error ? (
-          <Panel className="flex flex-col items-center gap-3 rounded-xl px-6 py-10 text-center">
-            <WifiOff className="size-6 text-danger-hi" strokeWidth={2} />
-            <p className="text-[0.95rem] font-medium text-ink-1">{t("listFailed")}</p>
-            <p className="max-w-sm text-[0.85rem] text-ink-3">
-              {t("listFailedHint")}
-            </p>
-            <Button variant="secondary" size="sm" onClick={exams.refetch}>
-              <RotateCw className="size-4" strokeWidth={2.25} aria-hidden="true" />
-              {t("retry")}
+          </EmptyState>
+        ) : plan.kind === "unknown" ? (
+          <EmptyState title={t("formatUnknown")} Icon={FileText}>
+            {/* Le résumé vient du cours, dans sa langue : il prend la place de l'aide de l'état vide. */}
+            <div className="-mt-3 basis-full">
+              <p className="mx-auto max-w-[30rem] text-[0.875rem] leading-normal text-ink-3" lang={lang}>{plan.summary}</p>
+            </div>
+            <Button variant="primary" href="/cours" className="mt-2.5">
+              {t("declareFormat")}
             </Button>
-          </Panel>
-        ) : !exams.data || exams.data.exams.length === 0 ? (
-          <Panel className="flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center">
-            <span className="grid size-11 place-items-center rounded-lg border border-line bg-surface-2/60 text-ink-3">
-              <ClipboardList className="size-5" strokeWidth={2} />
-            </span>
-            <p className="text-[0.95rem] font-medium text-ink-1">{t("emptyTitle")}</p>
-            <p className="max-w-sm text-[0.85rem] leading-relaxed text-ink-3">
-              {t("emptyHint")}
-            </p>
-          </Panel>
+          </EmptyState>
         ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {exams.data.exams.map((e) => {
-              const ready = e.status === "ready";
-              const summary = asText(e.verifySummary);
-              const day = f.date(e.createdAt, "short");
-              return (
-                <Panel key={e.id} className="flex flex-wrap items-center gap-5 p-5 sm:p-6">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <h3 className="truncate text-[0.95rem] font-semibold text-ink-1">
+          <ExamComposer plan={plan} onGenerated={exams.refetch} onRunningChange={setGenerating} />
+        )}
+
+        {/* Examens prêts ← GET /api/exams (réel ; 500 possible sur cs-202) */}
+        <section className={styles.ready} aria-labelledby={readyId}>
+          <header className={styles.readyHead}>
+            <h2 id={readyId} className={cn(styles.cardTitle, "font-display font-medium leading-[1.15] tracking-[-0.015em] text-ink-1")}>{t("readyTitle")}</h2>
+            <p className="text-[0.8125rem] leading-[1.45] text-ink-3">{t("readyHint")}</p>
+          </header>
+
+          {deleteError && <Alert className="mb-3">{t("deleteFailed", { error: deleteError })}</Alert>}
+
+          {exams.loading ? (
+            <div className={styles.readyList} aria-busy="true" aria-label={t("loadingReady")}>
+              {[0, 1].map((i) => (
+                <Skeleton key={i} className={styles.skeletonRow} />
+              ))}
+            </div>
+          ) : exams.error ? (
+            <LoadError title={t("listFailed")} hint={t("listFailedHint")} onRetry={exams.refetch} />
+          ) : !exams.data || exams.data.exams.length === 0 ? (
+            <EmptyState title={t("emptyTitle")} hint={t("emptyHint")} Icon={ClipboardList} />
+          ) : (
+            <ul className={styles.readyList}>
+              {exams.data.exams.map((e, i) => {
+                const ready = e.status === "ready";
+                const summary = asText(e.verifySummary);
+                const day = f.date(e.createdAt, "short");
+                // Page en ligne (/mock/N) quand elle existe ; un examen écrit n'a que ses PDF.
+                const online = e.onlineUrl && e.onlineUrl !== e.url ? e.onlineUrl : null;
+                const lead = leadRow && i === 0;
+                return (
+                  <li key={e.id} className={styles.readyItem}>
+                    <span className={cn(styles.sheet, styles.readySheet)} aria-hidden="true"><i /><i /><i /><i /><i /></span>
+                    <div className={styles.readyId}>
+                      <h3 className="font-display text-[1.25rem] font-medium leading-[1.1] text-ink-1">
                         {/* Toujours ouvrable en ligne, PDF ou pas (examen 4 de CS-290). */}
-                        {e.onlineUrl ? <a href={e.onlineUrl} className="hover:underline">{t("exam", { id: e.id })}</a> : <>{t("exam", { id: e.id })}</>}
+                        {e.onlineUrl ? (
+                          <a href={e.onlineUrl} className="rounded-xs underline-offset-[0.2em] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-hi pointer-coarse:-my-2 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{t("exam", { id: e.id })}</a>
+                        ) : (
+                          <>{t("exam", { id: e.id })}</>
+                        )}
                       </h3>
-                      <Badge tone={ready ? "success" : "neutral"} Icon={ready ? CheckCircle2 : undefined} size="xs">
-                        {ready ? t("ready") : e.status === "generating" ? (e.kind === "blocks" ? t("pdfRunning") : t("openRunning")) : t("incomplete")}
-                      </Badge>
+                      {/* L'état n'est dit que lorsqu'il informe : la section ne liste sinon que des examens prêts. */}
+                      {ready ? (
+                        <span className="sr-only">{t("ready")}</span>
+                      ) : (
+                        <Badge tone={e.status === "generating" ? "accent" : "warning"} size="xs">
+                          {e.status === "generating" ? (e.kind === "blocks" ? t("pdfRunning") : t("openRunning")) : t("incomplete")}
+                        </Badge>
+                      )}
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-[0.8rem] text-ink-3" lang={summary ? course?.language || undefined : undefined}>
+                    <p className={cn(styles.readyMeta, "line-clamp-2 text-[0.8125rem] leading-[1.4] text-ink-3")} lang={summary ? lang : undefined}>
                       {summary ?? t("questions", { count: e.questionCount })}
-                      {day ? ` · ${day}` : ""}
                     </p>
-                  </div>
-                  {/* Sur mobile, les actions passent sous le titre (sinon elles le recouvrent). */}
-                  <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto">
-                    {e.url && (
-                      <a
-                        href={e.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface-2/60 px-3 text-[0.8rem] font-medium text-ink-2 transition-colors hover:border-[color-mix(in_oklch,var(--color-accent)_38%,transparent)] hover:text-ink-1"
-                      >
-                        {t("statement")}
-                        <ExternalLink className="size-3.5" aria-hidden="true" />
-                      </a>
-                    )}
-                    {e.solutionsUrl && (
-                      <a
-                        href={e.solutionsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface-2/60 px-3 text-[0.8rem] font-medium text-ink-2 transition-colors hover:border-[color-mix(in_oklch,var(--color-emerald)_38%,transparent)] hover:text-ink-1"
-                      >
-                        {t("solution")}
-                        <ExternalLink className="size-3.5" aria-hidden="true" />
-                      </a>
-                    )}
-                    {e.pdfMissing && (
-                      <button
-                        type="button"
-                        onClick={() => recompile(e.id)}
-                        disabled={recompiling === e.id}
-                        className="inline-flex min-h-11 items-center rounded-full border border-line bg-surface-2/60 px-3 text-[0.8rem] font-medium text-ink-3 transition-colors hover:text-ink-1 disabled:opacity-50"
-                      >
-                        {recompiling === e.id ? t("recompiling") : t("recompile")}
-                      </button>
-                    )}
+                    {day && <span className={cn(styles.readyDate, "whitespace-nowrap font-data text-[0.8rem] tabular-nums text-ink-3")}>{day}</span>}
+                    {/* Au téléphone, les actions passent sous le titre (sinon elles le recouvrent). */}
+                    <div className={styles.readyAct}>
+                      {online && (
+                        <a href={online} className={cn(DOC_LINK, lead ? DOC_LINK_LEAD : DOC_LINK_PLAIN)}>
+                          {to("openExam")}
+                        </a>
+                      )}
+                      {e.url && (
+                        <a href={e.url} target="_blank" rel="noopener noreferrer" className={cn(DOC_LINK, lead && !online ? DOC_LINK_LEAD : DOC_LINK_PLAIN)}>
+                          {t("statement")}
+                          <ExternalLink className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        </a>
+                      )}
+                      {e.solutionsUrl && (
+                        <a href={e.solutionsUrl} target="_blank" rel="noopener noreferrer" className={cn(DOC_LINK, DOC_LINK_PLAIN)}>
+                          {t("solution")}
+                          <ExternalLink className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        </a>
+                      )}
+                      {e.pdfMissing && (
+                        <Button variant="ghost" size="sm" onClick={() => recompile(e.id)} disabled={recompiling === e.id}>
+                          {recompiling === e.id ? t("recompiling") : t("recompile")}
+                        </Button>
+                      )}
+                    </div>
+                    {/* Hors de la rangée d'actions : au téléphone il reste en haut à droite au lieu de tomber seul sur une ligne. */}
                     <button
                       type="button"
                       onClick={() => removeExam(e.id)}
                       disabled={deleting === e.id}
                       aria-label={t("delete", { id: e.id })}
-                      className="grid size-11 place-items-center rounded-full border border-transparent text-ink-4 transition-colors hover:border-[color-mix(in_oklch,var(--color-danger)_35%,transparent)] hover:text-danger-hi disabled:opacity-50"
+                      className={cn(styles.iconButton, styles.readyDel)}
                     >
-                      <Trash2 className="size-4" strokeWidth={2} />
+                      <Trash2 className="size-4" strokeWidth={1.75} aria-hidden="true" />
                     </button>
-                  </div>
-                </Panel>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

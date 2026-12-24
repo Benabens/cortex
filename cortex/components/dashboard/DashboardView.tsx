@@ -1,74 +1,86 @@
 "use client";
 
-import { WifiOff, RotateCw } from "lucide-react";
 import { useApi, asText } from "@/lib/ux/api";
 import type { Dash } from "@/lib/ux/types";
-import { CourseLine } from "@/components/dashboard/CourseLine";
-import { PriorityHero } from "@/components/dashboard/PriorityHero";
-import { UpNext } from "@/components/dashboard/UpNext";
-import { OnboardingHero } from "@/components/dashboard/OnboardingHero";
-import { QuietDoors } from "@/components/dashboard/QuietDoors";
-import { JobBanner } from "@/components/dashboard/JobBanner";
+import { Coverage } from "@/components/dashboard/Coverage";
+import { Deadline } from "@/components/dashboard/Deadline";
+import { Doors } from "@/components/dashboard/Doors";
 import { FirstSteps } from "@/components/dashboard/FirstSteps";
-import { Button } from "@/components/ui/Button";
-import { Panel } from "@/components/ui/primitives";
+import { JobBanner } from "@/components/dashboard/JobBanner";
+import { LatestGenerations } from "@/components/dashboard/LatestGenerations";
+import { NextUpBlock } from "@/components/dashboard/NextUpBlock";
+import { OnboardingHero } from "@/components/dashboard/OnboardingHero";
+import { UpNext } from "@/components/dashboard/UpNext";
+import { LoadError } from "@/components/ui/LoadError";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Panel, Skeleton } from "@/components/ui/primitives";
 import { useTranslations } from "use-intl/react";
 
-/** Même priorité et mêmes portes que l’accueil de production, habillées en D2. */
-const column = "w-full max-w-[64rem] mx-auto";
+// Gabarit M2 : la colonne de travail et, à droite, une colonne de faits séparée par un filet.
+// Au téléphone, une seule colonne : les blocs se suivent au même pas, sans filet entre eux.
+// `grid-cols-1` (minmax(0, 1fr)) : une piste automatique prendrait la largeur de son contenu et
+// sortirait de l'écran au téléphone.
+const frame = "grid grid-cols-1 gap-y-7 border-t border-line py-5 lg:grid-cols-[minmax(0,1fr)_20.5rem] lg:gap-y-0 lg:py-0";
+const mainCol = "grid min-w-0 grid-cols-1 content-start gap-7 lg:col-start-1 lg:row-start-1 lg:py-5 lg:pr-6";
+const sideCol = "grid min-w-0 grid-cols-1 content-start gap-7 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:border-l lg:border-line lg:py-5 lg:pl-5";
 
 export function DashboardView() {
   const t = useTranslations("home");
+  const navT = useTranslations("nav");
   const { data, loading, error, refetch } = useApi<Dash>("/api/dashboard");
 
-  if (loading) return <DashboardSkeleton />;
+  return (
+    <div className="grid min-w-0 gap-5">
+      <PageHeader title={navT("dashboard")} />
+      {loading ? (
+        <DashboardSkeleton />
+      ) : error || !data ? (
+        <LoadError title={t("loadTitle")} hint={t("loadHint")} onRetry={refetch} />
+      ) : (
+        <DashboardBody data={data} onRefetch={refetch} />
+      )}
+    </div>
+  );
+}
 
-  // Même forme d'erreur que les 6 autres écrans (icône nue · 0,95rem · corps 0,85rem · bouton sm).
-  if (error || !data) {
-    return (
-      <Panel className="flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center">
-        <WifiOff className="size-6 text-danger-hi" strokeWidth={2} aria-hidden="true" />
-        <h1 className="text-[0.95rem] font-medium tracking-normal text-ink-1">{t("loadTitle")}</h1>
-        <p className="max-w-xs text-[0.85rem] leading-relaxed text-ink-3">
-          {t("loadHint")}
-        </p>
-        <Button variant="secondary" size="sm" onClick={refetch}>
-          <RotateCw className="size-4" strokeWidth={2.25} aria-hidden="true" />
-          {t("retry")}
-        </Button>
-      </Panel>
-    );
-  }
-
+/**
+ * Le tableau de bord d'un cours. La prochaine chose à faire d'abord (ou, tant que le cours n'est
+ * pas préparé, le geste pour le préparer), puis l'échéance, la couverture et les dernières
+ * générations. Une génération en cours remonte ses générations juste sous la priorité : c'est ce
+ * que l'on vient voir ; sinon elles ferment la page.
+ */
+export function DashboardBody({ data, onRefetch }: { data: Dash; onRefetch: () => void }) {
   const next = data.next;
   const nextLabel = next ? asText(next.label) : null;
-  // Onboarding : rien d'actionnable (cours pas analysé, ou données inutilisables — cf. MAPPING cs-202).
+  // Rien d'actionnable (cours pas analysé, ou données inutilisables) : on apprend à préparer le cours.
   const onboarding = !data.analyzed || !next || !nextLabel;
+  const exams = data.exams ?? [];
+  const running = !!data.job;
 
-  return (
-    <div className={column}>
-      <CourseLine courseId={data.course.id} code={data.course.examCode} countdown={data.countdown} />
-
-      {data.job && (
-        <div className="mt-5">
+  // Un cours pas encore préparé n'a rien généré : la section n'apparaît que si elle a quelque chose à dire.
+  const latest = (running || exams.length > 0 || !onboarding) && (
+    <div className="min-w-0 lg:col-start-1 lg:row-start-2 lg:pb-5 lg:pr-6 lg:pt-2">
+      <LatestGenerations exams={exams} running={running}>
+        {data.job && (
           <JobBanner
             key={`${data.course.id}-${data.job.id}`}
             initial={data.job}
-            onDone={refetch}
+            onDone={onRefetch}
+            className={exams.length > 0 ? "mb-3" : undefined}
           />
-        </div>
-      )}
+        )}
+      </LatestGenerations>
+    </div>
+  );
 
-      <FirstSteps className="mt-6" />
-
-      {onboarding ? (
-        <div className="mt-6 max-w-[46rem]">
+  return (
+    <div className={`${frame} lg:grid-rows-[auto_1fr]`}>
+      <div className={mainCol}>
+        {onboarding ? (
           <OnboardingHero courseName={data.course.name} />
-        </div>
-      ) : (
-        <>
-          <div className="mt-[1.875rem]">
-            <PriorityHero
+        ) : (
+          <>
+            <NextUpBlock
               title={nextLabel}
               facts={{
                 count: next.count,
@@ -78,34 +90,48 @@ export function DashboardView() {
                 chapter: next.chapter ? { lectureNo: next.chapter.lectureNo, title: asText(next.chapter.title) } : null,
               }}
             />
-          </div>
-          <div className="mt-7">
             <UpNext topics={data.upNext ?? []} />
-          </div>
-          <div className="mt-2.5">
-            <QuietDoors weaknessCount={data.weaknesses.count} reviewsDue={data.schedule.due} />
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </div>
+      {running && latest}
+      <aside className={sideCol}>
+        <FirstSteps />
+        <Deadline courseId={data.course.id} countdown={data.countdown} />
+        <Coverage stats={data.stats} />
+        <Doors weaknessCount={data.weaknesses.count} reviewsDue={data.schedule.due} />
+      </aside>
+      {!running && latest}
     </div>
   );
 }
 
-/** Squelette structurel : la page garde sa forme (ligne, titre, phrase, bouton, liste) pendant le chargement. */
+/** Squelette à la forme de la page : le bloc de priorité, la liste, la colonne de faits. */
 function DashboardSkeleton() {
   const t = useTranslations("home");
   return (
-    <div className={column} aria-busy="true" aria-label={t("loadingLabel")}>
-      <div className="skeleton h-3.5 w-56" />
-      <div className="skeleton mt-[1.875rem] h-3.5 w-40" />
-      <div className="skeleton mt-3 h-11 w-[26rem] max-w-full sm:h-14 lg:h-16" />
-      <div className="skeleton mt-4 h-4 w-[34rem] max-w-full" />
-      <div className="skeleton mt-2 h-4 w-80 max-w-full" />
-      <div className="skeleton mt-6 h-11 w-36 rounded-md" />
-      <div className="mt-7 flex flex-col gap-3">
-        <div className="skeleton h-3.5 w-16" />
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="skeleton h-10" />
+    <div className={frame} aria-busy="true" aria-label={t("loadingLabel")}>
+      <div className={mainCol}>
+        <Panel className="grid grid-cols-1 gap-3 p-5 sm:p-6">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-9 w-[24rem] max-w-full" />
+          <Skeleton className="h-4 w-[32rem] max-w-full" />
+          <Skeleton className="mt-1 h-11 w-36" />
+        </Panel>
+        <div className="grid gap-3">
+          <Skeleton className="h-4 w-16" />
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-10" />
+          ))}
+        </div>
+      </div>
+      <div className={sideCol}>
+        {[0, 1].map((i) => (
+          <div key={i} className="grid gap-3">
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-8" />
+            <Skeleton className="h-8" />
+          </div>
         ))}
       </div>
     </div>

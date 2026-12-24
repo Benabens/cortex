@@ -1,45 +1,52 @@
-"use client";
-
-import { useCourse } from "@/lib/ux/api";
 import { cn } from "@/lib/ux/cn";
 
-/** En-tête de page partagé — contexte de cours RÉEL, cohérent sur les 7 écrans. */
+/**
+ * En-tête de page partagé, deux gabarits :
+ * - `compact` (défaut, coquille M2) : un titre de 20 px, une ligne de description, les actions
+ *   de la page à droite. Le cours courant n'y figure plus : le fil d'Ariane et la barre latérale
+ *   le disent déjà ;
+ * - `display` (page Examens, M1) : grand titre en Funnel Display posé sur un champ de points
+ *   décoratif (`.ph-dots`, caché aux lecteurs d'écran), description en chapeau, actions dessous.
+ *
+ * `context` est accepté pour les appels existants et n'a plus d'effet.
+ */
 export function PageHeader({
   title,
   description,
-  context = true,
+  variant = "compact",
   children,
   className,
 }: {
   title: string;
   description?: string;
+  variant?: "compact" | "display";
+  /** Sans effet depuis la coquille M2 (le fil d'Ariane porte le cours). */
   context?: boolean;
   children?: React.ReactNode;
   className?: string;
 }) {
-  const { course } = useCourse();
+  if (variant === "display") {
+    return (
+      <header className={cn("ph-display", className)}>
+        <div className="ph-dots" aria-hidden="true" />
+        <h1 className="ph-display-title">{title}</h1>
+        {description && <p className="ph-display-lead">{description}</p>}
+        {children && <div className="mt-6 flex flex-wrap items-center gap-2.5">{children}</div>}
+      </header>
+    );
+  }
   return (
-    <div
+    <header
       className={cn(
-        "flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between",
+        "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6",
         className
       )}
     >
-      <div className="min-w-0">
-        {/* Sous 1024 px, le nom du cours est déjà juste au-dessus (CourseHeading). */}
-        {context && course && (
-          <div className="hidden flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-accent-hi lg:flex">
-            <span>{course.short}</span>
-            <span className="text-ink-4">·</span>
-            <span className="truncate">{course.name}</span>
-          </div>
-        )}
-        <h1 className="mt-2 break-words text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{title}</h1>
-        {description && (
-          <p className="mt-2 max-w-2xl text-[0.95rem] text-ink-2">{description}</p>
-        )}
+      <div className="grid min-w-0 gap-1">
+        <h1 className="break-words text-[1.25rem] font-semibold leading-[1.2]">{title}</h1>
+        {description && <p className="max-w-[46rem] text-[0.8125rem] leading-[1.45] text-ink-3">{description}</p>}
       </div>
-      {children && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{children}</div>}
-    </div>
+      {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
+    </header>
   );
 }

@@ -59,6 +59,11 @@ export const SERVER_INSTRUCTIONS = [
 ].join("\n");
 
 const ERROR_META = "com.cortexexam/error";
+/**
+ * Solde trop bas : où recharger, SANS lien ni prix (un assistant ne renvoie pas vers un paiement,
+ * PR #115 / #130). Le manque en crédits est déjà dans le refus (lib/billing/credits insufficient).
+ */
+const TOP_UP_IN_APP = "The student can add credits with a credit pack or the Pro plan in the Cortex app, from their account page.";
 
 /** Compte porté par un jeton vérifié (lib/mcp/http.ts le place dans authInfo.extra). */
 export function principalOf(authInfo: AuthInfo | undefined): Principal | null {
@@ -71,7 +76,7 @@ const userTag = (userId: string) => crypto.createHash("sha256").update(userId).d
 
 /** `firstContact` (lib/method/first-contact) : bloc écrit par Cortex, mis EN TÊTE du résultat, hors des données. */
 function errorResult(e: ToolError, firstContact: string | null = null): CallToolResult {
-  const message = assistantSafeMessage(e.message);
+  const message = e.code === "insufficient_credits" ? `${assistantSafeMessage(e.message)} ${TOP_UP_IN_APP}` : assistantSafeMessage(e.message);
   return {
     content: [{ type: "text", text: firstContact ? `${firstContact}\n\n${message}` : message }],
     isError: true,
@@ -158,7 +163,7 @@ function register(server: McpServer, tool: ToolDef, era: Era, appOrigin: string)
       // élicitation (le même appel revient). Ne lève jamais.
       const firstContact = () => firstContactFor(principal.userId, principal.grantId, appOrigin);
       try {
-        const out = await runWithUser(principal.userId, () => runVia("mcp", () => tool.run(args as never, toolCtx)));
+        const out = await runWithUser(principal.userId, () => runVia("mcp", () => tool.run(args as never, toolCtx), principal.clientId));
         if (isInputRequiredResult(out)) {
           outcome = "input_required";
           return out as InputRequiredResult;

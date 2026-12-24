@@ -58,7 +58,7 @@ test("instantané des descriptions d'outils (régénérer avec UPDATE_MCP_DESCRI
   }
   const saved = JSON.parse(fs.readFileSync(SNAPSHOT, "utf8")) as Record<string, string>;
   assert.deepEqual(now, saved, "descriptions modifiées : relire puis régénérer l'instantané");
-  assert.equal(Object.keys(now).length, 37);
+  assert.equal(Object.keys(now).length, 38);
 });
 
 test("aucun coût chiffré dans les descriptions d'outils ni dans celles de leurs champs", async () => {
@@ -107,4 +107,12 @@ test("la consigne de demander l'accord reste dans les instructions du serveur", 
   assert.match(SERVER_INSTRUCTIONS, /Never confirm on their behalf/);
   assert.match(SERVER_INSTRUCTIONS, /format_required/);
   assert.match(SERVER_INSTRUCTIONS, /get_job_status at most every 30-60 seconds/);
+});
+
+test("la méthode n'est pas décrite comme réservée au Pro (achat unique du 16/12), sans prix ni appel à l'achat", async () => {
+  for (const t of await texts()) {
+    const all = [t.description, ...t.fields].join(" ");
+    assert.doesNotMatch(all, /part of the Pro plan/i, `${t.name} : la méthode vient aussi de l'accès à vie`);
+    if (/lifetime access/.test(all)) assert.doesNotMatch(all, /buy|purchase|upgrade|checkout|€/i, `${t.name} : aucun appel à l'achat dans tools/list`);
+  }
 });

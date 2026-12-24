@@ -14,15 +14,22 @@ const output = z.object({
     course: z.object({ cortex_id: z.string().nullable(), profile_id: z.string().nullable(), name: z.string(), code: z.string().nullable() }),
     exam: z.object({ date: z.string().nullable(), days_left: z.number().nullable() }),
     sheets: z.object({
-      total: z.number(), worked: z.number().describe("Sheets worked: every exercise of the sheet tried at least once or skipped, at least one tried (a sheet skipped entirely does not count)."), missed_exercises: z.number(),
+      total: z.number(), worked: z.number().describe("Sheets worked: every exercise of the sheet tried at least once, skipped or declared done before Cortex, at least one tried or declared (a sheet skipped entirely does not count)."),
+      declared_done: z.number().describe("Sheets counted as done because the student declared them done before Cortex (mark_sheets_done): no verdict, no mastery."),
+      missed_exercises: z.number(),
       next_sheet: z.object({
         id: z.number(), title: z.string(),
-        next_exercise: z.number().describe("Its first exercise neither tried nor skipped."),
-        exercises_done: z.number().describe("Exercises of this sheet already tried (a skipped exercise is never counted as done)."),
+        next_exercise: z.number().describe("Its first exercise neither tried, skipped nor declared done."),
+        exercises_done: z.number().describe("Exercises of this sheet already tried or declared done before Cortex (a skipped exercise is never counted as done)."),
         exercises_skipped: z.number().describe("Exercises of this sheet marked as skipped (skip_exercise): they no longer keep the sheet from being finished."),
         exercises_total: z.number(),
       }).nullable().describe("The first sheet not done yet. A sheet already started is finished before the next one is proposed."),
-    }).nullable().describe("Exercise sheets on Cortex (documents of numbered exercises; notes, summaries, checklists, visualisations and solutions are not sheets) and the student's work on them; null when the course is only in the profile."),
+      next_past_exam: z.object({
+        id: z.number().describe("Document id: exercise it with get_exercise / record_attempt like a sheet."),
+        title: z.string().describe("Readable title: say this, never the id."),
+        kind: z.enum(["final", "midterm"]), year: z.number().nullable(),
+      }).nullable().optional().describe("The past exam to practise once the sheets are done: a final before a midterm, the most recent first, in the declared exam format when there is one. Past exams never count in total, hours or next_sheet, even when filed among the sheets."),
+    }).nullable().describe("Exercise sheets on Cortex (documents of numbered exercises; notes, summaries, checklists, visualisations, solutions and past exams are not sheets) and the student's work on them; null when the course is only in the profile."),
     last_exercise: z.object({ sheet_id: z.number(), exercise: z.number(), on: z.string(), days_ago: z.number() }).nullable(),
     weeks: z.object({ current: z.number().nullable(), covered: z.number().nullable(), behind: z.number().nullable() })
       .describe("Semester week, latest week covered by the lecture notes, and the gap."),
@@ -42,7 +49,7 @@ export default defineTool({
     "Overview of every course of the student at once: exam date and days left, real delay (last exercise worked, lecture weeks not covered " +
     "by the notes), hours still needed, risk, exam points per hour of work, and a 3-line plan for the day. Deterministic, from the student " +
     "profile, the exercise sheets and the recorded attempts; the estimation rules are returned with the result. day (YYYY-MM-DD) plans " +
-    "another day, e.g. tomorrow. Complements get_study_plan, which plans one course. Free of credits, read-only; part of the Pro plan.",
+    "another day, e.g. tomorrow. Complements get_study_plan, which plans one course. Free of credits, read-only; part of the method (Pro plan or lifetime access).",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "getSemesterOverview",

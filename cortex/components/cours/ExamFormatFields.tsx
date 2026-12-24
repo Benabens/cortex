@@ -9,6 +9,8 @@
  */
 
 import type { AnswerMode, DocumentRule } from "@/lib/exam-format";
+import { Field, Input, Select } from "@/components/ui/primitives";
+import { FormSection } from "@/components/cours/FormSection";
 import { useTranslations } from "use-intl/react";
 
 export type ExamFormatDraft = { kind: string; questionCount: string; durationMin: string; language: string; answerMode: string; documents: string };
@@ -17,7 +19,17 @@ export type DeclaredFormatDto = { kind: string; questionCount: number | null; du
 
 export const EMPTY_FORMAT: ExamFormatDraft = { kind: "", questionCount: "", durationMin: "", language: "", answerMode: "", documents: "" };
 
-const hasChoices = (kind: string) => kind === "qcm" || kind === "mixed";
+/** Types d'épreuve dont les questions ont des choix : on y compte des questions, ailleurs des exercices ou sujets. */
+export const hasChoices = (kind: string) => kind === "qcm" || kind === "mixed";
+
+export type FormatKindKey = "kindUnknown" | "kindQcm" | "kindExercises" | "kindMixed" | "kindComposite" | "kindEssay" | "kindOral";
+/** Libellé (clé `examFormat.*`) de chaque type d'épreuve déclarable. */
+export const FORMAT_KINDS: { value: string; key: FormatKindKey }[] = [
+  { value: "", key: "kindUnknown" }, { value: "qcm", key: "kindQcm" },
+  { value: "exercises", key: "kindExercises" }, { value: "mixed", key: "kindMixed" },
+  { value: "composite", key: "kindComposite" }, { value: "essay", key: "kindEssay" },
+  { value: "oral", key: "kindOral" },
+];
 
 export function formatDraftOf(f: DeclaredFormatDto | null | undefined): ExamFormatDraft {
   if (!f) return EMPTY_FORMAT;
@@ -42,22 +54,15 @@ export function formatPayload(d: ExamFormatDraft): DeclaredFormatDto | null {
   };
 }
 
+/** Les champs du format déclaré, en un groupe titré (« Format de l'épreuve ») : cf. `FormSection`. */
 export function ExamFormatFields({
   value,
   onChange,
-  fieldClass,
 }: {
   value: ExamFormatDraft;
   onChange: (next: ExamFormatDraft) => void;
-  fieldClass: string;
 }) {
   const t = useTranslations("examFormat");
-  const kinds = [
-    { value: "", label: t("kindUnknown") }, { value: "qcm", label: t("kindQcm") },
-    { value: "exercises", label: t("kindExercises") }, { value: "mixed", label: t("kindMixed") },
-    { value: "composite", label: t("kindComposite") }, { value: "essay", label: t("kindEssay") },
-    { value: "oral", label: t("kindOral") },
-  ];
   const answers: { value: "" | AnswerMode; label: string }[] = [
     { value: "", label: t("answerUnknown") }, { value: "single", label: t("answerSingle") },
     { value: "multiple", label: t("answerMultiple") }, { value: "mixed", label: t("answerMixed") },
@@ -76,20 +81,20 @@ export function ExamFormatFields({
   const choices = hasChoices(value.kind);
 
   return (
-    <fieldset className="flex flex-col gap-3">
-      <legend className="mb-1 text-[0.82rem] font-medium text-ink-2">{t("legend")}</legend>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[0.78rem] text-ink-3">{t("type")}</span>
-          <select value={value.kind} onChange={set("kind")} className={fieldClass}>
-            {kinds.map((k) => (
-              <option key={k.value} value={k.value}>{k.label}</option>
+    <FormSection title={t("legend")} note={t("hint")}>
+      <Field label={t("type")}>
+        {(control) => (
+          <Select {...control} value={value.kind} onChange={set("kind")}>
+            {FORMAT_KINDS.map((k) => (
+              <option key={k.value} value={k.value}>{t(k.key)}</option>
             ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[0.78rem] text-ink-3">{choices ? t("questionCount") : t("subjectCount")}</span>
-          <input
+          </Select>
+        )}
+      </Field>
+      <Field label={choices ? t("questionCount") : t("subjectCount")}>
+        {(control) => (
+          <Input
+            {...control}
             type="number"
             inputMode="numeric"
             min={1}
@@ -98,12 +103,14 @@ export function ExamFormatFields({
             onChange={set("questionCount")}
             disabled={!value.kind}
             placeholder={choices ? "20" : "4"}
-            className={fieldClass}
+            className="font-data"
           />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[0.78rem] text-ink-3">{t("duration")}</span>
-          <input
+        )}
+      </Field>
+      <Field label={t("duration")}>
+        {(control) => (
+          <Input
+            {...control}
             type="number"
             inputMode="numeric"
             min={5}
@@ -112,39 +119,39 @@ export function ExamFormatFields({
             onChange={set("durationMin")}
             disabled={!value.kind}
             placeholder="45"
-            className={fieldClass}
+            className="font-data"
           />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[0.78rem] text-ink-3">{t("language")}</span>
-          <select value={value.language} onChange={set("language")} disabled={!value.kind} className={fieldClass}>
+        )}
+      </Field>
+      <Field label={t("language")}>
+        {(control) => (
+          <Select {...control} value={value.language} onChange={set("language")} disabled={!value.kind}>
             {languages.map((l) => (
               <option key={l.value} value={l.value}>{l.label}</option>
             ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[0.78rem] text-ink-3">{t("documents")}</span>
-          <select value={value.documents} onChange={set("documents")} disabled={!value.kind} className={fieldClass}>
+          </Select>
+        )}
+      </Field>
+      <Field label={t("documents")}>
+        {(control) => (
+          <Select {...control} value={value.documents} onChange={set("documents")} disabled={!value.kind}>
             {documents.map((d) => (
               <option key={d.value} value={d.value}>{d.label}</option>
             ))}
-          </select>
-        </label>
-        {choices && (
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[0.78rem] text-ink-3">{t("answers")}</span>
-            <select value={value.answerMode} onChange={set("answerMode")} className={fieldClass}>
+          </Select>
+        )}
+      </Field>
+      {choices && (
+        <Field label={t("answers")}>
+          {(control) => (
+            <Select {...control} value={value.answerMode} onChange={set("answerMode")}>
               {answers.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
               ))}
-            </select>
-          </label>
-        )}
-      </div>
-      <p className="text-[0.76rem] leading-relaxed text-ink-3">
-        {t("hint")}
-      </p>
-    </fieldset>
+            </Select>
+          )}
+        </Field>
+      )}
+    </FormSection>
   );
 }

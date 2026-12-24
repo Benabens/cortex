@@ -3,8 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
+import { StatusLine } from "@/components/ui/Notice";
+import { Skeleton } from "@/components/ui/primitives";
 import { useTranslations } from "use-intl/react";
 import { useFmt } from "@/lib/i18n/use-fmt";
+import { figure, note, section, sectionHint, sectionTitle } from "./section";
 
 type App = { id: string; name: string | null; host: string | null; scopes: string[]; connectedAt: string; lastUsedAt: string | null };
 
@@ -52,29 +55,36 @@ export function ConnectedApps() {
   };
 
   return (
-    <section className="d2-card p-5 sm:p-6" aria-labelledby="apps-title">
-      <h2 id="apps-title" className="text-xl font-semibold text-ink-1">{t("title")}</h2>
-      <p className="mt-1 max-w-2xl text-[0.9rem] text-ink-2">
-        {t("description")} {" "}
-        <Link href="/compte/assistants" className="text-ink-1 underline underline-offset-4">{t("connect")}</Link>
-      </p>
-      {error && <p role="alert" className="mt-3 text-[0.85rem] text-[var(--error-ink)]">{error}</p>}
-      {!apps && !error && <div className="skeleton mt-4 h-20 rounded-xl" role="status" aria-label={t("loading")} aria-busy="true" />}
-      {apps && apps.length === 0 && <p className="mt-3 text-[0.88rem] text-ink-3">{t("empty")}</p>}
+    <section className={section} aria-labelledby="apps-title">
+      <div className="grid gap-1">
+        <h2 id="apps-title" className={sectionTitle}>{t("title")}</h2>
+        <p className={sectionHint}>
+          {t("description")} {" "}
+          <Link href="/compte/assistants" className="lnk">{t("connect")}</Link>
+        </p>
+      </div>
+      {error && <StatusLine tone="error">{error}</StatusLine>}
+      {!apps && !error && (
+        <div className="grid gap-2" role="status" aria-label={t("loading")} aria-busy="true">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      )}
+      {apps && apps.length === 0 && <p className="text-[0.8125rem] leading-[1.5] text-ink-3">{t("empty")}</p>}
       {apps && apps.length > 0 && (
-        <ul className="mt-4 flex flex-col gap-3">
+        <ul>
           {apps.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-2/40 px-4 py-4">
-              <div className="min-w-0">
-                <div className="text-[0.92rem] font-medium text-ink-1">
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line py-3">
+              <div className="grid min-w-0 gap-0.5">
+                <p className="text-[0.8125rem] font-medium leading-[1.4] text-ink-1">
                   {a.name ?? a.host ?? t("application")}
-                  {a.host && a.name && <span className="ml-2 text-[0.8rem] font-normal text-ink-3">{a.host}</span>}
-                </div>
-                <div className="mt-0.5 text-[0.8rem] text-ink-3">
+                  {a.host && a.name && <span className={`${figure} ml-2 font-normal text-ink-3`}>{a.host}</span>}
+                </p>
+                <p className={note}>
                   {t("meta", { access: accessLabel(a.scopes), connected: formatDate(a.connectedAt), used: a.lastUsedAt ? t("onDate", { date: formatDate(a.lastUsedAt) }) : t("never") })}
-                </div>
+                </p>
               </div>
-              <Button size="sm" variant="subtle" loading={busy === a.id} onClick={() => void revoke(a)} aria-label={t("revokeNamed", { name: a.name ?? a.host ?? t("theApplication") })}>
+              <Button size="sm" variant="danger" loading={busy === a.id} onClick={() => void revoke(a)} aria-label={t("revokeNamed", { name: a.name ?? a.host ?? t("theApplication") })}>
                 {t("revoke")}
               </Button>
             </li>

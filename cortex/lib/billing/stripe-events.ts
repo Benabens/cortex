@@ -10,6 +10,7 @@ import {
 } from "./credits";
 import { linkInvoicePaymentIntent, recordDispute, recordPayment, recordRefund } from "./revenue";
 import { dropReceipt, queueReceipt } from "./receipts";
+import { entitlementOfPayment, grantEntitlement, revokeEntitlement } from "./entitlements";
 
 /**
  * TRAITEMENT DES ÉVÉNEMENTS STRIPE (webhook). Séparé de la route pour être
@@ -21,7 +22,10 @@ import { dropReceipt, queueReceipt } from "./receipts";
  *    25/11/2026, SUBSCRIPTION_MONTHLY_CREDITS ; non reportables, attribués par facture payée :
  *    l'annuel reçoit ses crédits du mois par recharge paresseuse) ;
  *  - cortex_credits_40 / cortex_credits_10 → packs uniques de 40 et de 10 crédits, permanents
- *    (même prix du crédit, 0,90 €).
+ *    (même prix du crédit, 0,90 €) ;
+ *  - cortex_methode_lifetime → la méthode en achat unique (16/12/2026) : un DROIT à vie
+ *    (lib/billing/entitlements), aucun crédit. Payée → accordée une fois (unicité en base) ;
+ *    remboursée en entier ou contestée → retirée ; remboursement partiel → gardée.
  *
  * IDEMPOTENCE, trois remparts : `processed_events` (event.id) ; la référence
  * de l'objet métier (`stripe:cs:<session>` pour un pack, `stripe_invoices`
@@ -72,7 +76,7 @@ export function creditsCentiForAmount(amountCents: number): number {
 
 /** Accès Stripe injecté par la route (testable sans réseau). */
 export type StripeLookup = {
-  sessionByPaymentIntent(paymentIntent: string): Promise<{ id: string; userId: string | null; credits: number | null } | null>;
+  sessionByPaymentIntent(paymentIntent: string): Promise<{ id: string; userId: string | null; credits: number | null; plan?: string | null } | null>;
   /** Format récent : la facture ne porte plus le prix, seulement son id → lookup_key via le cache des prix. */
   lookupKeyOfPrice?(priceId: string): Promise<string | null>;
   /** Format récent : la charge ne porte plus `invoice` → facture retrouvée par payment_intent (InvoicePayments). */
@@ -82,8 +86,12 @@ export type StripeLookup = {
 };
 export type HandleOptions = { lookup?: StripeLookup };
 
-export type PlanKey = "pro_monthly" | "pro_yearly" | "credits_40" | "credits_10";
-export type PlanSpec = { lookupKey: string; mode: "subscription" | "payment"; credits?: number; label: string };
+export type PlanKey = "pro_monthly" | "pro_yearly" | "credits_40" | "credits_10" | "methode_lifetime";
+export type PlanSpec = {
+  lookupKey: string; mode: "subscription" | "payment"; credits?: number; label: string;
+  /** Variable d'environnement qui, posée, donne directement l'id du prix (secours au lookup_key). */
+  priceEnv?: string;
+};
 
 export const PLANS: Record<PlanKey, PlanSpec> = {
   pro_monthly: { lookupKey: "cortex_pro_monthly", mode: "subscription", label: "Pro mensuel" },
@@ -91,6 +99,9 @@ export const PLANS: Record<PlanKey, PlanSpec> = {
   // Pack de 40 (36 €, 25/11/2026) : un examen blanc complet coûtait alors 30 crédits (12 depuis le 07/12/2026).
   credits_40: { lookupKey: "cortex_credits_40", mode: "payment", credits: 40, label: "Pack de 40 crédits" },
   credits_10: { lookupKey: "cortex_credits_10", mode: "payment", credits: 10, label: "Pack de 10 crédits" },
+  // La méthode en achat unique (16/12/2026) : accès à vie, SANS crédits (lib/billing/entitlements). Le
+  // montant vit dans Stripe ; STRIPE_PRICE_METHODE (id de prix) prime sur le lookup_key s'il est posé.
+  methode_lifetime: { lookupKey: "cortex_methode_lifetime", mode: "payment", label: "La méthode (accès à vie)", priceEnv: "STRIPE_PRICE_METHODE" },
 };
 
 /**
@@ -409,6 +420,8 @@ async function onCheckout(s: Stripe.Checkout.Session, eventId: string, at: strin
     return { ok: true, action: "subscription-linked" };
   }
 
+  if (plan === "methode_lifetime") return onMethodeCheckout(s, userId, at, livemode, lookup);
+
   // Pack : crédité seulement si de l'argent a RÉELLEMENT été encaissé — moyen
   // différé → async_payment_succeeded ; session gratuite (no_payment_required,
   // coupon 100 %, montant 0) → pas de crédit, SAUF code promo de la liste
@@ -693,6 +706,8 @@ async function reverseInvoice(invoice: InvoiceRow, paymentIntent: string, why: s
 /** Reprise des crédits d'un paiement remboursé/contesté — pack OU facture d'abonnement, une seule fois. */
 async function reverseByPaymentIntent(paymentIntent: string | null, why: string, ctx: ReversalContext = {}): Promise<HandleResult> {
   if (!paymentIntent) return { ok: true, action: "reversal", reversed: false, error: "payment_intent absent" };
+  const methode = await reverseMethode(paymentIntent, why, ctx);
+  if (methode) return methode;
   const ref = `stripe:reversal:${paymentIntent}`;
   const purchase = await authGet<{ user_id: string; credits_centi: number }>(
     `SELECT user_id, credits_centi FROM stripe_purchases WHERE payment_intent = ?`, paymentIntent,
@@ -755,6 +770,8 @@ async function reverseByPaymentIntent(paymentIntent: string | null, why: string,
     let session: Awaited<ReturnType<StripeLookup["sessionByPaymentIntent"]>> = null;
     try { session = await ctx.lookup.sessionByPaymentIntent(paymentIntent); }
     catch (e) { throw new Error(`Stripe injoignable pour retrouver la session de ${paymentIntent} — retry (${String(e).slice(0, 120)})`); }
+    // Achat de la méthode pas encore arrivé (litige dont la charge n'est pas dépliée) : retrait mémorisé.
+    if (session?.plan === "methode_lifetime") return memorizeMethodeReversal(paymentIntent, why, ctx);
     if (session?.userId && session.credits) {
       const centi = toCenti(session.credits);
       await authRun(
@@ -790,4 +807,99 @@ async function reverseByPaymentIntent(paymentIntent: string | null, why: string,
   );
   log("error", "stripe.reversal_unresolved", { paymentIntent, why, amountCents: ctx.amountCents ?? null });
   return { ok: true, action: "reversal-orphaned", reversed: false, error: `paiement inconnu (${paymentIntent}) : reprise mémorisée, à contrôler dans Stripe` };
+}
+
+// ─────────────────── la méthode en achat unique (16/12/2026) ───────────────────
+
+/**
+ * Checkout de la méthode à vie : droit accordé seulement si de l'argent a RÉELLEMENT été encaissé
+ * (pas de code promo à 0 € : un droit à vie ne s'offre qu'à la main, source `grant`). Droit, montant
+ * encaissé et reçu dans UNE transaction ; l'unicité (user_id, kind) et la session (`stripe_ref`)
+ * rendent completed + async_payment_succeeded, ou un rejeu, sans effet. Aucun crédit.
+ */
+async function onMethodeCheckout(s: Stripe.Checkout.Session, userId: string | null, at: string | null, livemode: boolean, lookup?: StripeLookup): Promise<HandleResult> {
+  const amount = s.amount_total == null ? null : Number(s.amount_total);
+  if (s.payment_status !== "paid" || !(amount != null && amount > 0)) {
+    if (s.payment_status === "no_payment_required" || amount === 0) log("warn", "stripe.free_session_ignored", { session: s.id, status: s.payment_status, amount });
+    return { ok: true, action: "methode-unpaid", credited: false };
+  }
+  if (!userId) return { ok: false, action: "methode", error: "cortexUserId manquant" };
+  const pi = idOf(s.payment_intent);
+  // L'argent encaissé est compté et reçu PAR SESSION, que le droit soit neuf ou non : un compte qui
+  // paie deux fois (deux onglets avant la garde 409, ou après un accès accordé à la main) a payé.
+  const paidBefore = !!(await authGet<{ source_id: string }>(`SELECT source_id FROM stripe_payments WHERE source_id = ?`, s.id));
+  const fee = paidBefore ? null : await realFeeCents(lookup, pi);
+  const granted = await authTx(async (tx) => {
+    const fresh = await grantEntitlement({ userId, kind: "methode", source: "purchase", stripeRef: s.id, paymentIntent: pi }, tx);
+    if (!paidBefore) {
+      await recordPayment({
+        sourceId: s.id, kind: "pack", paymentIntent: pi, userId, currency: s.currency ?? "eur", amountCents: amount,
+        taxCents: Number(s.total_details?.amount_tax ?? 0), feeCents: fee, livemode, paidAt: at,
+      }, tx);
+      await queueReceipt({ sourceId: s.id, kind: "pack", userId, invoiceId: idOf(s.invoice), plan: "methode_lifetime" }, tx);
+    }
+    return fresh;
+  });
+  const receipt = paidBefore ? {} : { receipt: s.id };
+  if (!granted) {
+    // Payé alors que le droit était déjà là : à rembourser (aucun droit en plus), signalé fort.
+    if (!paidBefore) log("error", "stripe.methode_paid_twice", { session: s.id, paymentIntent: pi });
+    return { ok: true, action: "methode-already", credited: false, ...receipt };
+  }
+  // Un remboursement total ou un litige arrivé AVANT l'achat attendait ce moment.
+  if (pi) {
+    const orphan = await authGet<{ why: string; amount_cents: number | null }>(`SELECT why, amount_cents FROM stripe_orphan_reversals WHERE payment_intent = ?`, pi);
+    if (orphan) {
+      await authRun(`DELETE FROM stripe_orphan_reversals WHERE payment_intent = ?`, pi);
+      // Partiel : le droit reste (comme un remboursement partiel reçu après l'achat).
+      if (orphan.amount_cents == null || Number(orphan.amount_cents) >= amount) {
+        await revokeEntitlement({ paymentIntent: pi, why: `${orphan.why} (reçu avant l'achat)` });
+        await dropReceipt(s.id);
+        return { ok: true, action: "methode-granted-then-revoked", credited: false, reversed: true };
+      }
+    }
+  }
+  void trackLoopsEvent({ userId }, "purchase", { kind: "methode", plan: "methode_lifetime" }).catch(() => {});
+  trackServerEvent("methode_purchased", userId, { plan: "methode_lifetime" });
+  return { ok: true, action: "methode-granted", credited: false, ...receipt };
+}
+
+/**
+ * Remboursement ou litige d'un achat de la méthode : null si le paiement n'en est pas un (le
+ * reste de la reprise s'applique). Remboursement TOTAL (cumul) ou litige → droit retiré ; partiel
+ * → gardé (geste commercial). Achat pas encore arrivé chez nous → reprise mémorisée, appliquée à
+ * son arrivée — jamais convertie en crédits repris.
+ */
+async function reverseMethode(paymentIntent: string, why: string, ctx: ReversalContext): Promise<HandleResult | null> {
+  const known = await entitlementOfPayment(paymentIntent);
+  if (!known && ctx.metadata?.plan !== "methode_lifetime") return null;
+  if (!known && metaForeign(ctx.metadata)) return null;
+  if (!known && (await authGet<{ source_id: string }>(`SELECT source_id FROM stripe_payments WHERE payment_intent = ?`, paymentIntent))) {
+    // Second paiement d'un compte qui avait déjà la méthode : le rembourser ne retire rien.
+    return { ok: true, action: "methode-extra-payment-reversed", reversed: false };
+  }
+  if (!known) return memorizeMethodeReversal(paymentIntent, why, ctx);
+  const partial = !!(ctx.amountCents && ctx.totalCents && ctx.amountCents < ctx.totalCents);
+  if (partial) return { ok: true, action: "methode-partial-refund", reversed: false };
+  if (known.revoked) return { ok: true, action: "methode-already-revoked", reversed: false };
+  const revoked = await revokeEntitlement({ paymentIntent, why });
+  return { ok: true, action: revoked ? "methode-revoked" : "methode-already-revoked", reversed: revoked };
+}
+
+/** Retrait d'un achat de la méthode pas encore arrivé chez nous : appliqué à son arrivée (onMethodeCheckout). */
+async function memorizeMethodeReversal(paymentIntent: string, why: string, ctx: ReversalContext): Promise<HandleResult> {
+  // Montant gardé seulement pour un remboursement partiel ; null = total (ou litige). Plusieurs
+  // remboursements avant l'achat : le montant remboursé est cumulé chez Stripe, on garde le plus grand,
+  // et un total (ou un litige) l'emporte sur un partiel déjà mémorisé.
+  await authRun(
+    `INSERT INTO stripe_orphan_reversals (payment_intent, why, amount_cents, created_at) VALUES (?,?,?,?)
+     ON CONFLICT (payment_intent) DO UPDATE SET
+       amount_cents = CASE WHEN stripe_orphan_reversals.amount_cents IS NULL OR excluded.amount_cents IS NULL THEN NULL
+                           WHEN excluded.amount_cents > stripe_orphan_reversals.amount_cents THEN excluded.amount_cents
+                           ELSE stripe_orphan_reversals.amount_cents END,
+       why = CASE WHEN excluded.amount_cents IS NULL AND stripe_orphan_reversals.amount_cents IS NOT NULL THEN excluded.why ELSE stripe_orphan_reversals.why END`,
+    paymentIntent, why, ctx.totalCents && ctx.amountCents && ctx.amountCents < ctx.totalCents ? ctx.amountCents : null, nowStr(),
+  );
+  log("error", "stripe.reversal_unresolved", { paymentIntent, why, amountCents: ctx.amountCents ?? null, plan: "methode_lifetime" });
+  return { ok: true, action: "reversal-orphaned", reversed: false, error: `achat de la méthode inconnu (${paymentIntent}) : retrait mémorisé` };
 }

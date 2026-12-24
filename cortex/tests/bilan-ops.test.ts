@@ -32,6 +32,10 @@ process.env.JOB_SPEND_CAP_USD_PER_CREDIT = "0.9";
 process.env.LLM_PROVIDER = "claude-code";
 process.env.CORTEX_CLAUDE_BIN = "/usr/bin/false";
 delete process.env.CORTEX_USER;
+// Le disque est simulé (setStatfsForTests) : le seuil d'alerte du volume doit être celui par
+// défaut, quel que soit le disque de la machine (scripts/ci-local.sh l'abaisse à 1 % quand le
+// Mac a moins de 12 % libres, ce qui rendait l'alerte « 12 % libres » muette).
+delete process.env.STORAGE_MIN_FREE_PERCENT;
 
 const ALICE = "alice.fictive@exemple.test";
 const BOB = "bob.fictif@exemple.test";
