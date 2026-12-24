@@ -1084,6 +1084,7 @@
   "mcpTools": {
     "getAccountStatus": "Lit ton solde de crédits, les coûts et tes limites du jour.",
     "recordAttempt": "Note un exercice que ton assistant a corrigé lui-même, et l'erreur à retenir.",
+    "markSheetsDone": "Déclare faites des séries (ou des exercices) d'avant Cortex, pour que le plan ne les propose plus, sans aucune note ; ou annule la déclaration.",
     "skipExercise": "Saute un exercice d'une série (un bonus par exemple) pour qu'il ne la bloque plus, ou le remet à faire.",
     "reportQuestion": "Signale une question générée fausse, hors programme, en double ou ambiguë.",
     "getWeakPoints": "Lit tes points faibles, du plus grave au moins grave.",
@@ -2322,7 +2323,8 @@
       "next_sheet": "prochaine feuille, {title} : la préparer, puis l’exercice {n}.",
       "continue_sheet": "feuille {title} en cours, exercice {n} ({done, plural, one {# tenté} other {# tentés}} sur {total}{skipped, plural, =0 {} one {, # sauté} other {, # sautés}}).",
       "redo_missed": "{n, plural, one {refaire l’exercice raté sans le corrigé.} other {refaire les # exercices ratés sans le corrigé.}}",
-      "past_exams": "feuilles faites : s’entraîner sur les annales (examen blanc)."
+      "past_exams": "feuilles faites : s’entraîner sur les annales (examen blanc).",
+      "past_exams_named": "feuilles faites : s’entraîner sur l’annale {title}, puis un examen blanc."
     },
     "rulesToggle": "Comment ces chiffres sont calculés",
     "rules": "Heures restantes : feuilles pas encore finies × {h} h (une feuille est finie quand tous ses exercices ont été tentés ou sautés, et la suivante s’ouvre alors). Poids / h : crédits de la matière ÷ heures de toutes ses feuilles (0 quand tout est fait) ; à risque égal, la matière qui rapporte le plus par heure passe devant. Risque : les heures restantes face à ta disponibilité d’ici l’examen (ta fiche), partagée entre les matières encore à passer ; au-delà de 100 % élevé, de 70 % moyen. Sans date d’examen ni disponibilité, le risque reste inconnu.",
@@ -2357,13 +2359,14 @@
     "listLabel": "Séries du cours",
     "finished": "finie",
     "optionFinished": "{title} (finie)",
-    "summary": "{attempted, plural, =0 {aucun exercice tenté} one {# exercice tenté} other {# exercices tentés}} · {skipped, plural, =0 {aucun sauté} one {# sauté} other {# sautés}} · {todo, plural, =0 {rien à faire} one {# à faire} other {# à faire}}",
-    "skipHint": "La série est finie quand chacun de ses exercices est tenté ou sauté. Un exercice déjà tenté compte comme tenté.",
+    "summary": "{attempted, plural, =0 {aucun exercice tenté} one {# exercice tenté} other {# exercices tentés}}{done_before, plural, =0 {} one { · # fait avant Cortex} other { · # faits avant Cortex}} · {skipped, plural, =0 {aucun sauté} one {# sauté} other {# sautés}} · {todo, plural, =0 {rien à faire} one {# à faire} other {# à faire}}",
+    "skipHint": "La série est finie quand chacun de ses exercices est tenté, fait avant Cortex ou sauté. Un exercice déjà tenté compte comme tenté.",
     "proHint": "Sauter un exercice fait partie de la méthode Cortex, comprise dans l’offre Pro. Ton travail reste lisible ici.",
     "proCta": "Voir l’offre Pro",
     "status": {
       "todo": "à faire",
       "attempted": "tenté",
+      "done_before": "fait avant Cortex",
       "skipped": "sauté"
     },
     "skip": "Sauter",

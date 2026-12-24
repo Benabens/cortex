@@ -4,6 +4,7 @@ import { q } from "@/db/q";
 import { authAll, authGet } from "@/db/auth-store";
 import { examsDir } from "@/lib/paths";
 import type { BenchItem, BenchRun, PdfCheck } from "./types";
+import { corpusOrderBy } from "@/lib/corpus-order";
 
 /**
  * LECTURE D'UN RUN EN BASE (scripts/bench) — dans le contexte du cours (runWithCourse) :
@@ -29,7 +30,7 @@ export async function readPlan(): Promise<BenchRun["plan"]> {
   if (!chapters.length) {
     const { EXAM_SOURCE_TYPES } = await import("@/lib/exam-format");
     const exam = new Set<string>(EXAM_SOURCE_TYPES);
-    const sources = (await q.all<{ id: number; type: string; title: string }>(`SELECT id, type, title FROM sources ORDER BY id`).catch(() => [])).filter((s) => !exam.has(s.type));
+    const sources = (await q.all<{ id: number; type: string; title: string }>(`SELECT id, type, title FROM sources ORDER BY ${await corpusOrderBy({ sources: "" })}`).catch(() => [])).filter((s) => !exam.has(s.type));
     return { basis: "sources", chapters: sources.map((s, i) => ({ id: SOURCE_CHAPTER + Number(s.id), seq: i + 1, title: s.title })), topicChapter: {} };
   }
   return {

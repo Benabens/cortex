@@ -8,7 +8,7 @@ const output = z.object({
   course: courseRef,
   sheet: sheetRef,
   exercise: z.number(),
-  status: z.enum(["todo", "attempted", "skipped"]).describe("The exercise's state now: skipped, todo (unskipped), or attempted (an attempt is recorded: the work done counts, whatever the mark)."),
+  status: z.enum(["todo", "attempted", "done_before", "skipped"]).describe("The exercise's state now: skipped, todo (unskipped), attempted (an attempt is recorded: the work done counts, whatever the mark), or done_before (declared done before Cortex: it stays done, whatever the mark)."),
 });
 
 /**
@@ -46,5 +46,7 @@ export default defineTool({
     ? `Exercise ${o.exercise} of “${o.sheet.title}” skipped: it no longer holds the sheet back and does not count as done.`
     : o.status === "todo"
       ? `Exercise ${o.exercise} of “${o.sheet.title}” is to do again.`
-      : `Exercise ${o.exercise} of “${o.sheet.title}” already has an attempt: it counts as attempted.`,
+      : o.status === "done_before"
+        ? `Exercise ${o.exercise} of “${o.sheet.title}” is declared done before Cortex: it counts as done.`
+        : `Exercise ${o.exercise} of “${o.sheet.title}” already has an attempt: it counts as attempted.`,
 });

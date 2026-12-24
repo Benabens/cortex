@@ -8,6 +8,9 @@ import path from "node:path";
 
 export async function newCourse(name: string): Promise<{ id: string; refsDir: string; contentRoot: string }> {
   delete process.env.CORTEX_USER;
+  // Tous les fichiers de test partagent la même base : sans cela, la limite de 20 cours par
+  // compte finit par refuser le cours d'un fichier lancé tard (dépend de l'ordre, pas du code).
+  process.env.MAX_COURSES_PER_USER ??= "unlimited";
   const { ensureCoursesLoaded, reloadCourses, coursePaths } = await import("../../lib/courses");
   await ensureCoursesLoaded();
   const { buildCourseRow } = await import("../../lib/course-create");

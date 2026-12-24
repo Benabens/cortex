@@ -98,7 +98,11 @@ function postgresLib(): typeof import("postgres") {
 }
 
 const pgPools = new Map<string, PostgresSql>();
-const bootstrapped = new Set<string>();
+/**
+ * Amorce de chaque schéma, en cours ou réussie (cf. ensureTenant). Retirer l'entrée suffit à
+ * l'oublier, même en cours : elle ne se réinscrit jamais elle-même.
+ */
+const bootstraps = new Map<string, Promise<void>>();
 
 /** Nombre max de pools tenant gardés vivants (1 pool = jusqu'à PG_POOL_MAX
  *  connexions). Au-delà, le plus anciennement utilisé est fermé : sans cette
@@ -122,7 +126,7 @@ function poolFor(schema: string): PostgresSql {
     });
     pgPools.set(schema, pool);
     // Éviction LRU (Map = ordre d'insertion) au-delà du plafond. On NE retire
-    // PAS le schéma de `bootstrapped` : le DDL a bien été appliqué et il le
+    // PAS le schéma de `bootstraps` : le DDL a bien été appliqué et il le
     // reste — le rejouer à chaque va-et-vient rendrait un balayage périodique
     // très coûteux. `end({timeout})` laisse les requêtes en vol se terminer.
     while (pgPools.size > maxPools()) {
@@ -370,55 +374,73 @@ export function forgetTenant(userId: string, courseId: string): void {
   const key = `${userId}\u0000${courseId}`;
   const name = schemaByTenant.get(key);
   schemaByTenant.delete(key);
-  if (name) bootstrapped.delete(name);
+  if (name) bootstraps.delete(name);
 }
 
-/** CREATE SCHEMA + schéma applicatif complet, une fois par tenant et par process. */
+/** CREATE SCHEMA + schéma applicatif complet, registre et contenu de départ. Idempotent. */
+async function applyTenantSchema(target: TenantExec, schema: string): Promise<void> {
+  await target.exec(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+  // PGlite : le SET search_path a pu précéder la création → re-force.
+  if (isPglite()) _pgliteSchema = null;
+  for (const stmt of allDdl("postgres")) await target.exec(stmt);
+  // Recherche plein-texte : équivalent PG de fts_items (cf. lib/search.ts).
+  await target.exec(
+    `CREATE INDEX IF NOT EXISTS items_search_idx ON items USING GIN (to_tsvector('simple', coalesce(text_norm, '')))`
+  );
+  // Registre GLOBAL des tenants (schéma public) : permet au boot de prod de
+  // re-migrer/réconcilier tous les tenants connus (le nom de schéma seul ne
+  // suffit pas — pgIdent tronque user/cours). Best-effort : jamais bloquant.
+  try {
+    await target.exec(
+      `CREATE TABLE IF NOT EXISTS public.tenants (
+        user_id text NOT NULL, course text NOT NULL,
+        schema_name text NOT NULL, last_seen text NOT NULL,
+        PRIMARY KEY (user_id, course))`
+    );
+    await target.query(
+      `INSERT INTO public.tenants (user_id, course, schema_name, last_seen) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, course) DO UPDATE SET last_seen = EXCLUDED.last_seen`,
+      [currentUser(), currentCourse(), schema, new Date().toISOString().slice(0, 19).replace("T", " ")]
+    );
+  } catch {
+    // registre indisponible (ex. course/context hors chaîne) — le tenant reste fonctionnel
+  }
+  try { await hydrateFromSeedTenant(target, schema); } catch { /* best-effort */ }
+}
+
+/** Applique le schéma du tenant, un seul process ou bundle à la fois. Appelé par ensureTenant seulement. */
+async function bootstrapTenant(ex: TenantExec, schema: string): Promise<void> {
+  if (isPglite()) {
+    await applyTenantSchema(ex, schema);
+  } else {
+    // `CREATE TABLE IF NOT EXISTS` n'est pas sûr face à deux transactions
+    // concurrentes sur une table encore absente (collision pg_type). Le lock
+    // transactionnel fonctionne aussi entre bundles/process Next distincts.
+    await ex.begin(async (tx) => {
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`cortex-tenant:${schema}`]);
+      await applyTenantSchema(tx, schema);
+    });
+  }
+}
+
+/**
+ * Amorce le tenant une fois par process ; les appels simultanés partagent la MÊME promesse. Chacun
+ * rejouait la DDL à son tour : une rejouée pendant qu'un premier appel servi avait ouvert sa
+ * transaction attendait son verrou (CREATE INDEX), et cette transaction pouvait attendre dans Node
+ * une requête encore en file derrière la DDL — cycle invisible pour Postgres, blocage sans fin
+ * (cours neuf, 14/12/2026). Un échec est rendu à tous ceux qui attendent, puis oublié : l'appel
+ * suivant réessaie.
+ */
 async function ensureTenant(schema: string): Promise<TenantExec> {
   const ex = rawExec(schema);
-  if (!bootstrapped.has(schema)) {
-    const bootstrap = async (target: TenantExec) => {
-      await target.exec(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
-      // PGlite : le SET search_path a pu précéder la création → re-force.
-      if (isPglite()) _pgliteSchema = null;
-      for (const stmt of allDdl("postgres")) await target.exec(stmt);
-      // Recherche plein-texte : équivalent PG de fts_items (cf. lib/search.ts).
-      await target.exec(
-        `CREATE INDEX IF NOT EXISTS items_search_idx ON items USING GIN (to_tsvector('simple', coalesce(text_norm, '')))`
-      );
-      // Registre GLOBAL des tenants (schéma public) : permet au boot de prod de
-      // re-migrer/réconcilier tous les tenants connus (le nom de schéma seul ne
-      // suffit pas — pgIdent tronque user/cours). Best-effort : jamais bloquant.
-      try {
-        await target.exec(
-          `CREATE TABLE IF NOT EXISTS public.tenants (
-            user_id text NOT NULL, course text NOT NULL,
-            schema_name text NOT NULL, last_seen text NOT NULL,
-            PRIMARY KEY (user_id, course))`
-        );
-        await target.query(
-          `INSERT INTO public.tenants (user_id, course, schema_name, last_seen) VALUES ($1, $2, $3, $4)
-           ON CONFLICT (user_id, course) DO UPDATE SET last_seen = EXCLUDED.last_seen`,
-          [currentUser(), currentCourse(), schema, new Date().toISOString().slice(0, 19).replace("T", " ")]
-        );
-      } catch {
-        // registre indisponible (ex. course/context hors chaîne) — le tenant reste fonctionnel
-      }
-      try { await hydrateFromSeedTenant(target, schema); } catch { /* best-effort */ }
-    };
-    if (isPglite()) {
-      await bootstrap(ex);
-    } else {
-      // `CREATE TABLE IF NOT EXISTS` n'est pas sûr face à deux transactions
-      // concurrentes sur une table encore absente (collision pg_type). Le lock
-      // transactionnel fonctionne aussi entre bundles/process Next distincts.
-      await ex.begin(async (tx) => {
-        await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`cortex-tenant:${schema}`]);
-        await bootstrap(tx);
-      });
-    }
-    bootstrapped.add(schema);
+  let ready = bootstraps.get(schema);
+  if (!ready) {
+    const started = bootstrapTenant(ex, schema);
+    bootstraps.set(schema, started);
+    started.catch(() => { if (bootstraps.get(schema) === started) bootstraps.delete(schema); });
+    ready = started;
   }
+  await ready;
   return ex;
 }
 
@@ -540,7 +562,7 @@ export async function pglitePublicQuery(text: string, params: SqlParam[]): Promi
 export async function closePostgres(): Promise<void> {
   for (const pool of pgPools.values()) await pool.end({ timeout: 2 });
   pgPools.clear();
-  bootstrapped.clear();
+  bootstraps.clear();
   // Le pool du store d'auth (schéma public) vit dans driver-postgres-auth : sans
   // sa fermeture, un processus de test ne rend jamais la main.
   try {

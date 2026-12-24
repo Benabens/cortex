@@ -144,7 +144,7 @@ const HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHi
 
 test("annotations : chaque outil a un titre et les quatre indications EXPLICITES, cohérentes avec ce qu'il fait", async () => {
   const { TOOLS } = await import("../lib/mcp/registry");
-  assert.equal(TOOLS.length, 37);
+  assert.equal(TOOLS.length, 38);
   for (const t of TOOLS) {
     const a = t.annotations as Record<string, unknown>;
     assert.ok(t.title && t.title.length <= 60, `${t.name} : titre`);
@@ -173,6 +173,8 @@ test("annotations : chaque outil a un titre et les quatre indications EXPLICITES
   assert.equal(byName.record_attempt.destructiveHint, false, "ajout pur : une tentative de plus");
   assert.equal(byName.skip_exercise.destructiveHint, false, "pose ou retire une marque, sans rien perdre : skip=false la défait");
   assert.equal(byName.skip_exercise.idempotentHint, true);
+  assert.equal(byName.mark_sheets_done.destructiveHint, false, "pose ou retire des déclarations, sans rien perdre : undo=true les défait");
+  assert.equal(byName.mark_sheets_done.idempotentHint, true);
   assert.equal(byName.update_course.destructiveHint, true, "remplace ou efface le nom, le code, la date, le format");
   assert.equal(byName.update_course.idempotentHint, true);
 });

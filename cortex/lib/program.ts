@@ -13,6 +13,7 @@ import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { COURSE_MATTER_RULE } from "@/lib/course-grounding";
 import { courseLanguageName } from "@/lib/exam-format";
 import { courseMatter, excludedSourceIds, readableTitle } from "@/lib/source-scope";
+import { corpusOrderBy } from "@/lib/corpus-order";
 
 export { courseOrderKey };
 
@@ -130,7 +131,7 @@ async function gatherForBlueprint() {
     try {
       rows = (await q.all<{ sid: number; text: string; title: string }>(
         `SELECT s.id sid, i.text text, s.title title FROM items i JOIN sources s ON s.id = i.source_id
-           WHERE s.type IN (${ph}) ORDER BY s.recency_weight DESC, s.id`,
+           WHERE s.type IN (${ph}) ORDER BY s.recency_weight DESC, ${await corpusOrderBy({ sources: "s", items: "i" })}`,
         ...types
       )).filter((r) => !excluded.has(Number(r.sid)));
     } catch {}
@@ -153,7 +154,7 @@ async function gatherForBlueprint() {
     try {
       rows = await q.all<{ sid: number; text: string; title: string }>(
         `SELECT s.id sid, i.text text, s.title title FROM items i JOIN sources s ON s.id = i.source_id
-           WHERE s.type IN (${ph}) ORDER BY s.recency_weight DESC, s.id, i.id`,
+           WHERE s.type IN (${ph}) ORDER BY s.recency_weight DESC, ${await corpusOrderBy({ sources: "s", items: "i" })}`,
         ...types
       );
       // Ni une source exclue, ni une page qui présente le cours (enseignants, grille d'évaluation).
@@ -246,7 +247,7 @@ export type AnalyzeResult = { count: number; topics: TopicView[] };
  */
 async function emptyCorpusReason(): Promise<string> {
   const unread = await q.all<{ title: string }>(
-    `SELECT s.title FROM sources s WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.source_id = s.id AND length(i.text) > 3) ORDER BY s.id LIMIT 5`,
+    `SELECT s.title FROM sources s WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.source_id = s.id AND length(i.text) > 3) ORDER BY ${await corpusOrderBy({ sources: "s" })} LIMIT 5`,
   ).catch(() => []);
   if (unread.length) {
     return `Aucun texte lisible dans les supports du cours (${unread.map((u) => u.title).join(", ")}) : ce sont sans doute des PDF scannés ou des images, que Cortex ne sait pas encore lire. Dépose une version avec du texte (PDF exporté depuis le logiciel, DOCX, notes), puis relance la préparation.`;

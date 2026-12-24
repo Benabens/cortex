@@ -40,6 +40,7 @@ import { dominantCause, shortfallCauseOf, type ShortfallCause } from "@/lib/shor
 import { selfContainedLines } from "@/lib/self-contained";
 import { numberSubquestions } from "@/lib/subq-numbers";
 import { qcmCheckpointKey, readQcmCheckpoint, withFigurePresent, type QcmBatchState, type QcmCheckpoint, type QcmCheckpointStore, type QcmMissingState, type QcmPlan, type QcmReserveState } from "@/lib/qcm-checkpoint";
+import { corpusOrderBy } from "@/lib/corpus-order";
 
 /**
  * ARCHITECTE QCM (générique). Génère des QCM de haut niveau au format détecté :
@@ -558,7 +559,7 @@ export async function officialExamples(max = 3, cap = 700): Promise<{ src: strin
   for (const e of stored?.examples ?? []) out.push({ src: "exemple officiel", text: e.slice(0, cap) });
   try {
     const rows = await q.all<{ src: string; text: string }>(
-      `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type = 'sample_questions' ORDER BY s.id, i.id LIMIT ?`, max,
+      `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type = 'sample_questions' ORDER BY ${await corpusOrderBy({ sources: "s", items: "i" })} LIMIT ?`, max,
     );
     for (const r of rows) out.push({ src: r.src, text: r.text.slice(0, cap) });
   } catch {}

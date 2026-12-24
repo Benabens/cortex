@@ -11,6 +11,7 @@ import { apiPost, useCourse, useJob } from "@/lib/ux/api";
 import { useShowJob } from "@/components/generation/useShowJob";
 import { corpusLabel, extOf, type SourcesResp, type SourceExam } from "@/lib/ux/sources";
 import { cn } from "@/lib/ux/cn";
+import { examKind } from "@/lib/exam-names";
 import { readableName } from "@/lib/ux/file-name";
 import { apiDelete } from "@/lib/ux/write";
 import { OnComputerBadge } from "@/components/sources/OriginalsNotes";
@@ -61,7 +62,7 @@ export function useReindex(refetch: () => void): Reindex {
 /** Type et année d'une annale devinés du titre, à corriger par l'étudiant. */
 function guessExam(title: string): { kind: ExamKind; year: number | null } {
   const year = title.match(/\b(19|20)\d{2}\b/)?.[0];
-  return { kind: /midterm|partiel|mid-?term|interm/i.test(title) ? "midterm" : "final", year: year ? Number(year) : null };
+  return { kind: examKind(title) ?? "final", year: year ? Number(year) : null };
 }
 
 // Action d'une ligne : la taille « sm » des boutons du kit (32 px à la souris, 44 px au doigt),

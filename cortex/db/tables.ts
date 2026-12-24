@@ -53,6 +53,9 @@ export const TABLES: TableSpec[] = [
       { name: "year", type: "int" },
       { name: "recency_weight", type: "real", nn: true, def: 1 },
       { name: "ingested_at", type: "text", def: now },
+      // Position dans le corpus (ordre de l'ingestion) : les identifiants restent stables, ils ne disent
+      // plus l'ordre du cours (lib/corpus-sync, corpusOrder). null = ligne d'avant la colonne.
+      { name: "seq", type: "int" },
     ],
   },
   {
@@ -72,6 +75,8 @@ export const TABLES: TableSpec[] = [
       // en mode postgres (recherche tsvector accent-insensible). SQLite : FTS5
       // remove_diacritics fait ce travail → colonne jamais écrite (dialecte gaté).
       { name: "text_norm", type: "text" },
+      // Position du passage dans le corpus (voir sources.seq).
+      { name: "seq", type: "int" },
     ],
   },
   {
@@ -482,6 +487,16 @@ export const TABLES: TableSpec[] = [
     ],
   },
   {
+    // Mémoire des identifiants du corpus (lib/corpus-sync) : la clé naturelle d'un support (chemin, titre) ou
+    // d'un passage (chemin, ancre, titre) → l'identifiant qu'il a reçu. Un fichier retiré puis remis reprend
+    // ainsi son identifiant, et avec lui les tentatives (exercise_attempts) et liens (weaknesses) qui y pointent.
+    name: "corpus_keys",
+    cols: [
+      { name: "natural_key", type: "text", pk: true },
+      { name: "id", type: "int", nn: true },
+    ],
+  },
+  {
     name: "vocab",
     cols: [
       { name: "term", type: "text", pk: true },
@@ -534,6 +549,19 @@ export const TABLES: TableSpec[] = [
       { name: "created_at", type: "text", def: now },
     ],
     uniqueIndexes: [{ name: "exercise_skips_unique", cols: ["sheet_id", "n"] }],
+  },
+  {
+    // Séries (n = 0) ou exercices que l'étudiant déclare faits AVANT Cortex (mark_sheets_done, lib/method/exercises) :
+    // ils comptent comme faits dans l'avancement, sans verdict ni score ; annuler = effacer la ligne. Rangés par
+    // identifiant de feuille, comme les tentatives : ils survivent à la ré-ingestion (lib/corpus-sync).
+    name: "exercise_done_before",
+    cols: [
+      { name: "id", type: "int", pk: true, ai: true },
+      { name: "sheet_id", type: "int", nn: true },
+      { name: "n", type: "int", nn: true },
+      { name: "created_at", type: "text", def: now },
+    ],
+    uniqueIndexes: [{ name: "exercise_done_before_unique", cols: ["sheet_id", "n"] }],
   },
   {
     // Cheat sheets composées en PDF (lib/method/cheat-sheet, B23) : le fichier `fiche-<id>.pdf` du

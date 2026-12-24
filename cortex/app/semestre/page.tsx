@@ -60,6 +60,7 @@ function actionText(c: CourseOverview, t: T): string {
     case "next_sheet": return t("action.next_sheet", { title: sheetTitle(c, a.sheet.title), n: a.exercise });
     case "continue_sheet": return t("action.continue_sheet", { title: sheetTitle(c, a.sheet.title), n: a.exercise, done: a.done, skipped: a.skipped, total: a.total });
     case "redo_missed": return t("action.redo_missed", { n: a.missed });
+    case "past_exams": return a.exam ? t("action.past_exams_named", { title: a.exam.title }) : t("action.past_exams");
     default: return t(`action.${a.kind}`);
   }
 }

@@ -113,6 +113,21 @@ function tenantKey(): string {
   const { currentCourse } = require("./client") as typeof import("./client");
   return `${dbDriverName()}|${currentUser()}|${currentCourse()}`;
 }
+/**
+ * Joue `run` une fois par clé ; les appels simultanés partagent la même opération. Sauf dans une
+ * transaction, qui joue la sienne sans la partager : l'opération lancée hors d'elle peut attendre ce
+ * que la transaction détient (verrou, mutex sqlite, connexion du pool), et l'attendre en retour serait
+ * un blocage sans fin qu'aucune base ne voit (14/12/2026).
+ */
+async function ensureOnce(key: string, run: () => Promise<void>): Promise<void> {
+  if (_ensured.has(key)) return;
+  if (_inTx.getStore()) return run();
+  const pending = _ensuring.get(key);
+  if (pending) return pending;
+  const operation = run().then(() => { _ensured.add(key); });
+  _ensuring.set(key, operation);
+  try { await operation; } finally { _ensuring.delete(key); }
+}
 /** Oublie le schéma mémoïsé d'un tenant (cours supprimé, base recréée). */
 export function forgetSchemaMemo(userId?: string, courseId?: string): void {
   if (!userId || !courseId) { _ensured.clear(); _ensuring.clear(); return; }
@@ -166,16 +181,21 @@ export const q = {
    *  Mémoïsé par tenant et par process (la DDL est idempotente, la rejouer à
    *  chaque requête ne coûte que des aller-retours). */
   async ensureTable(name: string): Promise<void> {
-    const key = `${tenantKey()}|t:${name}`;
-    if (_ensured.has(key)) return;
-    const pending = _ensuring.get(key);
-    if (pending) return pending;
-    const operation = (async () => {
+    await ensureOnce(`${tenantKey()}|t:${name}`, async () => {
       for (const stmt of ddl(name, driver().dialect)) await this.exec(stmt);
-      if (!_inTx.getStore()) _ensured.add(key);
-    })();
-    _ensuring.set(key, operation);
-    try { await operation; } finally { _ensuring.delete(key); }
+    });
+  },
+
+  /**
+   * Vrai si la colonne existe (lecture du catalogue, aucune DDL). Mémorisé par tenant quand elle existe :
+   * une colonne ne disparaît pas ; absente, la question se repose (une ingestion peut l'ajouter).
+   */
+  async hasColumn(table: string, col: string): Promise<boolean> {
+    const key = `${tenantKey()}|h:${table}.${col}`;
+    if (_ensured.has(key)) return true;
+    const ok = (await this.columns(table)).includes(col);
+    if (ok && !_inTx.getStore()) _ensured.add(key);
+    return ok;
   },
 
   /**
@@ -184,10 +204,7 @@ export const q = {
    */
   async ensureColumns(table: string, colNames: string[]): Promise<void> {
     const key = `${tenantKey()}|c:${table}:${[...colNames].sort().join(",")}`;
-    if (_ensured.has(key)) return;
-    const pending = _ensuring.get(key);
-    if (pending) return pending;
-    const operation = (async () => {
+    await ensureOnce(key, async () => {
       const d = driver();
       const existing = new Set(await this.columns(table));
       const spec = getTable(table);
@@ -200,9 +217,6 @@ export const q = {
         const def = col.def !== undefined && col.def !== "NOW" ? ` DEFAULT ${col.def}` : "";
         await d.addColumn(table, `${name} ${type}${nn}${def}`);
       }
-      if (!_inTx.getStore()) _ensured.add(key);
-    })();
-    _ensuring.set(key, operation);
-    try { await operation; } finally { _ensuring.delete(key); }
+    });
   },
 };

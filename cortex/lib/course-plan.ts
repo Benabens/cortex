@@ -4,6 +4,7 @@ import { completeText, extractJson } from "@/lib/llm";
 import { profile } from "@/lib/course-profile";
 import { liveSourceHref, sourceHref } from "@/lib/deeplink";
 import { lectureOfCourseHref } from "@/lib/course-order";
+import { corpusOrderBy } from "@/lib/corpus-order";
 
 /**
  * PLAN DE COURS DU PROF (le cœur de l'analyse Programme).
@@ -60,14 +61,15 @@ function fileLectureNo(path: string, lectureId: string | null): number | null {
 /** Récupère chaque document de cours du prof (course_pdf) avec le texte de ses 2 premières pages. */
 async function gatherLectures(): Promise<LectureDoc[]> {
   const srcs = await q.all<{ id: number; path: string }>(
-    `SELECT id, path FROM sources WHERE type = 'course_pdf' ORDER BY id`
+    `SELECT id, path FROM sources WHERE type = 'course_pdf' ORDER BY ${await corpusOrderBy({ sources: "" })}`
   );
   const out: LectureDoc[] = [];
+  const itemOrder = await corpusOrderBy({ items: "" });
   for (const s of srcs) {
     // page de garde (page 1, + page 2 en secours) = là où le prof titre la lecture.
     // lecture_id vit sur items (pas sur sources) → on le lit ici.
     const rows = await q.all<{ text: string; lecture_id: string | null }>(
-      `SELECT text, lecture_id FROM items WHERE source_id = ? ORDER BY id LIMIT 3`,
+      `SELECT text, lecture_id FROM items WHERE source_id = ? ORDER BY ${itemOrder} LIMIT 3`,
       s.id
     );
     const text = rows.map((r) => r.text).join(" ").replace(/\s+/g, " ").trim().slice(0, 700);

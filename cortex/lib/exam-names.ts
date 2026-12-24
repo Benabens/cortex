@@ -14,10 +14,17 @@ const word = (alternatives: string) => new RegExp(`(?<![a-z])(?:${alternatives})
 
 // « Prelim » : le partiel de Cornell et d'autres universités américaines (audit 3, P1-9 : il était pris pour un final).
 // Pas « preliminary » : des notes ou des résultats préliminaires ne sont pas une annale.
-const MIDTERM_WORDS = "mid-?terms?|partiels?|parcial(?:es)?|zwischenpr(?:u|ue)fung|quiz+e?s?|prelims?";
+// Épreuve de milieu de semestre, dans les langues déjà gérées plus bas : « mi-semestre » (FR, + « mi-parcours »,
+// « contrôle continu », « examen intermédiaire »), « intra » (Québec), « mid-semester » (EN), « Zwischenklausur » (DE),
+// « esonero / prova intermedia / compitino » (IT), « tussentoets » (NL). Pas « semestre » seul ni « demi-semestre ».
+// « intra » n'est un partiel qu'en fin de nom, collé à une année ou suivi d'un mot de saison / de corrigé : « intranet »,
+// « intra-day », « intra-cellulaire » n'en sont pas.
+const INTRA = "intras?(?=$|[.\\d]|[- ](?:\\d|ete|hiver|automne|[aeh]\\d{2}|solutions?|corrig|enonce|exam|sujet))";
+const MIDSEMESTER_WORDS = `mi[- ]?semestres?|mi[- ]?parcours|controles?[- ]continus?|examens?[- ]intermediaires?|${INTRA}|mid-?sem(?:esters?)?|zwischenklausur(?:en)?|esoner[oi]|prov[ae][- ]intermedi[ae]|compitin[oi]|tussentoets(?:en)?`;
+const MIDTERM_WORDS = `mid-?terms?|partiels?|parcial(?:es)?|zwischenpr(?:u|ue)fung|quiz+e?s?|prelims?|${MIDSEMESTER_WORDS}`;
 const MIDTERM = word(MIDTERM_WORDS);
 /** Dossier de partiels : un mot entier (« nonprelims-archive » n'en est pas un). */
-const MIDTERM_FOLDER = word("mid-?terms?|partiels?|prelims?");
+const MIDTERM_FOLDER = word(`mid-?terms?|partiels?|prelims?|${MIDSEMESTER_WORDS}`);
 const FINAL = word("finals?");
 /** Une annale sans année reste reconnue sur ces mots (« exam1 ») ; « final » seul exige une année. */
 const STRONG = word("exams?|examens?|examinations?|klausur(?:en)?|pr(?:u|ue)fung(?:en)?|esam[ei]|tentamens?|past-?papers?");
@@ -45,6 +52,29 @@ export function examKind(rel: string): "final" | "midterm" | null {
   if (named || folders.some((d) => EXAM_FOLDER.test(d))) return midterm ? "midterm" : "final";
   return null;
 }
+
+/**
+ * Mots qui font d'un nom une SÉRIE d'exercices (série, exercices, TD, Übung, problem set, devoir…), en plusieurs
+ * langues. « Série 7 (type examen) », « serie-examen » ou « exam-style exercises » parlent d'examen sans en être un.
+ */
+const SERIES_MARKER = word([
+  "series?", "exercic(?:e|es)", "exercises?", "exos?", "problem-?sets?", "psets?", "worksheets?", "assignments?", "homeworks?",
+  "feuilles?", "sheets?", "tutorials?", "esercitazion[ei]", "td", "tp", "uebung(?:en|sblatt)?", "ubung(?:en|sblatt)?", "aufgaben?", "hausaufgaben?", "blatt", "ejercicios?", "esercizi", "opgaven?",
+].join("|"));
+
+/**
+ * Une ÉPREUVE reconnue par son nom seul (« phys-114-final-2014.pdf », « Midterm 2019 », « Mi-semestre 2024 »), même
+ * rangée dans un dossier de séries : c'est `examKind` (un seul classifieur), sauf quand le nom porte un mot de série
+ * (un nom ambigu reste une série : on ne retire jamais une vraie série du plan).
+ */
+export function examPaperKind(name: string): "final" | "midterm" | null {
+  const flat = name.replace(/\//g, " ");
+  return SERIES_MARKER.test(norm(flat)) ? null : examKind(flat);
+}
+
+/** Épreuve à choix multiples d'après son nom (QCM, MCQ, multiple choice) : sert à suivre le format d'examen déclaré. */
+const CHOICE_EXAM = word("qcm|mcq|multiple-?choice|choix-?multiples?");
+export const isChoiceExamName = (name: string): boolean => CHOICE_EXAM.test(norm(name));
 
 /** Corrigé, en plusieurs langues (Lösung, solución, soluzione, oplossing, mark scheme…). */
 const SOLUTION = /solutions?|solucion(?:es)?|soluzion[ei]|musterl(?:o|oe)sung|l(?:o|oe)sung(?:en)?|oplossing(?:en)?|uitwerking(?:en)?|answers?|mark-?scheme|marking|grading|corrig|corrections?|with-?sol|respuestas|risposte|reponses/g;

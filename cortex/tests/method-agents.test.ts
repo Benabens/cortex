@@ -44,6 +44,11 @@ const SOLUTION_2 = "Exercice 2 : Par linéarité de l'espérance on trouve E[X] 
 const SECRETS = ["4.8", "4,8", "2.88", "linéarité de l'espérance on trouve", "42"];
 /** Horodatages retirés : « 02:35:42 » dans `created_at` n'est pas le « 42 » du corrigé. */
 const leaks = (v: unknown) => SECRETS.filter((s) => JSON.stringify(v).replace(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?/g, "").includes(s));
+/**
+ * Fiche écrite dans les notes : son en-tête porte `empreinte:`, 16 caractères hexadécimaux tirés de la note
+ * ENTIÈRE, date comprise — « 42 » y tombe certains jours (la CI du 12/12). Cette seule ligne est retirée.
+ */
+const noteLeaks = (note: string) => leaks(note.replace(/^empreinte: [0-9a-f]{16}\n/m, ""));
 
 /** Le faux modèle : un indice qui recopie le corrigé, une correction qui le cite. */
 const prompts: string[] = [];
@@ -299,7 +304,11 @@ test("prepare_series : un job payant ; la fiche (cours, méthode, pièges, diff)
   assert.match(note, /Appliquer les formules de la binomiale\./);
   assert.match(note, /Confondre p et 1 - p\./);
   assert.match(note, /Tableau 6 × 6 des sommes\./);
-  assert.deepEqual(leaks(note), [], "aucune ligne du corrigé, aucun résultat dans la fiche");
+  assert.deepEqual(noteLeaks(note), [], "aucune ligne du corrigé, aucun résultat dans la fiche");
+  // Sur la fiche du 12/12 : l'empreinte ne compte pas, le même « 42 » dans le corps reste une fuite.
+  const stamped = "---\nempreinte: 0de2a5d1f24f4238\n---\n";
+  assert.deepEqual(noteLeaks(stamped), []);
+  assert.deepEqual(noteLeaks(`${stamped}Le résultat est 42.\n`), ["42"]);
   // Retouchée par l'étudiant : une nouvelle préparation va à côté, la sienne reste.
   const mine = note.replace("Tableau 6 × 6", "Mon tableau 6 × 6");
   out(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: started.file, content: mine }] }));
@@ -351,7 +360,7 @@ test("get_semester_overview : toutes les matières, retard réel, risque, et quo
   const [prob, ana] = o.courses;
   // Feuilles : Serie 3 et Serie 4 (le corrigé n'en est pas une). Serie 3 commencée (exercice 2 tenté, corrigé
   // révélé) mais pas finie : son exercice 1 n'a jamais été tenté, elle passe avant Serie 4 (décision du 15/12).
-  assert.deepEqual(prob.sheets, { total: 2, worked: 0, missed_exercises: 1, next_sheet: prob.sheets!.next_sheet });
+  assert.deepEqual(prob.sheets, { total: 2, worked: 0, declared_done: 0, missed_exercises: 1, next_sheet: prob.sheets!.next_sheet });
   assert.deepEqual(prob.sheets!.next_sheet, { id: prob.sheets!.next_sheet!.id, title: "Serie 3 2026", next_exercise: 1, exercises_done: 1, exercises_skipped: 0, exercises_total: 2 });
   assert.equal(prob.exam.days_left, 41);
   assert.equal(prob.hours_needed, 6, "deux feuilles pas finies × 3 h");

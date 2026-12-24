@@ -29,6 +29,7 @@ import { repairExerciseClosers } from "@/lib/tex-closers";
 import { selfContainedLines } from "@/lib/self-contained";
 import { genLightEnabled, verifyLabelsHidden } from "@/lib/verif-switches";
 import { lightCheckExercises } from "@/lib/light-review";
+import { corpusOrderBy } from "@/lib/corpus-order";
 
 const EXAM_DIR = () => examsDir();
 
@@ -112,7 +113,7 @@ async function gatherContext() {
   if (!styleRows.length) {
     styleRows = await q.all<{ src: string; text: string }>(
       `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id
-       WHERE s.type = 'sample_questions' ORDER BY s.id, i.id LIMIT 12`
+       WHERE s.type = 'sample_questions' ORDER BY ${await corpusOrderBy({ sources: "s", items: "i" })} LIMIT 12`
     );
   }
   const style = styleRows.slice(0, 12).map((r) => ({ src: r.src, excerpt: trunc(r.text, 1600) }));

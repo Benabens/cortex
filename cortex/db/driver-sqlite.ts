@@ -114,6 +114,10 @@ const sqliteDriver: QueryDriver = {
   },
 
   async addColumn(table: string, colDdl: string): Promise<void> {
+    // Équivalent du ADD COLUMN IF NOT EXISTS de Postgres : lecture et ajout sans `await` entre les
+    // deux, donc deux ensureColumns simultanés n'ajoutent la colonne qu'une fois.
+    const cols = rawDb().prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (cols.some((c) => c.name === colDdl.split(" ")[0])) return;
     rawDb().exec(`ALTER TABLE ${table} ADD COLUMN ${colDdl}`);
   },
 };

@@ -26,6 +26,7 @@ import { EXAM_HAS_TEXT } from "@/lib/sources";
 import { languageName } from "@/lib/profiles/generic-directives";
 import type { FormatProfile } from "@/lib/format";
 import { UserFacingError, userError, type UserError } from "@/lib/i18n/user-error";
+import { corpusOrderBy } from "@/lib/corpus-order";
 
 export const EXAM_KINDS = ["qcm", "exercises", "mixed", "composite", "essay", "oral"] as const;
 export type ExamKind = (typeof EXAM_KINDS)[number];
@@ -377,7 +378,7 @@ function mathDensity(text: string): number {
 export async function courseMaterialTitles(): Promise<string[]> {
   try {
     const rows = await q.all<{ id: number | string; title: string }>(
-      `SELECT s.id, s.title FROM sources s WHERE s.type NOT IN (${EXAM_SOURCE_TYPES.map(() => "?").join(",")}) ORDER BY s.recency_weight DESC, s.id`,
+      `SELECT s.id, s.title FROM sources s WHERE s.type NOT IN (${EXAM_SOURCE_TYPES.map(() => "?").join(",")}) ORDER BY s.recency_weight DESC, ${await corpusOrderBy({ sources: "s" })}`,
       ...EXAM_SOURCE_TYPES,
     );
     // Ni une source hors programme, ni une archive d'organisation (thèmes des posters) : pas un sujet.
@@ -394,7 +395,7 @@ export async function courseMaterialTitles(): Promise<string[]> {
 async function corpusSample(cap = 30_000): Promise<string> {
   try {
     const rows = await q.all<{ text: string }>(
-      `SELECT i.text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type NOT IN ('final','midterm') ORDER BY s.recency_weight DESC, s.id, i.id LIMIT 200`,
+      `SELECT i.text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type NOT IN ('final','midterm') ORDER BY s.recency_weight DESC, ${await corpusOrderBy({ sources: "s", items: "i" })} LIMIT 200`,
     );
     return rows.map((r) => r.text).join("\n").slice(0, cap);
   } catch (e) {
@@ -488,7 +489,7 @@ async function annales(cap = 8000): Promise<{ count: number; finals: number; tex
     const finals = Number(n?.finals ?? 0);
     if (!count) return { count, finals, text: "" };
     const rows = await q.all<{ text: string }>(
-      `SELECT i.text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type IN ('final','midterm') ORDER BY s.id, i.id LIMIT 40`,
+      `SELECT i.text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type IN ('final','midterm') ORDER BY ${await corpusOrderBy({ sources: "s", items: "i" })} LIMIT 40`,
     );
     return { count, finals, text: rows.map((r) => r.text).join("\n").slice(0, cap) };
   } catch (e) {

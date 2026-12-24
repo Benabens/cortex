@@ -1,5 +1,6 @@
 import { q } from "@/db/q";
 import { normalize } from "@/lib/text";
+import { corpusOrderBy } from "@/lib/corpus-order";
 
 /**
  * PÉRIMÈTRE DE LA MATIÈRE — les sources qui ne servent JAMAIS de matière aux questions
@@ -131,7 +132,7 @@ export async function sourceHeads(ids?: number[]): Promise<{ id: number; title: 
   const where = ids ? `WHERE s.id IN (${ids.map(() => "?").join(",")})` : "";
   try {
     const rows = await q.all<{ id: number | string; title: string | null; head: string | null }>(
-      `SELECT s.id, s.title, (SELECT i.text FROM items i WHERE i.source_id = s.id ORDER BY i.id LIMIT 1) head FROM sources s ${where}`,
+      `SELECT s.id, s.title, (SELECT i.text FROM items i WHERE i.source_id = s.id ORDER BY ${await corpusOrderBy({ items: "i" })} LIMIT 1) head FROM sources s ${where}`,
       ...(ids ?? []),
     );
     return rows.map((r) => ({ id: Number(r.id), title: r.title ?? "", head: (r.head ?? "").slice(0, 400) }));
