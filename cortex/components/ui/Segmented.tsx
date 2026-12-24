@@ -19,47 +19,49 @@ export type SegmentedOption<V extends string> = {
 };
 
 /**
- * - `track` : options réunies dans un rail (« Par section / Par priorité ») ;
- * - `pills` : pastilles séparées, arrondi complet (filtres de sévérité, facettes de recherche) ;
- * - `chips` : pastilles séparées, arrondi moyen (facettes du corpus) ;
- * - `line`  : texte seul, l'option choisie est soulignée (sévérité d'une faiblesse).
+ * - `track` : options réunies dans un rail (« Par section / Par priorité »), indicateur neutre ;
+ * - `pills` et `chips` : étiquettes de filtre séparées, angles à 4 px, l'option choisie est
+ *   teintée de bleu (les deux noms restent pour les appels existants, le rendu est le même) ;
+ * - `line`  : texte seul, l'option choisie est soulignée de bleu (sévérité d'une faiblesse).
  */
 type Variant = "track" | "pills" | "chips" | "line";
 type Size = "sm" | "md";
 
 const rootStyle: Record<Variant, string> = {
-  track: "max-w-full flex-wrap gap-1 rounded-lg border border-line bg-surface-1/60 p-1",
+  track: "max-w-full flex-wrap gap-0.5 rounded-sm border border-line-strong bg-wash p-[0.1875rem]",
   pills: "flex-wrap gap-2",
   chips: "flex-wrap gap-2",
   line: "",
 };
 
 const optionStyle: Record<Variant, Record<Size, string>> = {
+  // 40 px de haut au téléphone (cible tactile), la hauteur de la maquette dès 640 px.
   track: {
-    sm: "h-10 rounded-md px-2.5 text-[0.78rem] sm:h-8",
-    md: "h-10 rounded-md px-3 text-[0.82rem]",
+    sm: "h-10 rounded-[0.3125rem] px-2.5 text-[0.8125rem] sm:h-[1.875rem]",
+    md: "h-10 rounded-[0.3125rem] px-3 text-[0.8125rem] sm:h-9",
   },
   pills: {
-    sm: "h-10 rounded-full border border-line bg-surface-1/60 px-3 text-[0.82rem] sm:h-9",
-    md: "h-10 sm:h-9 rounded-full border border-line bg-surface-1/60 px-3 text-[0.82rem]",
+    sm: "h-10 rounded-xs border border-line-strong px-2.5 text-[0.8125rem] sm:h-[1.875rem]",
+    md: "h-10 rounded-xs border border-line-strong px-3 text-[0.8125rem] sm:h-8",
   },
   chips: {
-    sm: "h-10 rounded-md border border-line bg-surface-1/60 px-2.5 text-[0.8rem] sm:h-9",
-    md: "h-10 sm:h-9 rounded-md border border-line bg-surface-1/60 px-2.5 text-[0.8rem]",
+    sm: "h-10 rounded-xs border border-line-strong px-2.5 text-[0.8125rem] sm:h-[1.875rem]",
+    md: "h-10 rounded-xs border border-line-strong px-3 text-[0.8125rem] sm:h-8",
   },
   line: {
-    sm: "min-h-11 rounded px-1.5 text-[0.8rem]",
-    md: "min-h-11 rounded px-1.5 text-[0.8rem]",
+    sm: "min-h-11 rounded-xs px-1.5 text-[0.8125rem]",
+    md: "min-h-11 rounded-xs px-1.5 text-[0.8125rem]",
   },
 };
 
+// Filtre choisi : un des emplois du bleu. Trait en bleu clair (lisible sur les deux fonds), voile de l'aplat.
 const ACCENT_THUMB =
-  "border border-[color-mix(in_oklch,var(--color-accent)_45%,transparent)] bg-[color-mix(in_oklch,var(--color-accent)_14%,transparent)]";
+  "border border-[color-mix(in_oklch,var(--color-accent-hi)_55%,transparent)] bg-[color-mix(in_oklch,var(--color-accent)_14%,transparent)]";
 
 const thumbStyle: Record<Variant, string> = {
-  track: "rounded-md bg-surface-2 shadow-[0_0_0_1px_var(--color-line-strong)]",
-  pills: cn("rounded-full", ACCENT_THUMB),
-  chips: cn("rounded-md", ACCENT_THUMB),
+  track: "rounded-[0.3125rem] bg-(--seg-thumb-bg) shadow-(--seg-thumb-shadow)",
+  pills: cn("rounded-xs", ACCENT_THUMB),
+  chips: cn("rounded-xs", ACCENT_THUMB),
   line: "seg-thumb-line",
 };
 
@@ -228,17 +230,23 @@ export function Segmented<V extends string>({
               move(e, i);
             }}
             className={cn(
-              "seg-opt font-medium transition-colors duration-150",
+              "seg-opt font-medium transition-colors duration-quick",
               optionStyle[variant][size],
               checked
                 ? "text-ink-1"
                 : variant === "track" || variant === "line"
                   ? "text-ink-3 hover:text-ink-1"
-                  : "text-ink-2 hover:bg-surface-2 hover:text-ink-1"
+                  : "text-ink-2 hover:bg-card hover:text-ink-1"
             )}
           >
             <span className={cn("seg-label", size === "sm" && variant === "track" ? "gap-1.5" : "gap-2")}>
-              {o.Icon && <o.Icon className={size === "sm" || variant !== "track" ? "size-3.5" : "size-4"} strokeWidth={2} />}
+              {o.Icon && (
+                <o.Icon
+                  className={cn(size === "sm" || variant !== "track" ? "size-3.5" : "size-4", checked && "text-accent-hi")}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              )}
               <span style={checked && o.tone ? { color: o.tone } : undefined}>{o.label}</span>
               {o.count != null && <span className={cn("font-data text-xs tabular", checked ? "text-ink-2" : "text-ink-3")}>{o.count}</span>}
             </span>

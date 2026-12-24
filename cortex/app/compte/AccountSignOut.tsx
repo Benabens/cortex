@@ -8,7 +8,7 @@ import { useTranslations } from "use-intl/react";
 export function AccountSignOut() {
   const t = useTranslations("account");
   return (
-    <Button variant="secondary" size="sm" className="mt-4" onClick={() => signOut({ callbackUrl: "/login" })}>
+    <Button variant="secondary" size="sm" className="w-fit" onClick={() => signOut({ callbackUrl: "/login" })}>
       {t("signOut")}
     </Button>
   );

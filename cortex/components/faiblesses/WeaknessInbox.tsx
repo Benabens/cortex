@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, CloudOff, AlertTriangle, FileText, Paperclip, X } from "lucide-react";
+import { FileText, Paperclip, X } from "lucide-react";
 import { SEVERITY } from "@/lib/ux/labels";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
+import { Alert, StatusLine } from "@/components/ui/Notice";
 import { Segmented, type SegmentedOption } from "@/components/ui/Segmented";
 import { SeverityMeter } from "@/components/viz/SeverityMeter";
 import { apiPost, apiErrorFromBody, useCourse, type ApiError, engineDown } from "@/lib/ux/api";
@@ -23,6 +24,7 @@ const ACCEPT = ".pdf,application/pdf,image/png,image/jpeg,image/gif,image/webp";
 
 const isPdf = (f: File) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
 const isAccepted = (f: File) => isPdf(f) || IMAGE_TYPES.includes(f.type);
+
 /**
  * « Ajoute ce qui t'a piégé » : UNE seule zone qui accepte tout (décision du 28/09, série 3).
  *  — texte collé : énoncé ou discussion (≥ 40 car.) → POST /api/weaknesses/mine (le moteur extrait les lacunes) ;
@@ -31,7 +33,8 @@ const isAccepted = (f: File) => isPdf(f) || IMAGE_TYPES.includes(f.type);
  *  — capture (⌘V) ou image PNG/JPG → POST /api/weaknesses (ajout direct, marche hors-ligne) ;
  *  — note courte → POST /api/weaknesses.
  * Le glisser-déposer est une amélioration : le bouton « Choisir un fichier » ouvre un vrai sélecteur
- * (clavier, lecteur d'écran, mobile). La sévérité reste, en petit texte discret à côté du bouton.
+ * (clavier, lecteur d'écran, mobile). Sous la zone, une seule barre : le fichier, la sévérité en
+ * texte discret, puis « Ajouter », le seul bouton plein de l'écran.
  */
 export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
   const t = useTranslations("weaknessInbox");
@@ -48,6 +51,7 @@ export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
     : t("sizeKb", { size: f.number(Math.max(1, Math.round(n / 1024))) });
   const inputId = useId();
   const statusId = useId();
+  const titleId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [text, setText] = useState("");
@@ -166,8 +170,8 @@ export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
   };
 
   return (
-    <section className="d2-card relative overflow-hidden p-5 sm:p-7" aria-labelledby="inbox-title">
-      <h2 id="inbox-title" className="text-xl font-semibold text-ink-1">
+    <section className="grid max-w-[52rem] gap-2.5" aria-labelledby={titleId}>
+      <h2 id={titleId} className="text-[0.875rem] font-semibold text-ink-1">
         <label htmlFor={inputId}>{t("title")}</label>
       </h2>
 
@@ -183,37 +187,33 @@ export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
           setDragOver(false);
         }}
         className={cn(
-          "mt-5 flex min-h-[190px] flex-col rounded-2xl border-[1.5px] border-dashed transition-colors",
-          "focus-within:border-[color-mix(in_oklch,var(--color-accent)_55%,transparent)]",
-          dragOver
-            ? "border-[color-mix(in_oklch,var(--color-accent)_65%,transparent)] bg-[color-mix(in_oklch,var(--color-accent)_7%,transparent)]"
-            : "border-line-strong bg-bg/40"
+          "flex flex-col rounded-sm border border-dashed transition-colors duration-quick",
+          "focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-accent-hi",
+          dragOver ? "border-accent-hi bg-[color-mix(in_oklch,var(--color-accent)_8%,transparent)]" : "border-line-strong bg-wash"
         )}
       >
         {file && (
-          <div className="flex items-center gap-3 px-3.5 pt-3.5">
+          <div className="flex items-center gap-3 border-b border-line px-3 py-2">
             {preview ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={preview} alt={t("previewAlt")} className="size-14 rounded-lg border border-line object-cover" />
+              <img src={preview} alt={t("previewAlt")} className="size-11 shrink-0 rounded-xs border border-line object-cover" />
             ) : (
-              <span className="grid size-14 place-items-center rounded-lg border border-line bg-surface-2 text-ink-2" aria-hidden="true">
-                <FileText className="size-6" strokeWidth={1.75} />
+              <span className="grid size-11 shrink-0 place-items-center rounded-xs border border-line text-ink-2" aria-hidden="true">
+                <FileText className="size-5" strokeWidth={1.75} />
               </span>
             )}
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[0.85rem] text-ink-1">{file.name || t("pastedCapture")}</span>
-              <span className="block text-[0.75rem] text-ink-3">
-                {isPdf(file) ? "PDF" : t("image")} · {sizeLabel(file.size)}
+              <span className="block truncate text-[0.8125rem] font-medium text-ink-1">{file.name || t("pastedCapture")}</span>
+              <span className="block text-xs text-ink-3">
+                {isPdf(file) ? "PDF" : t("image")} · <span className="font-data tabular">{sizeLabel(file.size)}</span>
               </span>
             </span>
-            <button
-              type="button"
+            <IconButton
               onClick={clearFile}
               aria-label={t("removeFile", { name: file.name || t("capture") })}
-              className="grid size-11 shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink-1"
             >
-              <X className="size-4" strokeWidth={2.25} />
-            </button>
+              <X className="size-4" strokeWidth={1.75} aria-hidden="true" />
+            </IconButton>
           </div>
         )}
 
@@ -227,28 +227,8 @@ export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
           aria-describedby={statusId}
           rows={4}
           data-focus-parent
-          className="w-full flex-1 resize-none bg-transparent px-3.5 py-3 text-[0.9rem] leading-relaxed text-ink-1 placeholder:text-ink-3 focus:outline-none"
+          className="min-h-[5.5rem] w-full resize-y bg-transparent px-3 py-2.5 text-[0.875rem] leading-normal text-ink-1 placeholder:text-ink-3 focus:outline-none"
         />
-
-        <div className="px-2 pb-2">
-          <input
-            ref={fileRef}
-            type="file"
-            accept={ACCEPT}
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={(e) => attach(e.target.files?.[0])}
-          />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-1.5 text-[0.8rem] text-ink-3 transition-colors hover:text-ink-1"
-          >
-            <Paperclip className="size-3.5" strokeWidth={2.25} aria-hidden="true" />
-            {t("chooseFile")}
-          </button>
-        </div>
       </div>
 
       {/* Annonce de la pièce jointe pour les lecteurs d'écran. */}
@@ -256,73 +236,69 @@ export function WeaknessInbox({ onAdded }: { onAdded: () => void }) {
         {file ? t("attached", { name: file.name || t("capture") }) : ""}
       </p>
 
-      {/* sévérité discrète (texte seul) + action */}
-      <div className="mt-4 flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-        <Segmented
-          variant="line"
-          label={t("severity")}
-          options={severityLevels}
-          value={String(sev)}
-          onChange={(v) => setSev(Number(v))}
+      {/* Fichier, sévérité, action : une seule barre sous la zone. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <input
+          ref={fileRef}
+          type="file"
+          accept={ACCEPT}
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(e) => attach(e.target.files?.[0])}
         />
+        <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
+          <Paperclip className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+          {t("chooseFile")}
+        </Button>
 
-        <Button variant="primary" onClick={submit} loading={busy}>
+        <div className="flex items-center gap-2 max-sm:order-first max-sm:w-full sm:mr-auto">
+          <span className="text-[0.8125rem] text-ink-3" aria-hidden="true">{t("severity")}</span>
+          <Segmented
+            variant="line"
+            label={t("severity")}
+            options={severityLevels}
+            value={String(sev)}
+            onChange={(v) => setSev(Number(v))}
+          />
+        </div>
+
+        <Button variant="primary" onClick={submit} loading={busy} className="max-sm:ml-auto">
           {busy ? t("adding") : t("add")}
         </Button>
       </div>
       {/* Seule l'analyse est payante (une note ou une capture s'ajoutent gratuitement) : son coût, ou l'encart si le solde manque. */}
       {willMine && !busy && !error?.shortfall && assist.usage && (
-        <UsageLine usage={{ ...assist.usage, remaining: null }} now={assist.now} className="mt-2 text-right" />
+        <UsageLine usage={{ ...assist.usage, remaining: null }} now={assist.now} className="text-right" />
       )}
 
-      {savedMsg && (
-        <p className="mt-3 inline-flex items-center gap-1.5 text-[0.82rem] text-emerald-hi" aria-live="polite">
-          <Check className="size-3.5" strokeWidth={2.5} /> {savedMsg}
-        </p>
-      )}
-      {note && <p className="mt-3 text-[0.82rem] text-ink-3" aria-live="polite">{note}</p>}
-      {error?.shortfall && <PaywallNotice shortfall={error.shortfall} className="mt-3" />}
-      {error && !error.shortfall && (
-        <div
-          role="alert"
-          className={cn(
-            "mt-3 flex items-start gap-2.5 rounded-lg border p-3 text-[0.84rem] leading-relaxed",
-            error.offline
-              ? "border-[color-mix(in_oklch,var(--color-warning)_38%,transparent)] bg-[color-mix(in_oklch,var(--color-warning)_8%,transparent)] text-ink-2"
-              : "border-[color-mix(in_oklch,var(--color-danger)_38%,transparent)] bg-[color-mix(in_oklch,var(--color-danger)_8%,transparent)] text-ink-2"
-          )}
-        >
-          {error.offline ? <CloudOff className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={2} /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger-hi" strokeWidth={2} />}
-          {error.message}
-        </div>
-      )}
+      {savedMsg && <StatusLine>{savedMsg}</StatusLine>}
+      {note && <p className="text-[0.8125rem] leading-normal text-ink-3" aria-live="polite">{note}</p>}
+      {error?.shortfall && <PaywallNotice shortfall={error.shortfall} />}
+      {error && !error.shortfall && <Alert offline={error.offline}>{error.message}</Alert>}
 
-      {/* lacunes extraites d'un texte ou d'un PDF (déjà suivies côté back) */}
+      {/* Lacunes extraites d'un texte ou d'un PDF (déjà suivies côté back) : mêmes lignes que la base. */}
       {mined && mined.length > 0 && (
-        <div className="mt-4 border-t border-line pt-4">
-          <div className="mb-3 text-[0.8rem] font-medium text-ink-2">
+        <div className="rise-in mt-2">
+          <p className="border-b border-line pb-2 text-[0.8125rem] font-medium text-ink-2">
             {t("mined", { count: mined.length })}
-          </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          </p>
+          <ul>
             {mined.map((m, i) => {
               const sevm = SEVERITY[sevOf(m.severity)];
               return (
-                <div key={`${m.topic}-${i}`} className="rise-in rounded-lg border border-line bg-surface-2/40 p-4" style={{ animationDelay: `${i * 80}ms` }}>
-                  <div className="flex items-start gap-3">
-                    <SeverityMeter level={sevm.level} tone={sevm.tone} className="mt-1 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <h3 className="text-[0.92rem] font-semibold text-ink-1" lang={language}>{m.topic}</h3>
-                      <p className="mt-0.5 text-[0.8rem] text-ink-3" lang={language}>{m.concept}</p>
-                      {m.theme && (
-                        <span className="mt-2 inline-block rounded-full border border-line bg-surface-1/60 px-2 py-0.5 text-[0.7rem] text-ink-3" lang={language}>{m.theme}</span>
-                      )}
-                    </div>
-                    <Badge tone={sevm.tone} Icon={sevm.Icon} size="xs">{labelsT(sevm.labelKey)}</Badge>
+                <li key={`${m.topic}-${i}`} className="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-start gap-3 border-b border-line px-2 py-2.5">
+                  <SeverityMeter level={sevm.level} className="mt-1" />
+                  <div className="min-w-0">
+                    <h3 className="text-[0.875rem] font-medium text-ink-1" lang={language}>{m.topic}</h3>
+                    <p className="text-[0.8125rem] leading-normal text-ink-2" lang={language}>{m.concept}</p>
+                    {m.theme && <p className="mt-0.5 text-xs text-ink-3" lang={language}>{m.theme}</p>}
                   </div>
-                </div>
+                  <Badge tone={sevm.level === 3 ? "accent" : "neutral"} size="xs">{labelsT(sevm.labelKey)}</Badge>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </div>
       )}
     </section>

@@ -1,7 +1,5 @@
-import styles from "@/app/secondary.module.css";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { CourseList } from "@/components/cours/CourseList";
-import { Button } from "@/components/ui/Button";
+import { AddCourseLink, CourseList } from "@/components/cours/CourseList";
 import { getT } from "@/lib/i18n/server";
 import type { Metadata } from "next";
 
@@ -13,19 +11,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function CoursPage() {
   const t = await getT("courses");
   return (
-    <div className={styles.page}>
-      <PageHeader
-        context={false}
-        title={t("title")}
-        description={t("description")}
-      >
-        <Button variant="primary" href="/cours/nouveau">
-          {t("add")}
-        </Button>
+    <div className="flex flex-col gap-6">
+      <PageHeader title={t("title")} description={t("description")}>
+        <AddCourseLink />
       </PageHeader>
-      <div className="w-full max-w-4xl">
-        <CourseList />
-      </div>
+      <CourseList />
     </div>
   );
 }

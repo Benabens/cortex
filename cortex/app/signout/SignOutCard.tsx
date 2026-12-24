@@ -2,7 +2,8 @@
 
 import { useEffect } from "react";
 import { signOut } from "next-auth/react";
-import { Wordmark } from "@/components/shell/Logo";
+import { ArrivalFrame, ArrivalLead, ArrivalTitle } from "@/components/arrivee/ArrivalFrame";
+import { CortexMark } from "@/components/shell/CortexMark";
 import { useTranslations } from "use-intl/react";
 
 /**
@@ -19,19 +20,12 @@ export function SignOutCard() {
   }, []);
 
   return (
-    <main
-      style={{ background: "var(--bare-bg)", color: "var(--bare-ink)" }}
-      className="flex min-h-dvh flex-col items-center justify-center px-4 py-10"
-    >
-      <div className="d2-card w-full max-w-[28rem] p-6 sm:p-9 text-center">
-        <div className="flex justify-center">
-          <Wordmark markSize={30} />
-        </div>
-        <h1 className="mt-8 text-[1.8rem] font-semibold tracking-tight">{t("title")}</h1>
-        <p className="mt-2 text-[0.88rem] leading-relaxed" style={{ color: "var(--bare-muted)" }}>
-          {t("description")}
-        </p>
+    <ArrivalFrame>
+      <div className="flex flex-1 flex-col justify-center py-12 lg:py-16">
+        <CortexMark size={28} spinning />
+        <ArrivalTitle size="title" className="mt-6">{t("title")}</ArrivalTitle>
+        <ArrivalLead>{t("description")}</ArrivalLead>
       </div>
-    </main>
+    </ArrivalFrame>
   );
 }

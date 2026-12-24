@@ -6,7 +6,8 @@ import { getLocale, getT } from "@/lib/i18n/server";
 import { DEFAULT_LANDING_URL, landingOrigin } from "@/lib/legal";
 import { publicOrigin } from "@/lib/public-url";
 import { INDEXABLE } from "@/lib/seo";
-import { ToolHeader } from "./ToolHeader";
+import { ArrivalLead, ArrivalTitle } from "@/components/arrivee/ArrivalFrame";
+import { ToolFrame } from "./ToolFrame";
 import { UploadForm } from "./UploadForm";
 
 export const dynamic = "force-dynamic";
@@ -48,48 +49,52 @@ export default async function ExamTopicsPage() {
   const locale = await getLocale();
   const limits = freeToolLimits();
   const maxMb = Math.round(limits.maxFileBytes / 1024 / 1024);
+  const home = landingOrigin() ?? DEFAULT_LANDING_URL;
   return (
-    <div style={{ background: "var(--bare-bg)", color: "var(--bare-ink)" }} className="min-h-dvh">
-      <ToolHeader locale={locale} home={landingOrigin() ?? DEFAULT_LANDING_URL} />
-      <main className="mx-auto grid w-full max-w-6xl gap-10 px-4 pb-20 pt-6 sm:px-6 md:grid-cols-[1.05fr_1fr] md:items-start md:gap-14 md:pt-14">
-        <section className="max-w-[34rem]">
-          <h1 className="text-[2.1rem] font-semibold leading-[1.08] tracking-tight sm:text-[2.7rem]">{t("title")}</h1>
-          <p className="mt-4 max-w-[46ch] text-[1.02rem] leading-relaxed" style={{ color: "var(--bare-muted)" }}>
-            {t("subtitle", { maxFiles: limits.maxFiles })}
-          </p>
-          <h2 className="mt-10 text-[0.95rem] font-semibold">{t("getTitle")}</h2>
-          <ul className="mt-4 flex flex-col gap-3.5">
-            {(["get1", "get2", "get3"] as const).map((k) => (
-              <li key={k} className="flex gap-3 text-[0.92rem] leading-relaxed" style={{ color: "var(--bare-muted)" }}>
-                <Check aria-hidden className="mt-1 size-4 shrink-0 text-accent-hi" strokeWidth={2} />
-                <span>{t(k)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+    <ToolFrame locale={locale} home={home} dots>
+      {/* Grand écran : ce que fait l'outil à gauche, le dépôt à droite. Téléphone : le dépôt vient
+          juste après la phrase d'accroche (`order`), avant le détail de ce qu'on obtient. */}
+      <div className="grid gap-x-16 gap-y-10 pb-16 pt-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)] lg:items-start lg:pb-24 lg:pt-16">
+        <div className="contents lg:flex lg:flex-col lg:gap-12">
+          <div className="order-1 min-w-0">
+            <ArrivalTitle>{t("title")}</ArrivalTitle>
+            <ArrivalLead>{t("subtitle", { maxFiles: limits.maxFiles })}</ArrivalLead>
+          </div>
+          <section className="order-3 min-w-0 max-w-[34rem]">
+            <h2 className="text-[0.9375rem] font-medium text-ink-1">{t("getTitle")}</h2>
+            <ul className="mt-4 flex flex-col gap-3.5">
+              {(["get1", "get2", "get3"] as const).map((k) => (
+                <li key={k} className="flex gap-3 text-[0.9375rem] leading-normal text-ink-2">
+                  <Check aria-hidden className="mt-[0.2em] size-4 shrink-0 text-accent-hi" strokeWidth={2} />
+                  <span>{t(k)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
 
-        <div className="flex flex-col gap-5">
-          <UploadForm limits={{ maxFiles: limits.maxFiles, maxFileBytes: limits.maxFileBytes, maxMb, maxPages: limits.maxPagesPerFile }} />
-          <section className="px-1">
-            <h2 className="flex items-center gap-2 text-[0.85rem] font-semibold">
-              <LockKeyhole aria-hidden className="size-4 text-accent-hi" strokeWidth={2} />
+        <div className="contents lg:flex lg:flex-col lg:gap-7">
+          <UploadForm
+            className="order-2"
+            limits={{ maxFiles: limits.maxFiles, maxFileBytes: limits.maxFileBytes, maxMb, maxPages: limits.maxPagesPerFile }}
+          />
+          <section className="order-4 min-w-0">
+            <h2 className="flex items-center gap-2 text-[0.875rem] font-medium text-ink-1">
+              <LockKeyhole aria-hidden className="size-4 text-ink-3" strokeWidth={1.75} />
               {t("privacyTitle")}
             </h2>
-            <ul className="mt-2.5 flex list-disc flex-col gap-1.5 pl-5 text-[0.84rem] leading-relaxed" style={{ color: "var(--bare-muted)" }}>
+            <ul className="mt-2.5 flex list-disc flex-col gap-1.5 pl-6 text-[0.8125rem] leading-normal text-ink-2 marker:text-ink-3">
               <li>{t("privacy1")}</li>
               <li>{t("privacy2")}</li>
               <li>{t("privacy3")}</li>
               <li>{t("privacy4")}</li>
             </ul>
-            <a
-              href={`${landingOrigin() ?? DEFAULT_LANDING_URL}${locale === "fr" ? "/privacy" : "/privacy-en"}`}
-              className="mt-2.5 inline-block pl-5 text-[0.84rem] font-medium text-accent-hi underline decoration-[var(--color-underline-hi)] underline-offset-4 hover:decoration-current"
-            >
+            <a href={`${home}${locale === "fr" ? "/privacy" : "/privacy-en"}`} className="lnk ml-6 inline-flex min-h-11 items-center rounded-xs text-[0.8125rem]">
               {t("privacyLink")}
             </a>
           </section>
         </div>
-      </main>
-    </div>
+      </div>
+    </ToolFrame>
   );
 }

@@ -13,16 +13,19 @@ export const WORDMARK_DOT = MARK_NODE;
  */
 export function Wordmark({
   className,
-  markSize = 30,
-  textSize = "1.35rem",
+  markSize = 32,
+  textSize = "1.5rem",
+  gap = "0.625rem",
 }: {
   className?: string;
   markSize?: number;
   /** Taille du texte « cortex » ; la pastille suit en em. */
   textSize?: string;
+  /** Écart entre le symbole et le mot (longueur CSS). */
+  gap?: string;
 }) {
   return (
-    <span className={cn("inline-flex items-center gap-2.5", className)}>
+    <span className={cn("inline-flex items-center", className)} style={{ gap }}>
       <CortexMark size={markSize} />
       <span
         className="font-brand inline-flex items-baseline leading-none text-ink-1"

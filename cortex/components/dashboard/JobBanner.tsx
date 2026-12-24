@@ -1,24 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlertTriangle } from "lucide-react";
 import { asText, useJob, useCourse, jobEnd, type Job } from "@/lib/ux/api";
 import { UsageLine, useLaunchUsage, type UsageKind } from "@/components/billing/UsageIndicator";
 import { PaywallNotice } from "@/components/billing/PaywallNotice";
 import { shortfallFromBody, type Shortfall } from "@/lib/billing/shortfall";
 import { GenerationProgress } from "@/components/generation/GenerationProgress";
 import { useJobError } from "@/components/generation/useJobError";
+import { Button } from "@/components/ui/Button";
 import { useTranslations } from "use-intl/react";
 
 /**
- * Bannière « génération en cours » — poll GET /api/jobs/[id] jusqu'au statut
- * terminal, puis notifie le parent (refetch du dashboard). Champs texte coercés.
+ * Suivi de la génération en cours : sonde GET /api/jobs/[id] jusqu'au statut terminal, puis
+ * prévient le parent (rechargement du tableau de bord). Champs texte coercés.
  */
 export function JobBanner({
   initial,
   onDone,
+  className,
 }: {
   initial: { id: number; type: unknown; status: string; progress: number; currentStep: unknown };
   onDone: () => void;
+  className?: string;
 }) {
   const t = useTranslations("dashboard");
   const job = useJob(initial.id);
@@ -51,7 +55,6 @@ export function JobBanner({
   if (terminal && !failed) return null;
 
   if (failed) {
-    const errMsg = jobError(job!.error) ?? t("generationFailedDefault");
     const retry = async () => {
       setRetrying(true);
       setShortfall(null);
@@ -73,43 +76,19 @@ export function JobBanner({
       setDismissed(true); // le nouveau job (s'il a démarré) réapparaîtra via le refetch parent
     };
     return (
-      <section
-        className="panel flex flex-col gap-2.5 p-4 sm:p-5"
-        role="alert"
-        aria-label={t("generationFailedLabel")}
-        style={{ borderColor: "color-mix(in oklch, var(--color-danger) 45%, var(--color-line))" }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <span
-            className="inline-flex items-center gap-2.5 text-[0.9rem] font-medium"
-            style={{ color: "var(--color-danger)" }}
-          >
-            <span aria-hidden>⚠</span>
-            {t("generationFailed", { type: asText(current.type) ?? "empty" })}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={retry}
-              disabled={retrying}
-              className="rounded-full border border-line-strong px-3 py-1 text-[0.8rem] font-semibold text-ink-1 disabled:opacity-50"
-            >
-              {retrying ? t("retrying") : t("retry")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDismissed(true)}
-              className="rounded-full px-3 py-1 text-[0.8rem] font-medium text-ink-3 hover:text-ink-1"
-            >
-              {t("close")}
-            </button>
-          </div>
-        </div>
-        <p className="text-[0.82rem] leading-relaxed text-ink-2">{errMsg}</p>
-        {shortfall
-          ? <PaywallNotice shortfall={shortfall} />
-          : job && isUsageKind(job.type) && <RetryCost kind={job.type} target={job.target ?? null} />}
-      </section>
+      <div className={className}>
+        <JobFailure
+          type={asText(current.type)}
+          message={jobError(job!.error) ?? t("generationFailedDefault")}
+          retrying={retrying}
+          onRetry={retry}
+          onClose={() => setDismissed(true)}
+        >
+          {shortfall
+            ? <PaywallNotice shortfall={shortfall} />
+            : job && isUsageKind(job.type) && <RetryCost kind={job.type} target={job.target ?? null} />}
+        </JobFailure>
+      </div>
     );
   }
 
@@ -123,7 +102,55 @@ export function JobBanner({
     resultPath: null,
   };
   // Au succès le bandeau s'efface : la notification de fin dit que c'est prêt, avec le lien.
-  return <GenerationProgress job={shown} meanwhile={false} announceDone onCanceled={onDone} />;
+  return (
+    <div className={className}>
+      <GenerationProgress job={shown} meanwhile={false} announceDone onCanceled={onDone} />
+    </div>
+  );
+}
+
+/**
+ * Génération échouée : une alerte à filet rouge, ce qui a échoué, le message du moteur, les
+ * deux sorties (relancer, fermer) en boutons du kit, puis ce que coûte la relance.
+ */
+export function JobFailure({
+  type,
+  message,
+  retrying,
+  onRetry,
+  onClose,
+  children,
+}: {
+  /** Type du job tel que le back le nomme ; null : le titre se passe de précision. */
+  type: string | null;
+  message: string;
+  retrying: boolean;
+  onRetry: () => void;
+  onClose: () => void;
+  /** Sous le message : le coût de la relance, ou l'encart d'achat quand elle a été refusée pour solde. */
+  children?: ReactNode;
+}) {
+  const t = useTranslations("dashboard");
+  return (
+    <section
+      role="alert"
+      aria-label={t("generationFailedLabel")}
+      className="grid gap-2 rounded-sm border border-[color-mix(in_oklch,var(--color-danger)_45%,var(--color-line))] bg-surface-1 p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <p className="flex min-w-0 items-center gap-2 text-[0.875rem] font-medium text-danger-hi">
+          <AlertTriangle className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          {t("generationFailed", { type: type ?? "empty" })}
+        </p>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" size="sm" onClick={onRetry} disabled={retrying}>{retrying ? t("retrying") : t("retry")}</Button>
+          <Button variant="ghost" size="sm" onClick={onClose}>{t("close")}</Button>
+        </div>
+      </div>
+      <p className="text-[0.8125rem] leading-[1.5] text-ink-2">{message}</p>
+      {children}
+    </section>
+  );
 }
 
 /** Types relançables dont /api/usage sait dire le coût (l'import, gratuit, n'en a pas). */

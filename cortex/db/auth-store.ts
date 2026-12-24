@@ -5,6 +5,7 @@ import { dbDriverName, type SqlParam } from "./q";
 import { toDollarParams, type ReadOnlyQuery } from "./driver-postgres";
 import type { AuthPgQuery } from "./driver-postgres-auth";
 import { dataRoot } from "../lib/courses";
+import { REDESIGN_LIVE_AT, REDESIGN_NOTICE_MARK_KEY } from "../lib/onboarding/redesign-notice-config";
 
 /**
  * STORE D'AUTH global — utilisateurs, comptes OAuth, jetons magic-link.
@@ -993,6 +994,10 @@ const USERS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   // Analytique produit (lib/analytics/posthog) : 1 = le navigateur de ce compte refuse le suivi
   // (Do Not Track / GPC), mémorisé pour les événements envoyés hors requête (worker, webhook).
   { name: "analytics_refused", sqlite: "INTEGER", pg: "integer" },
+  // Annonce du nouveau design (lib/onboarding/redesign-notice) : NULL = rien à montrer (compte né
+  // avec le nouveau design), pending | shown | done | skipped ; date du premier affichage.
+  { name: "redesign_notice", sqlite: "TEXT", pg: "text" },
+  { name: "redesign_notice_at", sqlite: "TEXT", pg: "text" },
 ];
 const COURSES_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   { name: "exam_format", sqlite: "TEXT", pg: "text" },
@@ -1052,6 +1057,69 @@ const STRIPE_INVOICE_ADDED: Array<{ name: string; sqlite: string; pg: string }> 
 ];
 /** Base déjà convertie ×100 (marqueur posé) AVANT l'arrivée de la colonne `unit` : ses lignes sont en centièmes. */
 const UNIT_BACKFILL_SQL = `UPDATE credit_transactions SET unit = 'centi' WHERE unit IS NULL AND EXISTS (SELECT 1 FROM app_meta WHERE key = 'credits_unit')`;
+
+/**
+ * ANNONCE DU NOUVEAU DESIGN : marque `pending`, UNE seule fois dans la vie de la base, les comptes
+ * qui existent quand ce code démarre pour la première fois. La clé `app_meta` posée dans la même
+ * transaction (sqlite) ou la même instruction (Postgres) empêche tout second passage : un compte
+ * créé ensuite garde NULL et ne voit jamais l'annonce, quel que soit le nombre de redémarrages.
+ * Écartés : un compte dont l'intro du premier login attend encore (il n'a pas connu l'ancienne
+ * interface, il aura l'intro, jamais les deux) et, si REDESIGN_LIVE_AT est posée, un compte créé
+ * après la mise en ligne du nouveau design (quand sa date de création est connue).
+ */
+function redesignMarkSql(liveAt: string | null): { where: string; params: SqlParam[] } {
+  let where = `redesign_notice IS NULL AND (intro_state IS NULL OR intro_state <> 'pending')`;
+  const params: SqlParam[] = [];
+  if (liveAt) {
+    where += ` AND (created_at IS NULL OR substr(replace(created_at, 'T', ' '), 1, 19) < ?)`;
+    params.push(liveAt);
+  }
+  return { where, params };
+}
+
+function markRedesignNoticeSqlite(db: Database.Database, liveAt: string | null): number | null {
+  const { where, params } = redesignMarkSql(liveAt);
+  return db.transaction(() => {
+    const claim = db.prepare(`INSERT INTO app_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`)
+      .run(REDESIGN_NOTICE_MARK_KEY, new Date().toISOString());
+    if (claim.changes !== 1) return null;
+    return db.prepare(`UPDATE users SET redesign_notice = 'pending' WHERE ${where}`).run(...params).changes;
+  })();
+}
+
+async function markRedesignNoticePg(query: AuthPgQuery, liveAt: string | null): Promise<number | null> {
+  // Clé déjà posée : rien à faire, sans écrire (le cas de tous les démarrages après le premier).
+  if ((await query(`SELECT 1 FROM public.app_meta WHERE key = $1`, [REDESIGN_NOTICE_MARK_KEY])).length) return null;
+  const { where, params } = redesignMarkSql(liveAt);
+  // Une seule instruction : la clé et le marquage réussissent ou échouent ensemble, et deux
+  // processus qui démarrent en même temps (serveur, worker) ne marquent qu'une fois.
+  const rows = await query(toDollarParams(
+    `WITH claim AS (
+       INSERT INTO public.app_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING RETURNING key
+     ), marked AS (
+       UPDATE public.users SET redesign_notice = 'pending'
+        WHERE EXISTS (SELECT 1 FROM claim) AND ${where}
+        RETURNING id
+     )
+     SELECT (SELECT count(*) FROM claim) AS claimed, (SELECT count(*) FROM marked) AS marked`,
+  ), [REDESIGN_NOTICE_MARK_KEY, new Date().toISOString(), ...params]);
+  return Number(rows[0]?.claimed) === 1 ? Number(rows[0]?.marked) : null;
+}
+
+/** Le marquage du démarrage ne doit jamais l'empêcher : en cas d'échec, rien n'est posé et il sera retenté. */
+function logRedesignMark(marked: number | null): void {
+  if (marked !== null) console.log(`[auth-store] annonce du nouveau design : ${marked} compte(s) existant(s) marqué(s)`);
+}
+
+/**
+ * Le même marquage, à la demande. Sert aux tests (deux « démarrages » de suite) ; en service, il ne
+ * fait rien de plus que celui du démarrage, puisque la clé est déjà posée.
+ */
+export async function markRedesignNoticeOnce(liveAt: string | null = REDESIGN_LIVE_AT): Promise<number | null> {
+  if (dbDriverName() === "sqlite") return markRedesignNoticeSqlite(sqliteAuth(), liveAt);
+  const { query } = await pgExec();
+  return markRedesignNoticePg(query, liveAt);
+}
 
 // ---------------- backend sqlite (fichier dédié) ----------------
 
@@ -1116,6 +1184,11 @@ function sqliteAuth(): Database.Database {
     );
     for (const c of USERS_ADDED) {
       if (!haveUsers.has(c.name)) _sqliteAuth.exec(`ALTER TABLE users ADD COLUMN ${c.name} ${c.sqlite}`);
+    }
+    try {
+      logRedesignMark(markRedesignNoticeSqlite(_sqliteAuth, REDESIGN_LIVE_AT));
+    } catch (e) {
+      console.error(`[auth-store] annonce du nouveau design : marquage non fait (${(e as Error).message}), retenté au prochain démarrage`);
     }
     const haveCourses = new Set(
       (_sqliteAuth.prepare("PRAGMA table_info(courses)").all() as Array<{ name: string }>).map((c) => c.name),
@@ -1208,6 +1281,11 @@ async function pgExec(): Promise<{
     }
     for (const c of USERS_ADDED) {
       await authPgQuery(`ALTER TABLE public.users ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
+    }
+    try {
+      logRedesignMark(await markRedesignNoticePg(authPgQuery, REDESIGN_LIVE_AT));
+    } catch (e) {
+      console.error(`[auth-store] annonce du nouveau design : marquage non fait (${(e as Error).message}), retenté au prochain démarrage`);
     }
     for (const c of COURSES_ADDED) {
       await authPgQuery(`ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);

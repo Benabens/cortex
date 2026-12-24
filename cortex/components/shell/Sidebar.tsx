@@ -1,46 +1,76 @@
 import Link from "next/link";
+import { Search } from "lucide-react";
 import { Wordmark } from "./Logo";
 import { CoursePicker } from "./CoursePicker";
 import { NavList } from "./NavList";
+import { Countdown } from "./Countdown";
+import { ThemeToggle } from "./ThemeToggle";
+import { AccountMenu } from "./AccountMenu";
+import { GenerationPill } from "@/components/generation/GenerationPill";
 import { useCourse } from "@/lib/ux/api";
 import { cn } from "@/lib/ux/cn";
+import { useTranslations } from "use-intl/react";
+
+/** Lien « Rechercher » en forme de champ : il ouvre la page Recherche (aussi : Ctrl/Cmd + K). */
+export function SearchLink({ onNavigate }: { onNavigate?: () => void }) {
+  const t = useTranslations("shell");
+  return (
+    <Link
+      href="/recherche"
+      onClick={onNavigate}
+      className="flex h-9 items-center gap-2.5 rounded-shell bg-wash px-2.5 text-[0.875rem] text-ink-3 transition-colors duration-quick hover:bg-wash-hi hover:text-ink-2 pointer-coarse:h-11"
+    >
+      <Search className="size-[1.0625rem] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      <span className="truncate">{t("searchPlaceholder")}</span>
+    </Link>
+  );
+}
 
 /**
- * Rail gauche. Volontairement SANS footer profil/streak : le back ne fournit
- * ni profil ni série de jours — on n'affiche que ce qui est nourri (honnêteté).
- * En haut, la liste des cours (choix de Ben, 21/12/2026) ; dessous, les pages, fixes.
+ * Barre latérale M2 Atelier (dès 1024 px) : marque, puis la liste des cours (permanente, choix de Ben du
+ * 21/12/2026), la recherche, la navigation en trois groupes ; en pied, la génération en cours, « Final dans
+ * N j », le thème et le compte. Fond plein et filet à droite, sans verre ni ombre.
  */
 export function Sidebar() {
+  const t = useTranslations("shell");
   const { courses } = useCourse();
   return (
-    <aside
-      className="fixed inset-y-0 left-0 z-30 hidden w-rail flex-col border-r border-line lg:flex"
-      // Dégradé surface → fond en sombre, blanc plein en clair (--rail-bg, globals.css).
-      style={{ background: "var(--rail-bg)" }}
-    >
-      <div className="flex h-16 items-center px-5">
-        <Link
-          href="/"
-          className="inline-flex min-h-11 items-center rounded-md focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
-        >
-          <Wordmark />
-        </Link>
-      </div>
+    <aside aria-label={t("navigation")} className="fixed inset-y-0 left-0 z-30 hidden w-rail flex-col gap-3 border-r border-line bg-[var(--rail-bg)] px-3 py-3.5 lg:flex">
+      <Link href="/" aria-label={t("home")} className="flex h-9 items-center self-start rounded-shell px-2">
+        <Wordmark markSize={24} textSize="1.375rem" gap="0.5rem" />
+      </Link>
 
-      {/* Les cours prennent la place que la navigation laisse, et défilent seuls : c'est eux qui rétrécissent
-          sur un écran bas (coefficient de rétrécissement sans commune mesure), jamais les pages. */}
+      {/* Les cours prennent la place que la navigation laisse et défilent seuls : sur un écran bas, c'est
+          eux qui rétrécissent (coefficient sans commune mesure), jamais les pages. Plancher de 13rem :
+          filtre et pied compris, deux lignes restent visibles, donc le cours ouvert et sa marge de
+          défilement, même quand la navigation (plus haute qu'avant) prend tout le reste. */}
       <div
+        // Premier arrêt de l'annonce du nouveau design, dès qu'il y a de quoi changer de cours.
+        data-tour={courses.length > 1 ? "courses" : undefined}
         className={cn(
-          "mx-2.5 flex flex-col rounded-xl border border-line bg-(--picker-bg) p-1.5 [--picker-bg:var(--color-surface-1)] [--picker-max:26rem]",
-          courses.length > 2 ? "min-h-44 shrink-[9999]" : "shrink-0",
+          "flex flex-col rounded-sm border border-line bg-(--picker-bg) p-1 [--picker-bg:var(--rail-bg)] [--picker-max:26rem]",
+          courses.length > 2 ? "min-h-52 shrink-[9999]" : "shrink-0",
         )}
       >
         <CoursePicker />
       </div>
 
-      {/* Plus d'intitulé « Espace de travail » : la position de la nav suffit (anti-slop 2026-09). */}
-      <div className="mt-3 min-h-0 flex-auto overflow-y-auto px-3 pb-3">
+      <div className="shrink-0">
+        <SearchLink />
+      </div>
+
+      <div className="-mx-1 min-h-0 flex-auto overflow-y-auto px-1 pt-1">
         <NavList />
+      </div>
+
+      <GenerationPill placement="sidebar" />
+
+      <div className="flex min-h-9 items-center gap-0.5 border-t border-line px-1 pt-2">
+        <div className="mr-auto min-w-0">
+          <Countdown />
+        </div>
+        <ThemeToggle size="sm" />
+        <AccountMenu placement="above" />
       </div>
     </aside>
   );

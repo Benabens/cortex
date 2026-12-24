@@ -4,6 +4,10 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, UploadCloud, X } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl/react";
+import { ArrivalPanel } from "@/components/arrivee/ArrivalFrame";
+import { Button } from "@/components/ui/Button";
+import { Alert } from "@/components/ui/Notice";
+import { cn } from "@/lib/ux/cn";
 
 type Limits = { maxFiles: number; maxFileBytes: number; maxMb: number; maxPages: number };
 
@@ -11,7 +15,7 @@ type Limits = { maxFiles: number; maxFileBytes: number; maxMb: number; maxPages:
  * Dépôt de 1 à N annales PDF. Les contrôles d'ici (nombre, taille, type) évitent un aller-retour ;
  * le serveur refait tout (et compte les pages) avant d'admettre l'analyse.
  */
-export function UploadForm({ limits }: { limits: Limits }) {
+export function UploadForm({ limits, className }: { limits: Limits; className?: string }) {
   const t = useTranslations("examTopics");
   const locale = useLocale();
   const router = useRouter();
@@ -56,81 +60,74 @@ export function UploadForm({ limits }: { limits: Limits }) {
   }
 
   return (
-    <form onSubmit={submit} className="d2-card p-4 sm:p-6">
-      <div
-        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}
-        className="relative flex flex-col items-center rounded-[0.9rem] border border-dashed px-4 py-9 text-center transition-colors duration-150"
-        style={{ borderColor: over ? "var(--color-accent-hi)" : "var(--bare-field-line)", background: over ? "var(--color-wash-hi)" : "transparent" }}
-      >
-        <UploadCloud aria-hidden className="size-7 text-accent-hi" strokeWidth={1.75} />
-        <p className="mt-3 text-[0.98rem] font-semibold">{t("dropTitle")}</p>
-        <button
-          type="button"
-          onClick={() => input.current?.click()}
-          className="mt-1 text-[0.9rem] font-medium text-accent-hi underline decoration-[var(--color-underline-hi)] underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-hi"
+    <ArrivalPanel className={cn("min-w-0", className)}>
+      <form onSubmit={submit}>
+        <div
+          onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}
+          className={cn(
+            "flex flex-col items-center rounded-sm border border-dashed px-4 pb-6 pt-8 text-center transition-colors duration-quick",
+            over ? "border-accent-hi bg-wash-hi" : "border-line-strong"
+          )}
         >
-          {t("dropBrowse")}
-        </button>
-        <p className="mt-3 text-[0.78rem]" style={{ color: "var(--bare-faint)" }}>
-          {t("dropHint", { maxFiles: limits.maxFiles, maxMb: limits.maxMb, maxPages: limits.maxPages })}
-        </p>
-        <input
-          ref={input}
-          type="file"
-          accept="application/pdf,.pdf"
-          multiple
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden
-          onChange={(e) => { add(e.target.files); e.target.value = ""; }}
-        />
-      </div>
+          <UploadCloud aria-hidden className="size-6 text-ink-3" strokeWidth={1.75} />
+          <p className="mt-3 text-[0.9375rem] font-medium text-ink-1">{t("dropTitle")}</p>
+          <button type="button" onClick={() => input.current?.click()} className="lnk inline-flex min-h-11 items-center rounded-xs text-[0.875rem]">
+            {t("dropBrowse")}
+          </button>
+          <p className="text-[0.8125rem] leading-normal text-ink-3">
+            {t("dropHint", { maxFiles: limits.maxFiles, maxMb: limits.maxMb, maxPages: limits.maxPages })}
+          </p>
+          <input
+            ref={input}
+            type="file"
+            accept="application/pdf,.pdf"
+            multiple
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden
+            onChange={(e) => { add(e.target.files); e.target.value = ""; }}
+          />
+        </div>
 
-      {files.length > 0 && (
-        <ul aria-label={t("filesLabel")} className="mt-4 flex flex-col gap-2">
-          {files.map((f) => (
-            <li key={`${f.name}-${f.size}`} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[0.86rem]" style={{ background: "var(--bare-surface-hover)" }}>
-              <FileText aria-hidden className="size-4 shrink-0" style={{ color: "var(--bare-faint)" }} strokeWidth={1.75} />
-              <span className="min-w-0 flex-1 truncate">{f.name}</span>
-              <span className="shrink-0 tabular-nums text-[0.78rem]" style={{ color: "var(--bare-faint)" }}>
-                {t("fileSize", { mb: (f.size / 1024 / 1024).toFixed(1) })}
-              </span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setFiles(files.filter((g) => g !== f))}
-                aria-label={t("fileRemove", { name: f.name })}
-                className="rounded-md p-1 hover:bg-[var(--bare-surface)] focus-visible:outline-2 focus-visible:outline-accent-hi"
-              >
-                <X aria-hidden className="size-4" strokeWidth={2} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+        {files.length > 0 && (
+          <ul aria-label={t("filesLabel")} className="mt-4 flex flex-col gap-1.5">
+            {files.map((f) => (
+              <li key={`${f.name}-${f.size}`} className="flex items-center gap-3 rounded-xs bg-wash py-0.5 pl-3 pr-0.5 text-[0.875rem]">
+                <FileText aria-hidden className="size-4 shrink-0 text-ink-3" strokeWidth={1.75} />
+                <span className="min-w-0 flex-1 truncate text-ink-1">{f.name}</span>
+                <span className="shrink-0 text-[0.8125rem] tabular-nums text-ink-3">
+                  {t("fileSize", { mb: (f.size / 1024 / 1024).toFixed(1) })}
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setFiles(files.filter((g) => g !== f))}
+                  aria-label={t("fileRemove", { name: f.name })}
+                  className="inline-flex size-9 shrink-0 items-center justify-center rounded-xs text-ink-3 transition-colors duration-quick hover:bg-wash-hi hover:text-ink-1 disabled:pointer-events-none disabled:opacity-50 pointer-coarse:size-11"
+                >
+                  <X aria-hidden className="size-4" strokeWidth={2} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
 
-      {/* Champ piège : hors écran pour un humain, rempli par un robot qui complète tout. */}
-      <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
-        <label htmlFor="exam-topics-website">{t("honeypot")}</label>
-        <input id="exam-topics-website" name="website" type="text" tabIndex={-1} autoComplete="off" />
-      </div>
+        {/* Champ piège : hors écran pour un humain, rempli par un robot qui complète tout. Le champ
+            lui-même tient dans un pixel : aucun outil ne le prend pour une cible à toucher. */}
+        <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
+          <label htmlFor="exam-topics-website">{t("honeypot")}</label>
+          <input id="exam-topics-website" name="website" type="text" tabIndex={-1} autoComplete="off" className="absolute h-px w-px" />
+        </div>
 
-      {error && (
-        <p role="alert" className="mt-4 rounded-lg px-3.5 py-2.5 text-[0.84rem] leading-relaxed" style={{ background: "var(--bare-error-bg)", border: "1px solid var(--bare-error-line)", color: "var(--error-ink)" }}>
-          {error}
-        </p>
-      )}
+        {error && <Alert className="mt-4">{error}</Alert>}
 
-      <button
-        type="submit"
-        disabled={!files.length || busy}
-        className="mt-5 inline-flex h-12 w-full items-center justify-center rounded-full bg-accent px-6 text-[0.95rem] font-semibold text-white transition-[background-color,opacity,transform] duration-150 enabled:hover:bg-accent-deep enabled:active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55"
-      >
-        {busy ? t("submitting") : t("submit")}
-      </button>
-      <p className="mt-2.5 text-center text-[0.78rem]" style={{ color: "var(--bare-faint)" }}>{t("free")}</p>
-    </form>
+        <Button type="submit" variant="primary" size="lg" disabled={!files.length} loading={busy} className="mt-5 w-full">
+          {busy ? t("submitting") : t("submit")}
+        </Button>
+        <p className="mt-3 text-center text-[0.8125rem] text-ink-3">{t("free")}</p>
+      </form>
+    </ArrivalPanel>
   );
 }

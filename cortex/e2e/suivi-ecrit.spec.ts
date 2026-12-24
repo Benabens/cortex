@@ -100,7 +100,7 @@ test("examen écrit : la carte dit « 4/4 exercices prêts » à la fin des vér
   await expect(card).toHaveAttribute("data-stage", "check");
   await expect(card.getByText(STEP)).toBeVisible();
   await expect(card.getByText("Moins d’une minute")).toBeVisible();
-  await expect(card.getByText(/Lancée il y a 2 min/)).toBeVisible();
+  await expect(card.getByText(/Lancée il y a 2\smin/)).toBeVisible();
   await expect(card.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "88");
   // La carte remplace le bouton de lancement.
   await expect(page.getByRole("button", { name: /Générer l.examen/ })).toHaveCount(0);

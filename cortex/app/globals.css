@@ -2,97 +2,110 @@
 @import "./typography.css";
 
 /* ============================================================================
-   CORTEX — design tokens (OKLCH, token-driven). Sombre par défaut ; thème clair
-   en bas de fichier, sous :root[data-theme="light"].
-   Bar: Linear · Vercel · Raycast · Arc. Data as light, never a flat admin panel.
+   CORTEX : jetons de design. Mêmes valeurs que la landing (fond #050608, encre
+   #eceef2, bleu #2764ec), sous les noms Tailwind que l'app utilisait déjà. Sombre
+   par défaut ; thème clair en bas de fichier, sous :root[data-theme="light"],
+   dérivé du papier #d5dae2. Référence d'emploi : docs/DESIGN_SYSTEM.md.
+   Couleurs en hexadécimal ou rgba() : tests/theme.test.ts mesure leurs contrastes.
    ========================================================================== */
 
 @theme {
-  /* — Surfaces (blue tinted near-black; never pure black, never white) — */
-  --color-bg: oklch(0.155 0.018 260);
-  --color-surface-1: oklch(0.196 0.021 260);
-  --color-surface-2: oklch(0.232 0.023 260);
-  --color-surface-3: oklch(0.278 0.025 260);
+  /* — Surfaces : fond de page, barre latérale et cartes, puits et survols, plus haut encore — */
+  --color-bg: #050608;
+  --color-surface-1: #0d0f13;
+  --color-surface-2: #14171c;
+  --color-surface-3: #1c2027;
 
-  /* — Ink (contrast-verified) — */
-  --color-ink-1: oklch(0.971 0.004 270);
-  --color-ink-2: oklch(0.812 0.011 272);
-  --color-ink-3: oklch(0.672 0.016 272);
-  --color-ink-4: oklch(0.615 0.014 266); /* ≥ 4,5:1 sur fond, surface-1 et surface-2 */
+  /* — Encre. ink-2 est l'encre en transparence : elle suit la surface qui la porte. ink-3 est le
+       gris de la landing (libellés, métadonnées) ; ink-4 le plus discret, encore à 4,5:1. — */
+  --color-ink-1: #eceef2;
+  --color-ink-2: rgba(236, 238, 242, 0.7);
+  --color-ink-3: #83878f;
+  --color-ink-4: rgba(236, 238, 242, 0.5);
+  --color-grey: #83878f;
 
-  /* — Accent : UN seul bleu (refonte D2, 04/11/2026 ; plus de violet). --color-accent est le
-       même dans les deux thèmes : aplats, focus, sélection, graphiques, tuile du cours, nœud du
-       logo (#2764ec, cf. MARK_NODE). Texte blanc dessus 5,1:1 ; ≥ 3,3:1 sur toutes les surfaces
-       claires et sombres. Aucun bleu unique ne tient 4,5:1 à la fois sur le fond sombre et sur le
-       fond clair (plafond ≈ 4,2:1) : le texte bleu prend donc un ton par thème, --color-accent-hi. — */
-  --color-accent: oklch(0.55 0.215 263);
-  --color-accent-hi: oklch(0.78 0.12 258); /* texte et icônes en sombre : ≥ 8:1 */
-  --color-accent-deep: oklch(0.47 0.2 265); /* survol des aplats, fin du dégradé héros clair */
-  /* Cyan : statut « info » et sévérité légère seulement, jamais en dégradé avec l'accent. */
-  --color-cyan: oklch(0.805 0.115 210);
-  --color-cyan-hi: oklch(0.86 0.10 205);
-  --color-emerald: oklch(0.835 0.145 168);
-  --color-emerald-hi: oklch(0.88 0.12 168);
+  /* — Bleu Cortex, seul accent. --color-accent (#2764ec) pour les aplats : progression, focus,
+       sélection, nœud du logo ; texte blanc dessus 5,1:1. --color-accent-hi pour le texte, les
+       icônes et les traits (un ton par thème : aucun bleu ne tient 4,5:1 sur les deux fonds). — */
+  --color-accent: #2764ec;
+  --color-accent-hi: #7aa2ff;
+  --color-accent-deep: #1b4dc6;
+  /* Succès et information : le bleu, plus de vert ni de cyan dans l'app. Le succès prend le bleu
+     Cortex ; l'information un bleu de même teinte, atténué (deux niveaux lisibles côte à côte).
+     Les noms emerald / cyan restent pour les écrans pas encore refaits. */
+  --color-emerald: #2764ec;
+  --color-emerald-hi: #7aa2ff;
+  --color-cyan: #8fa3cc;
+  --color-cyan-hi: #b4c2e0;
 
-  /* — Semantic status (state vocabulary; always paired with icon + shape) — */
-  --color-success: oklch(0.835 0.145 168);
-  --color-info: oklch(0.805 0.115 210);
-  --color-warning: oklch(0.812 0.128 78);
-  --color-danger: oklch(0.678 0.194 18);
-  --color-danger-hi: oklch(0.75 0.16 18);
+  /* — États. Ambre et rouge : vrais avertissements et vraies erreurs seulement. — */
+  --color-success: #7aa2ff;
+  --color-info: #8fa3cc;
+  --color-warning: #e8b45a;
+  --color-danger: #f2566b;
+  --color-danger-hi: #ff8591;
 
-  /* — Lines / borders (subtle white overlays) — */
-  --color-line: rgba(255, 255, 255, 0.075);
-  --color-line-soft: rgba(255, 255, 255, 0.05);
-  --color-line-strong: rgba(255, 255, 255, 0.14);
+  /* — Filets : l'encre à 8 % (séparateurs), 5 % (à peine), 14 % (champs, contours actifs) — */
+  --color-line: rgba(236, 238, 242, 0.08);
+  --color-line-soft: rgba(236, 238, 242, 0.05);
+  --color-line-strong: rgba(236, 238, 242, 0.14);
 
-  /* — Action pleine (bouton principal) : aplat blanc cassé en sombre, bleu plein en clair — */
-  --color-primary: #ececee;
-  --color-primary-hover: #ffffff;
-  --color-primary-active: #dedee2;
-  --color-on-primary: #111214;
-  --color-on-danger: #111214;
+  /* — Cartes posées sur une surface : l'encre à 6 %, 10 % pour l'élément actif — */
+  --color-card: rgba(236, 238, 242, 0.06);
+  --color-card-active: rgba(236, 238, 242, 0.1);
+
+  /* — Bouton principal : blanc plein à texte sombre ; inversé en clair. Jamais bleu. — */
+  --color-primary: #2764ec;
+  --color-primary-hover: #1f5ad8;
+  --color-primary-active: #1a4cbc;
+  --color-on-primary: #ffffff;
+  --color-on-danger: #0d0f13;
 
   /* — Voiles neutres (survols, bouton discret) et fond des modales — */
-  --color-wash: rgba(255, 255, 255, 0.04);
-  --color-wash-hi: rgba(255, 255, 255, 0.07);
+  --color-wash: rgba(236, 238, 242, 0.04);
+  --color-wash-hi: rgba(236, 238, 242, 0.07);
   --color-scrim: rgba(0, 0, 0, 0.6);
 
-  /* — Carte héros (priorité de l'Accueil, compte) : bleu profond dans les deux thèmes, texte clair.
-       Secondaire ≥ 4,6:1 sur le départ du dégradé, bouton blanc cassé à texte bleu nuit. — */
-  --color-on-hero: #ffffff;
-  --color-on-hero-2: oklch(0.88 0.03 258);
-  --color-hero-btn: oklch(0.96 0.012 262);
-  --color-hero-btn-hover: #ffffff;
-  --color-on-hero-btn: oklch(0.32 0.12 264);
+  /* — Feuille (sujet d'examen, document) — */
+  --color-sheet: #d5dae2;
+  --color-sheet-ink: #0b0d10;
 
-  /* — Soulignement des liens de texte (repos, repos appuyé, survol) — */
-  --color-underline: rgba(255, 255, 255, 0.15);
-  --color-underline-hi: rgba(255, 255, 255, 0.25);
-  --color-underline-hover: rgba(255, 255, 255, 0.6);
+  /* — Soulignement des liens de texte (repos, survol) — */
+  --color-underline: rgba(236, 238, 242, 0.18);
+  --color-underline-hover: rgba(236, 238, 242, 0.65);
 
-  /* Typographie Linear : Inter pour l'interface, Funnel Display réservé au logo. */
-  --font-brand: var(--font-funnel-display), "Funnel Display", sans-serif;
-  --font-display: "Cortex Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-sans: "Cortex Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  /* Commit Mono : alternative libre OFL, sans licence commerciale payante. */
-  --font-mono: "Cortex Mono", ui-monospace, "SF Mono", "SFMono-Regular", "Menlo", monospace;
+  /* — Typographie (fichiers locaux, app/typography.css). Funnel Sans : toute l'interface.
+       Funnel Display : titres d'élément, page Examens, logo. Chiffres, durées, compteurs et codes
+       de cours : Funnel Sans à chiffres tabulaires (.font-data). Martian Mono : le vrai code
+       seulement (blocs de code, adresses à copier, console). — */
+  --font-brand: "Funnel Display", "Funnel Sans", ui-sans-serif, sans-serif;
+  --font-display: "Funnel Display", "Funnel Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Funnel Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, "SF Mono", "Menlo", monospace;
 
-  /* — Radius (cards cap at 20) — */
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  /* — Rayons : .25 (boutons, badges, puces), .375 (commandes de la coquille : `rounded-shell`),
+       .5 (champs, rail segmenté, cartes, menus), .75 (ce qui flotte en grand : dialogue,
+       notification). Rien au-dessus : lg et au-delà valent .75 pour que les écrans pas encore
+       refaits suivent. — */
+  --radius-xs: 0.25rem;
+  --radius-shell: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 0.75rem;
+  --radius-3xl: 0.75rem;
 
-  /* — Elevation (multi-layer soft shadows on dark) — */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 14px -6px rgba(0, 0, 0, 0.5);
-  --shadow-pop: 0 8px 26px -6px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
-  --shadow-hero: 0 24px 60px -18px rgba(0, 0, 0, 0.72), 0 6px 16px rgba(0, 0, 0, 0.45);
-  /* Anti-slop 2026-09 : plus aucune lueur colorée (halo, aura, box-shadow teintée).
-     Les blocs mis en avant reçoivent une lumière neutre du haut (.top-light). */
+  /* — Ombres : les cartes n'en ont plus (un filet les sépare) ; seuls les éléments flottants
+       (menus, notifications) en gardent une. Aucune lueur colorée. — */
+  --shadow-pop: 0 12px 32px -8px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
 
-  /* — Motion — */
+  /* — Mouvement. ease-out : entrées, survols, retours d'action. Durées : --duration-* plus bas (:root). — */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Classes `duration-quick`, `duration-base`, `duration-slow` : elles lisent les durées de :root. */
+  --transition-duration-quick: var(--duration-quick);
+  --transition-duration-base: var(--duration-base);
+  --transition-duration-slow: var(--duration-slow);
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   /* Sortie de `node scripts/spring.mjs 220 0.38 32` : un rebond d'environ 1,7 px
@@ -102,8 +115,8 @@
   --switch-lag: 35ms;
   --switch-press: 80ms;
 
-  /* — Layout — */
-  --spacing-rail: 244px;
+  /* — Mise en page : largeur de la barre latérale — */
+  --spacing-rail: 15.75rem;
 }
 
 /* Mouvements du MRR (console admin), hors @theme : aucune classe ne les nomme, Tailwind les
@@ -135,64 +148,67 @@
   text-decoration-color: currentColor;
 }
 
-/* — Jetons hors palette Tailwind (reflets, dégradés, ombres de pastille) : redéfinis par
-     le thème clair en bas de fichier. — */
+/* — Jetons hors palette Tailwind (durées, fonds de la coquille, ombres de pastille) : redéfinis
+     au besoin par le thème clair en bas de fichier. — */
 :root {
-  --edge-hl: rgba(255, 255, 255, 0.05);
-  --top-light-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.045), transparent 45%);
-  --top-light-edge: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --rail-bg: linear-gradient(180deg, color-mix(in oklch, var(--color-surface-1) 60%, var(--color-bg)), var(--color-bg));
-  --drawer-bg: var(--color-bg);
-  /* Tuile d'initiales du cours et pastille d'import */
-  --tile-bg: var(--color-accent);
-  --tile-ink: #fff;
-  --tile-edge: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  /* Carte héros D2 : dégradé plus profond en sombre pour ne pas éblouir, mêmes teintes. */
-  --hero-bg: radial-gradient(ellipse at top right, oklch(0.52 0.15 258 / 0.42), transparent 68%),
-    linear-gradient(145deg, oklch(0.4 0.14 262), oklch(0.29 0.1 266));
-  /* Cartes D2 : en sombre un filet, sans ombre ; en clair une ombre douce, sans filet. */
+  /* Durées de la landing : un quart (retours d'action), une demie (entrées), entière (grands
+     déplacements, rares dans l'app). */
+  --duration-quick: 0.2s;
+  --duration-base: 0.4s;
+  --duration-slow: 0.8s;
+  /* Hauteurs de la coquille : bandeau du haut, barre d'onglets du téléphone (hors encoche). */
+  --shell-bar: 2.75rem;
+  --shell-tabs: 3.5rem;
+  /* Gouttière du contenu : 1rem au téléphone, 1,5rem dès la barre latérale (voir plus bas). */
+  --shell-pad: 1rem;
+
+  --rail-bg: var(--color-surface-1);
+  --drawer-bg: var(--color-surface-1);
+  /* Cartes : un filet, pas d'ombre, dans les deux thèmes. */
   --card-line: var(--color-line);
-  --card-shadow: none;
+  --card-shadow: 0 0 #0000;
   --card-hover-bg: var(--color-surface-2);
   --card-hover-line: var(--color-line-strong);
-  --card-hover-shadow: none;
+  --card-hover-shadow: 0 0 #0000;
   --knob-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
   --switch-knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-  --shimmer: rgba(255, 255, 255, 0.06);
-  --scrollbar: var(--color-surface-3);
-  --selection: color-mix(in oklch, var(--color-accent) 42%, transparent);
-
-  /* Pages hors coquille (/login, /oauth) : les surfaces de l'app (D2), sans la coquille. */
-  --bare-bg: var(--color-bg);
-  --bare-ink: var(--color-ink-1);
-  --bare-muted: var(--color-ink-2);
-  --bare-faint: var(--color-ink-3);
-  --bare-line: rgba(255, 255, 255, 0.10);
-  --bare-surface: var(--color-surface-1);
-  --bare-surface-hover: var(--color-surface-2);
-  --bare-field-line: rgba(255, 255, 255, 0.14);
-  --bare-cta: #ececee;
-  --bare-cta-hover: #ffffff;
-  --bare-cta-active: #dedee2;
-  --bare-cta-ink: #111214;
-  --bare-cta-line: transparent;
-  --bare-error-bg: rgba(234, 67, 53, 0.10);
-  --bare-error-line: rgba(234, 67, 53, 0.35);
-  /* Texte d'erreur des messages d'alerte (login, oauth, Compte). */
-  --error-ink: #f7b6ae;
-  --warn-ink: #f0c987;
+  /* Rail de l'interrupteur éteint : sa pastille est blanche, il doit rester plus sombre qu'elle. */
+  --switch-off-bg: var(--color-surface-3);
+  /* Interrupteur discret allumé : sans bleu, mais toujours plus marqué qu'éteint. */
+  --switch-quiet-bg: color-mix(in srgb, var(--color-ink-1) 18%, var(--color-surface-3));
+  /* Curseur du rail segmenté : toujours plus clair que son rail, il paraît posé dessus. */
+  --seg-thumb-bg: var(--color-line-strong);
+  --seg-thumb-shadow: inset 0 0 0 1px var(--color-line);
+  /* Entrée active de la navigation : fond plus clair en sombre, voile bleu en clair. */
+  --nav-active-bg: rgba(39, 100, 236, 0.17);
+  /* Fond sous le voile d'un badge : en clair une tuile claire, sinon le bleu passe sous 4,5:1. */
+  --badge-base: transparent;
+  --shimmer: rgba(236, 238, 242, 0.06);
+  --scrollbar: rgba(236, 238, 242, 0.14);
+  --selection: var(--color-accent);
 }
 
 /* — Base — */
-* {
-  border-color: var(--color-line);
+/* Couleur de bordure par défaut : dans @layer base, jamais hors couche. Une règle hors couche
+   gagne sur toute classe utilitaire, quelle que soit sa spécificité : posée telle quelle, elle
+   annulait border-transparent, border-line-strong, border-danger… dans toute l'app. */
+@layer base {
+  * {
+    border-color: var(--color-line);
+  }
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --shell-pad: 1.5rem;
+  }
 }
 
 html {
   color-scheme: dark;
   -webkit-text-size-adjust: 100%;
-  /* la barre du haut est collante (h-16, 4rem) : l'élément qui reçoit le focus s'arrête 1rem dessous */
-  scroll-padding-top: 5rem;
+  /* le bandeau du haut est collant : l'élément qui reçoit le focus s'arrête 1rem dessous */
+  scroll-padding-top: calc(var(--shell-bar) + 1rem);
 }
 
 /* Pas de délai de double-tap sur les commandes tactiles. */
@@ -217,19 +233,26 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Titres et textes : Inter. Le logo utilise exclusivement font-brand. */
-h1, h2, h3 {
-  font-family: var(--font-display);
-  color: var(--color-ink-1);
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-}
-h4 {
-  color: var(--color-ink-1);
-  text-wrap: balance;
+/* Titres de page et de section : Funnel Sans, comme l'interface. Funnel Display se demande
+   (classe font-display) pour un titre d'élément ou la page Examens ; le logo prend font-brand.
+   Dans @layer base, comme la bordure plus haut : une classe posée sur le titre (font-display,
+   text-ink-3, tracking-tight) doit gagner sur ces valeurs par défaut. */
+@layer base {
+  h1, h2, h3 {
+    font-family: var(--font-sans);
+    color: var(--color-ink-1);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  h4 {
+    color: var(--color-ink-1);
+    text-wrap: balance;
+  }
 }
 
-/* Numeric / data numerals : police système avec chiffres tabulaires (pas de display sur les données) */
+/* Chiffres, durées, compteurs, dates, codes de cours : la police du texte, Funnel Sans, à chiffres
+   tabulaires (ils restent alignés en colonne). Plus de chasse fixe : elle donnait à l'app un air de
+   terminal (retour de Ben, 16/12). La chasse fixe ne sert plus qu'au vrai code : `font-mono`. */
 .font-data {
   font-family: var(--font-sans);
   font-feature-settings: "tnum" 1, "lnum" 1;
@@ -243,9 +266,8 @@ h4 {
      [data-focus-parent] délèguent l'indication à leur CONTENEUR (bord bleu
      via focus-within) — sinon double anneau à l'intérieur de la barre. — */
 :focus-visible:not([data-focus-parent]) {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-hi);
   outline-offset: 2px;
-  border-radius: var(--radius-xs);
 }
 [data-focus-parent]:focus-visible {
   outline: none;
@@ -257,7 +279,7 @@ h4 {
 /* — Selection — */
 ::selection {
   background: var(--selection);
-  color: var(--color-ink-1);
+  color: #fff;
 }
 
 /* — Scrollbars (thin, dark, unobtrusive) — */
@@ -281,42 +303,80 @@ h4 {
 }
 
 /* ============================================================================
-   Utilities — premium surfaces, depth, glow, motion
+   Utilitaires
    ========================================================================== */
 
-/* Panel: the base card surface — separated by LIGHT (shadow + top highlight),
-   the border is a whisper (line-soft), never a hard stroke. */
-@utility panel {
-  background: var(--color-surface-1);
-  border: 1px solid var(--color-line-soft);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card), inset 0 1px 0 var(--edge-hl);
+/* Gouttière de la coquille (bandeau, contenu, pied légal) : elle ne passe jamais sous
+   l'encoche ni le bord arrondi d'un iPhone tenu en paysage. */
+@utility shell-x {
+  padding-left: max(var(--shell-pad), env(safe-area-inset-left));
+  padding-right: max(var(--shell-pad), env(safe-area-inset-right));
 }
 
-/* Glass: translucent + blur, reserved for topbar / command palette only */
-@utility glass {
-  background: color-mix(in oklch, var(--color-surface-1) 72%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  backdrop-filter: blur(16px) saturate(1.4);
-  border: 1px solid var(--color-line);
+/* Énoncé ou corrigé rendu depuis son HTML assaini (SafeHtml) : le reset de Tailwind lui a retiré ses
+   puces, ses marges et ses filets de tableau. */
+.prose-exam :where(p, ul, ol) {
+  margin: 0.5em 0;
+}
+.prose-exam :where(ul, ol) {
+  padding-left: 1.4em;
+}
+.prose-exam :where(ul) {
+  list-style: disc;
+}
+.prose-exam :where(ol) {
+  list-style: decimal;
+}
+.prose-exam :where(li + li) {
+  margin-top: 0.25em;
+}
+.prose-exam :where(code) {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background: var(--color-surface-2);
+  font-size: 0.92em;
+}
+.prose-exam :where(pre) {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  overflow-x: auto;
+}
+/* Tableau large : lib/exam-latex l'enveloppe d'un `.tab`, qui défile seul. */
+.prose-exam :where(.tab) {
+  margin: 0.75em 0;
+  overflow-x: auto;
+}
+.prose-exam :where(table) {
+  border-collapse: collapse;
+}
+.prose-exam :where(td, th) {
+  padding: 4px 8px;
+  border: 1px solid var(--color-line-strong);
 }
 
-/* Hairline top inner highlight */
-@utility edge-top {
-  box-shadow: inset 0 1px 0 var(--edge-hl);
+/* Lien dans un texte : bleu clair, souligné d'un filet ; le soulignement se renforce au survol. */
+.lnk {
+  color: var(--color-accent-hi);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in oklch, var(--color-accent-hi) 50%, transparent);
+  text-underline-offset: 0.22em;
+  transition: text-decoration-color var(--duration-quick) ease;
+}
+@media (hover: hover) {
+  .lnk:hover {
+    text-decoration-color: currentColor;
+  }
 }
 
-/* Subtle interactive ring for hoverable surfaces */
-@utility ring-line {
-  box-shadow: 0 0 0 1px var(--color-line);
-}
-
-/* Lumière neutre du haut (façon Linear) : remplace les halos colorés sur les blocs mis en
-   avant. Un léger dégradé blanc en haut du bloc + un filet clair, aucune couleur.
-   Classe non « layerisée » : elle gagne sur la box-shadow de .panel. */
-.top-light {
-  background-image: var(--top-light-bg);
-  box-shadow: var(--top-light-edge), var(--shadow-card);
+/* Menu du compte : il sort de son bouton (origine posée par le composant), 140 ms. */
+.account-pop {
+  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.97);
+  }
 }
 
 /* — Entrance motion — */
@@ -360,7 +420,7 @@ h4 {
   to   { clip-path: inset(0 0 0 0 round 999px); }
 }
 .bar-reveal {
-  animation: bar-reveal 0.9s var(--ease-out-quint) both;
+  animation: bar-reveal 0.5s var(--ease-out) both;
 }
 
 @keyframes path-draw {
@@ -372,24 +432,16 @@ h4 {
   animation: path-draw 1.2s var(--ease-out-quint) 0.15s forwards;
 }
 
-@keyframes draw-arc {
-  from { stroke-dashoffset: var(--dash-len); }
-  to   { stroke-dashoffset: var(--dash-target); }
-}
-
 /* Shimmer skeleton */
 @keyframes shimmer {
   100% { transform: translateX(100%); }
 }
+/* L'encre à 8 % : visible sur le fond comme sur une carte, dans les deux thèmes. */
 .skeleton {
   position: relative;
   overflow: hidden;
-  background: var(--color-surface-2);
+  background: color-mix(in srgb, var(--color-ink-1) 8%, transparent);
   border-radius: var(--radius-sm);
-}
-/* En clair, surface-2 (#f1f4fa) se confond avec le fond (#f4f6fb) : le chargement paraissait vide. */
-:root[data-theme="light"] .skeleton {
-  background: var(--color-surface-3);
 }
 .skeleton::after {
   content: "";
@@ -400,15 +452,34 @@ h4 {
   animation: shimmer 1.4s infinite;
 }
 
-/* — Range slider (used by the exam composer) — */
+/* — Curseur (composeur d'examen) : un rail de 8 px dans un champ plus haut que lui. Toute la hauteur
+     du champ se touche (24 px à la souris, 44 px au doigt) ; --fill pose la part remplie. — */
 .slider {
   -webkit-appearance: none;
   appearance: none;
+  display: block;
   width: 100%;
-  height: 8px;
-  border-radius: 999px;
-  outline: none;
+  height: 1.5rem;
+  border-radius: var(--radius-xs);
+  background: none;
   cursor: pointer;
+}
+@media (pointer: coarse) {
+  .slider {
+    height: 2.75rem;
+  }
+}
+/* Deux règles identiques : un sélecteur inconnu d'un moteur annulerait toute la liste. */
+.slider::-webkit-slider-runnable-track {
+  height: 0.5rem;
+  border-radius: 0.25rem;
+  background:
+    linear-gradient(var(--color-accent), var(--color-accent)) 0 / var(--fill, 50%) 100% no-repeat,
+    var(--color-surface-3);
+}
+.slider::-moz-range-track {
+  height: 0.5rem;
+  border-radius: 0.25rem;
   background:
     linear-gradient(var(--color-accent), var(--color-accent)) 0 / var(--fill, 50%) 100% no-repeat,
     var(--color-surface-3);
@@ -418,6 +489,7 @@ h4 {
   appearance: none;
   width: 18px;
   height: 18px;
+  margin-top: -5px;
   border-radius: 50%;
   background: #fff;
   border: 2px solid color-mix(in oklch, var(--color-accent) 55%, white);
@@ -430,6 +502,7 @@ h4 {
   transform: scale(1.12);
 }
 .slider::-moz-range-thumb {
+  box-sizing: border-box;
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -437,10 +510,6 @@ h4 {
   border: 2px solid color-mix(in oklch, var(--color-accent) 55%, white);
   box-shadow: var(--knob-shadow);
   cursor: grab;
-}
-.slider:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
 }
 
 /* ============================================================================
@@ -543,12 +612,14 @@ h4 {
 }
 /* Sans JavaScript (ou avant la première mesure), l'option choisie porte elle-même son fond. */
 .seg:not([data-placed]) .seg-opt[aria-checked="true"] {
-  background: var(--color-surface-2);
+  background: var(--color-card-active);
 }
 /* Au doigt, la zone de frappe monte à 44 px sans changer la taille visible. */
 @media (pointer: coarse) {
   .seg-opt {
     position: relative;
+    justify-content: center;
+    min-width: 44px;
   }
   .seg-opt::after {
     content: "";
@@ -587,6 +658,12 @@ h4 {
 .switch[data-disabled] {
   cursor: not-allowed;
 }
+/* Au doigt : 44 px de zone tactile, le rail dessiné garde ses 24 px. */
+@media (pointer: coarse) {
+  .switch {
+    min-height: 2.75rem;
+  }
+}
 .switch input {
   position: absolute;
   width: 1px;
@@ -605,8 +682,9 @@ h4 {
   flex: none;
   width: 44px;
   height: 24px;
-  border-radius: 999px;
-  background: var(--color-surface-3);
+  /* Ni pilule ni disque : le rail a le rayon des commandes de la coquille, le curseur celui des boutons. */
+  border-radius: var(--radius-shell);
+  background: var(--switch-off-bg);
   box-shadow: inset 0 0 0 1px var(--color-ink-4);
 }
 .switch-thumb {
@@ -615,7 +693,7 @@ h4 {
   left: 2px;
   width: calc(20px + var(--switch-right) - var(--switch-left));
   height: 20px;
-  border-radius: 999px;
+  border-radius: var(--radius-xs);
   background: #fff;
   box-shadow: var(--switch-knob-shadow);
   transform: translateX(var(--switch-left));
@@ -623,17 +701,17 @@ h4 {
 .switch input:checked + .switch-track {
   --switch-left: 20px;
   --switch-right: 20px;
-  background: var(--color-accent-deep);
+  background: var(--color-accent);
   box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 /* Variante discrète : dans une liste où « allumé » est la norme (règles actives), seul l'écart
    attire l'œil ; la position du bouton dit l'état. */
 .switch-quiet input:checked + .switch-track {
-  background: color-mix(in oklch, var(--color-ink-1) 18%, var(--color-surface-3));
+  background: var(--switch-quiet-bg);
   box-shadow: inset 0 0 0 1px var(--color-ink-3);
 }
 .switch input:focus-visible + .switch-track {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-hi);
   outline-offset: 2px;
 }
 .switch input:disabled + .switch-track {
@@ -651,13 +729,13 @@ h4 {
 }
 @media (hover: hover) and (pointer: fine) {
   .switch:hover input:not(:disabled) + .switch-track {
-    background: color-mix(in oklch, var(--color-ink-1) 7%, var(--color-surface-3));
+    background: color-mix(in oklch, var(--color-ink-1) 7%, var(--switch-off-bg));
   }
   .switch:hover input:checked:not(:disabled) + .switch-track {
-    background: color-mix(in oklch, var(--color-accent-deep) 80%, var(--color-accent));
+    background: color-mix(in oklch, var(--color-accent) 82%, var(--color-accent-deep));
   }
   .switch-quiet:hover input:checked:not(:disabled) + .switch-track {
-    background: color-mix(in oklch, var(--color-ink-1) 26%, var(--color-surface-3));
+    background: color-mix(in oklch, var(--color-ink-1) 10%, var(--switch-quiet-bg));
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -698,37 +776,39 @@ h4 {
 /* ============================================================================
    THÈME CLAIR — `data-theme="light"` sur <html>, posé avant le premier rendu par le
    script de app/layout.tsx (lib/ux/theme). Le sombre reste le défaut : sans attribut,
-   rien ne change. Référence : labo app-v14, LIGHT(d), option B « V14 assagie » (27/10).
-   Contrastes mesurés sur blanc · fond · surface-2 (WCAG 2.1, texte ≥ 4,5:1).
+   rien ne change. Mêmes jetons que le sombre, redéfinis à partir du papier de la landing.
    ========================================================================== */
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --color-bg: #f4f6fb;
-  --color-surface-1: #ffffff;
-  --color-surface-2: #f1f4fa;
-  --color-surface-3: #e8edf6;
+  /* Dérivé du papier de la landing : le fond est le papier, les surfaces s'éclaircissent en
+     montant. Contrastes mesurés par tests/theme.test.ts (texte ≥ 4,5:1 sur fond et surfaces). */
+  --color-bg: #d5dae2;
+  --color-surface-1: #dfe3ea;
+  --color-surface-2: #e9ecf1;
+  --color-surface-3: #f3f5f8;
 
-  --color-ink-1: #0f172a; /* 17,9 · 16,5 · 16,2 */
-  --color-ink-2: #334155; /* 10,4 · 9,6 · 9,4 */
-  --color-ink-3: #4b5567; /* 7,5 · 7,0 · 6,8 */
-  --color-ink-4: #5f6b7e; /* 5,4 · 5,0 · 4,9 */
+  --color-ink-1: #0b0d10;
+  --color-ink-2: rgba(11, 13, 16, 0.76);
+  --color-ink-3: #4d525a;
+  --color-ink-4: rgba(11, 13, 16, 0.62);
+  --color-grey: #4d525a;
 
-  /* Accent : le même bleu qu'en sombre (aplats, focus, filets) ; texte bleu plus foncé. */
-  --color-accent: oklch(0.55 0.215 263); /* 5,1 · 4,7 · 4,6 */
-  --color-accent-hi: oklch(0.49 0.2 264); /* 6,6 · 6,1 · 5,6 sur surface-3 */
-  --color-accent-deep: oklch(0.47 0.2 265);
-  /* Info et sévérité légère : bleu-vert, distinct de l'accent (Sévère est sur l'accent). */
-  --color-cyan: oklch(0.6 0.11 210); /* remplissages */
-  --color-cyan-hi: oklch(0.5 0.09 215); /* texte : 5,8 · 5,4 · 5,3 */
-  --color-emerald: #16a34a; /* remplissages */
-  --color-emerald-hi: #137a36; /* texte : 5,5 · 5,0 · 4,9 ; 5,0 sur fond vert 8 % */
+  /* Le même bleu pour les aplats ; le texte bleu fonce pour tenir sur le papier. */
+  --color-accent: #2764ec;
+  --color-accent-hi: #1b4dc6;
+  --color-accent-deep: #163fa6;
+  --color-emerald: #2764ec;
+  --color-emerald-hi: #1b4dc6;
+  --color-cyan: #425a87;
+  --color-cyan-hi: #384d75;
 
-  --color-success: #16a34a;
-  --color-info: oklch(0.6 0.11 210);
-  --color-warning: #a34a06; /* 5,9 · 5,5 · 5,4 */
-  --color-danger: #c81e1e; /* 5,7 · 5,3 · 5,2 */
-  /* Mouvements du MRR, revalidés sur fond blanc (l'ambre est sous 3:1 : légende et tableau toujours là). */
+  --color-success: #1b4dc6;
+  --color-info: #425a87;
+  --color-warning: #8a3e05;
+  --color-danger: #b01818;
+  --color-danger-hi: #8f1414;
+  /* Mouvements du MRR (console admin), revalidés en clair (l'ambre est sous 3:1 : légende et tableau toujours là). */
   --color-mv-new: #2d69de;
   --color-mv-reactivation: #009084;
   --color-mv-expansion: #8244ba;
@@ -737,77 +817,43 @@ h4 {
   --color-fam-exam: #2d69de;
   --color-fam-qcm: #009084;
   --color-fam-exercise: #8244ba;
-  --color-danger-hi: #991b1b; /* 8,3 ; 7,3 sur fond rouge 8 % */
 
-  --color-line: #e6eaf2;
-  --color-line-soft: #eef1f7;
-  --color-line-strong: #d6dce8;
+  --color-line: rgba(11, 13, 16, 0.1);
+  --color-line-soft: rgba(11, 13, 16, 0.06);
+  --color-line-strong: rgba(11, 13, 16, 0.2);
 
-  --color-primary: var(--color-accent); /* texte blanc : 5,1 */
-  --color-primary-hover: var(--color-accent-deep);
-  --color-primary-active: oklch(0.42 0.18 266);
+  --color-card: rgba(255, 255, 255, 0.4);
+  --color-card-active: rgba(255, 255, 255, 0.66);
+
+  /* Bouton principal inversé : sombre plein, texte clair. */
+  --color-primary: #2764ec;
+  --color-primary-hover: #1f5ad8;
+  --color-primary-active: #1a4cbc;
   --color-on-primary: #ffffff;
-  --color-on-danger: #ffffff; /* sur #c81e1e : 5,7 */
+  --color-on-danger: #ffffff;
 
-  --color-wash: rgba(15, 23, 42, 0.03);
-  --color-wash-hi: rgba(15, 23, 42, 0.06);
-  --color-scrim: rgba(15, 23, 42, 0.32);
-  --color-underline: rgba(15, 23, 42, 0.28);
-  --color-underline-hi: rgba(15, 23, 42, 0.38);
-  --color-underline-hover: rgba(15, 23, 42, 0.7);
+  --color-wash: rgba(11, 13, 16, 0.04);
+  --color-wash-hi: rgba(11, 13, 16, 0.07);
+  --color-scrim: rgba(11, 13, 16, 0.36);
 
-  /* Ombres douces, teintées ardoise : la profondeur vient de l'ombre, plus du reflet. */
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
-  --shadow-pop: 0 12px 32px -12px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.06);
-  --shadow-hero: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
+  --color-sheet: #f3f5f8;
+  --color-sheet-ink: #0b0d10;
 
-  --edge-hl: transparent;
-  --top-light-bg: none;
-  --top-light-edge: 0 0 0 0 transparent;
-  --rail-bg: var(--color-surface-1);
-  --drawer-bg: var(--color-surface-1);
-  /* Tuile du cours : aplat d'accent, initiales blanches à 5,1:1. */
-  --tile-bg: var(--color-accent);
-  --tile-ink: #fff;
-  --tile-edge: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  /* Carte héros : départ sur l'accent (texte blanc 5,1:1, secondaire 4,65:1), halo discret en haut à droite. */
-  --hero-bg: radial-gradient(ellipse at top right, oklch(0.62 0.17 258 / 0.38), transparent 66%),
-    linear-gradient(145deg, oklch(0.55 0.215 263), oklch(0.47 0.2 265) 55%, oklch(0.42 0.18 266));
-  /* La carte héros reste bleue en clair : mêmes encres et même bouton qu'en sombre. */
-  --color-on-hero: #ffffff;
-  --color-on-hero-2: oklch(0.97 0.02 258);
-  --color-hero-btn: oklch(0.96 0.012 262);
-  --color-hero-btn-hover: #ffffff;
-  --color-on-hero-btn: oklch(0.32 0.12 264);
-  --card-line: transparent;
-  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 10px -3px rgba(15, 23, 42, 0.08);
-  --card-hover-bg: var(--color-surface-1);
-  --card-hover-line: transparent;
-  --card-hover-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 14px 32px -14px rgba(15, 23, 42, 0.22);
-  --knob-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
-  --switch-knob-shadow: 0 1px 2px rgba(15, 23, 42, 0.3);
-  --shimmer: rgba(255, 255, 255, 0.7);
-  --scrollbar: #c9d1dd;
-  --selection: color-mix(in oklch, var(--color-accent) 20%, transparent);
+  --color-underline: rgba(11, 13, 16, 0.28);
+  --color-underline-hover: rgba(11, 13, 16, 0.7);
 
-  --bare-bg: #f4f6fb;
-  --bare-ink: #0f172a;
-  --bare-muted: #4b5567;
-  --bare-faint: #5f6b7e;
-  --bare-line: #e6eaf2;
-  --bare-surface: #ffffff;
-  --bare-surface-hover: #f8fafc;
-  --bare-field-line: #cbd3df;
-  /* Bouton Google : le « G » multicolore reste sur blanc (charte Google), bordé. */
-  --bare-cta: #ffffff;
-  --bare-cta-hover: #f8fafc;
-  --bare-cta-active: #eef1f7;
-  --bare-cta-ink: #0f172a;
-  --bare-cta-line: #cbd3df;
-  --bare-error-bg: rgba(200, 30, 30, 0.06);
-  --bare-error-line: rgba(200, 30, 30, 0.3);
-  --error-ink: #991b1b; /* 7,3 sur le fond rouge 6 % */
-  --warn-ink: #a34a06;
+  --shadow-pop: 0 12px 32px -12px rgba(11, 13, 16, 0.28), 0 2px 6px rgba(11, 13, 16, 0.08);
+
+  --knob-shadow: 0 1px 3px rgba(11, 13, 16, 0.28);
+  --switch-knob-shadow: 0 1px 2px rgba(11, 13, 16, 0.3);
+  --switch-off-bg: #8a919d;
+  --switch-quiet-bg: var(--color-ink-3);
+  --seg-thumb-bg: var(--color-surface-3);
+  --seg-thumb-shadow: 0 0 0 1px rgba(11, 13, 16, 0.14), 0 1px 2px rgba(11, 13, 16, 0.16);
+  --nav-active-bg: rgba(39, 100, 236, 0.13);
+  --badge-base: var(--color-surface-2);
+  --shimmer: rgba(255, 255, 255, 0.55);
+  --scrollbar: rgba(11, 13, 16, 0.22);
 }
 
 /* Bascule de thème : aucune transition pendant l'échange des jetons, sinon chaque élément
@@ -820,20 +866,21 @@ h4 {
   transition: none !important;
 }
 
-/* Bouton soleil / lune de la barre du haut : l'icône montre le thème EN COURS (lune en
-   sombre, soleil en clair) et suit l'attribut en CSS, sans attendre l'hydratation. */
+/* Bouton soleil / lune (pied de la barre latérale, en-tête du téléphone) : l'icône montre le
+   thème où l'on va (soleil en sombre, lune en clair), comme la maquette M2, et suit l'attribut
+   en CSS, sans attendre l'hydratation. */
 .theme-icon-sun,
 .theme-icon-moon {
   grid-area: 1 / 1;
   transition: opacity 160ms var(--ease-out-quint), scale 220ms var(--ease-out-quint), rotate 220ms var(--ease-out-quint);
 }
-.theme-icon-sun,
-:root[data-theme="light"] .theme-icon-moon {
+.theme-icon-moon,
+:root[data-theme="light"] .theme-icon-sun {
   opacity: 0;
   scale: 0.6;
   rotate: -45deg;
 }
-:root[data-theme="light"] .theme-icon-sun {
+:root[data-theme="light"] .theme-icon-moon {
   opacity: 1;
   scale: 1;
   rotate: 0deg;
@@ -845,8 +892,10 @@ h4 {
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }
@@ -863,7 +912,7 @@ h4 {
   opacity: 0;
 }
 .drawer-dialog .drawer-panel {
-  transition: transform 300ms var(--ease-out-quint);
+  transition: transform 300ms var(--ease-out);
 }
 .drawer-dialog:not([open]) .drawer-panel {
   transform: translateX(-100%);
@@ -875,6 +924,26 @@ h4 {
   }
   .drawer-dialog[open] .drawer-panel {
     transform: translateX(-100%);
+  }
+}
+
+/* Menu du téléphone : seule la liste des pages défile, la recherche et le pied restent en place.
+   Écran bas (téléphone couché, zoom à 200 %) : elle n'aurait plus qu'une fente, tout ce qui suit
+   le logotype défile alors d'un bloc. */
+.drawer-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (max-height: 32rem) {
+  .drawer-body {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .drawer-nav {
+    flex: none;
+    overflow-y: visible;
   }
 }
 
@@ -921,63 +990,224 @@ h4 {
 }
 
 /* D2 · Le plan */
-/* Cartes et carte héros : jetons --card-* et --hero-bg (sombre en haut de fichier, clair plus bas). */
+/* Cartes : jetons --card-* (en haut de fichier). */
 .d2-card {
   border: 1px solid var(--card-line);
-  border-radius: 1.125rem;
+  border-radius: var(--radius-sm);
   background: var(--color-surface-1);
   box-shadow: var(--card-shadow);
 }
-.d2-hero {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 1.375rem;
-  background: var(--hero-bg);
-  color: var(--color-on-hero);
-}
-/* Les titres globaux (h1-h3, hors @layer) prendraient l'encre de la page : sur la carte héros,
-   ils gardent l'encre du héros, claire dans les deux thèmes. */
-.d2-hero :is(h1, h2, h3) {
-  color: inherit;
-}
 a.d2-card {
   display: block;
-  transition: background-color 160ms var(--ease-out-quint), border-color 160ms var(--ease-out-quint),
-    box-shadow 200ms var(--ease-out-quint);
 }
-a.d2-card:hover {
-  background: var(--card-hover-bg);
-  border-color: var(--card-hover-line);
-  box-shadow: var(--card-hover-shadow);
+/* Carte cliquable (lien, ou Panel `interactive`) : au survol de la souris le filet et le fond se
+   renforcent, la carte ne se déplace pas. */
+a.d2-card,
+.d2-card[data-interactive] {
+  transition: background-color var(--duration-quick) var(--ease-out), border-color var(--duration-quick) var(--ease-out);
+}
+@media (hover: hover) {
+  a.d2-card:hover,
+  .d2-card[data-interactive]:hover {
+    background: var(--card-hover-bg);
+    border-color: var(--card-hover-line);
+    box-shadow: var(--card-hover-shadow);
+  }
 }
 
+/* ============================================================================
+   Gabarits de page — components/ui/PageHeader.tsx (display) et components/ui/TwoPane.tsx
+   ========================================================================== */
 
-.d2-hero::after {
+/* En-tête « grand titre » (page Examens, M1). Le champ de points est un décor : il passe
+   derrière le contenu (z-index -1 dans la colonne de la coquille), s'efface en ellipse depuis
+   le coin haut droit et ne reçoit aucun clic. Un titre est en Funnel Sans par défaut : la
+   classe du titre pose Funnel Display. */
+.ph-display {
+  position: relative;
+  padding: clamp(2rem, 6vw, 5rem) 0 clamp(1.5rem, 4vw, 3rem);
+}
+.ph-dots {
   position: absolute;
+  inset: -1.25rem 0 auto 0;
   z-index: -1;
-  right: -7.5rem;
-  bottom: -12.5rem;
-  width: 26rem;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%),
-    0 0 0 4rem rgb(255 255 255 / 3%),
-    0 0 0 calc(4rem + 1px) rgb(255 255 255 / 8%);
-  content: "";
+  height: 36rem;
+  max-height: 100dvh;
   pointer-events: none;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--color-ink-1) 26%, transparent) 0.7px, transparent 1.3px);
+  background-size: 1.375rem 1.375rem;
+  -webkit-mask-image: radial-gradient(ellipse 58% 92% at 82% 4%, #000, transparent 74%);
+  mask-image: radial-gradient(ellipse 58% 92% at 82% 4%, #000, transparent 74%);
 }
+.ph-display-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.75rem, 7.4vw, 5.625rem);
+  font-weight: 460;
+  line-height: 0.95;
+  letter-spacing: -0.025em;
+  overflow-wrap: break-word;
+}
+.ph-display-lead {
+  max-width: 41rem;
+  margin-top: 1.5rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--color-ink-2);
+  text-wrap: pretty;
+}
+@media (min-width: 48rem) {
+  .ph-display-lead {
+    font-size: 1.125rem;
+  }
+}
+
+/* Deux panneaux (components/ui/TwoPane). L'ordre à l'écran est celui du document : en-tête, liste,
+   pied, détail ; jamais d'`order`. Téléphone et tablette : une colonne, et avec `data-open` un seul
+   panneau à la fois (la liste seule, puis le détail seul sous son retour). Dès la barre latérale :
+   la colonne de gauche colle sous le bandeau et la liste défile dans sa hauteur, un filet la sépare
+   du détail. */
+.two-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+.two-pane-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+.two-pane-list,
+.two-pane-detail {
+  min-width: 0;
+}
+.two-pane-detail > * {
+  max-width: 47rem;
+}
+/* Exception à l'anneau de focus, la seule : au téléphone le détail reçoit le focus à l'ouverture
+   et la liste à la fermeture, par programme (tabindex -1). Ce sont des repères de lecture, pas des
+   commandes : un anneau autour de tout l'écran ne désignerait rien. Leurs commandes gardent le leur. */
+.two-pane-list:focus-visible,
+.two-pane-detail:focus-visible {
+  outline: none;
+}
+.two-pane[data-open="true"] > .two-pane-side,
+.two-pane[data-open="false"] > .two-pane-detail {
+  display: none;
+}
+.two-pane-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  margin: -0.5rem 0 0.5rem -0.375rem;
+  padding: 0 0.625rem 0 0.375rem;
+  border-radius: var(--radius-xs);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-ink-2);
+  transition: color var(--duration-quick) var(--ease-out), transform 140ms var(--ease-out);
+}
+.two-pane-back:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) {
+  .two-pane-back:hover {
+    color: var(--color-ink-1);
+  }
+}
+@media (min-width: 64rem) {
+  .two-pane {
+    display: grid;
+    grid-template-columns: minmax(0, clamp(17rem, 32%, 23.5rem)) minmax(0, 1fr);
+    gap: 0;
+  }
+  /* Quand l'en-tête et le pied prennent presque toute la hauteur (dossier lu sur l'ordinateur, écran
+     de 720 px), la colonne défile d'un bloc et la liste garde son plancher : jamais écrasée à zéro.
+     Le retrait de 0,25 rem à gauche et en haut laisse la place aux anneaux de focus. */
+  .two-pane-side {
+    position: sticky;
+    top: calc(var(--shell-bar) + 1.25rem);
+    align-self: start;
+    max-height: calc(100dvh - var(--shell-bar) - 2.5rem);
+    margin: -0.25rem 0 0 -0.25rem;
+    padding: 0.25rem 1rem 0.25rem 0.25rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .two-pane[data-open] > .two-pane-side {
+    display: flex;
+  }
+  .two-pane[data-open] > .two-pane-detail {
+    display: block;
+  }
+  /* Plancher de la liste : sa propre hauteur jusqu'à 14 rem, jamais plus (une liste courte ne laisse
+     pas de vide). calc-size() : Chromium, le seul navigateur qui lit un dossier de l'ordinateur ;
+     ailleurs, l'ancien comportement (la liste se réduit, la colonne ne défile pas). */
+  .two-pane-list {
+    min-height: 0;
+    min-height: calc-size(max-content, min(size, 14rem, 45dvh));
+    margin-right: -0.5rem;
+    padding-right: 0.5rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .two-pane-detail {
+    min-height: calc(100dvh - var(--shell-bar) - 6rem);
+    padding-left: clamp(1.25rem, 2.5vw, 2rem);
+    border-left: 1px solid var(--color-line);
+  }
+  .two-pane-back {
+    display: none;
+  }
+}
+
 
 /* Suivi d'une génération (components/generation) : barre branchée sur l'avancement réel du
    worker. Le remplissage glisse en transform (jamais la largeur), assez lentement pour que les
    sauts du moteur (0 → 18 %) se lisent comme un avancement, pas comme un à-coup. */
 .gen-track {
+  display: block;
   position: relative;
-  height: 6px;
+  height: 0.25rem;
   overflow: hidden;
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--color-ink-1) 9%, transparent);
+  border-radius: 1rem;
+  background: var(--color-line-strong);
+}
+/* Version de la barre latérale et de la pastille : un trait. */
+.gen-track-thin {
+  height: 0.1875rem;
+}
+/* Trois points : « ça travaille ». Le seul mouvement en boucle de la coquille, il s'arrête dès
+   que le travail est fini et reste fixe si l'utilisateur a demandé moins de mouvement. */
+.gen-dots {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.1875rem;
+}
+.gen-dots > span {
+  width: 0.25rem;
+  height: 0.25rem;
+  border-radius: 50%;
+  background: var(--color-accent-hi);
+  animation: gen-blink 1.2s ease-in-out infinite;
+}
+.gen-dots > span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.gen-dots > span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes gen-blink {
+  0%, 80%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gen-dots > span {
+    animation: none;
+    opacity: 0.7;
+  }
 }
 /* La barre avance par paliers (un sondage toutes les 1,8 s) : 900 ms ease-out comble l'écart entre
    deux paliers sans arrêt visible, au-delà des 300 ms d'une animation d'interface, à dessein. */
@@ -996,10 +1226,10 @@ a.d2-card:hover {
    remplissage en transform. Valeur lue, pas un avancement : 240 ms suffisent quand elle change. */
 .usage-track {
   position: relative;
-  height: 6px;
+  height: 0.25rem;
   overflow: hidden;
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--color-ink-1) 9%, transparent);
+  border-radius: 1rem;
+  background: var(--color-line-strong);
 }
 .usage-fill {
   position: absolute;
@@ -1012,57 +1242,23 @@ a.d2-card:hover {
 .usage-fill[data-full] {
   background: var(--color-warning);
 }
-.gen-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2rem;
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--color-line-strong);
-  border-radius: 999px;
-  color: var(--color-ink-1);
-  font-size: 0.8rem;
-  transition: border-color 160ms ease, background-color 160ms ease, transform 120ms var(--ease-out-quint);
-}
-.gen-chip:hover {
-  border-color: color-mix(in oklch, var(--color-accent) 40%, transparent);
-  background: var(--color-wash);
-}
-.gen-chip:focus-visible,
-.gen-cancel:focus-visible,
 .gen-pill:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-hi);
   outline-offset: 2px;
 }
-.gen-cancel {
-  min-height: 2rem;
-  padding: 0.25rem 0.625rem;
-  border-radius: 999px;
-  color: var(--color-ink-2);
-  font-size: 0.8rem;
-  transition: color 160ms ease, background-color 160ms ease, transform 120ms var(--ease-out-quint);
-}
-.gen-cancel:hover {
-  color: var(--color-ink-1);
-  background: var(--color-wash);
-}
-.gen-cancel:active,
-.gen-chip:active,
 .gen-pill:active {
   transform: scale(0.97);
 }
-.gen-cancel-confirm {
-  color: var(--color-danger-hi);
-  border: 1px solid color-mix(in oklch, var(--color-danger) 40%, transparent);
-}
-.gen-cancel:disabled {
-  opacity: 0.6;
-  pointer-events: none;
+@media (prefers-reduced-motion: reduce) {
+  .gen-pill:active {
+    transform: none;
+  }
 }
 /* Pastille et notification : elles arrivent pendant qu'on fait autre chose ; un fondu (la pastille)
    ou un glissé court (la notification) les signale sans saut (ease-out, 240 ms). La pression
    rétrécit à peine (retour du clic). */
 .gen-pill {
-  transition: border-color 160ms ease, background-color 160ms ease, opacity 240ms var(--ease-out-quint),
+  transition: border-color var(--duration-quick) ease, background-color var(--duration-quick) ease, opacity 240ms var(--ease-out-quint),
     transform 120ms var(--ease-out-quint);
   @starting-style {
     opacity: 0;
@@ -1075,14 +1271,69 @@ a.d2-card:hover {
     transform: translateY(8px);
   }
 }
-/* Écran tactile : cibles de 44 px (annuler, suggestions, fermer une notification). */
-@media (pointer: coarse) {
-  .gen-chip,
-  .gen-cancel {
-    min-height: 2.75rem;
-  }
-  .gen-toast .gen-cancel {
-    width: 2.75rem;
-    height: 2.75rem;
-  }
+
+/* — Annonce du nouveau design : visite en trois arrêts (components/shell/RedesignTour).
+     Dialogue modal plein écran et transparent : le voile, c'est l'ombre du halo, qui laisse la cible
+     à nu. Le halo glisse d'un arrêt à l'autre ; mouvement réduit : la règle globale le coupe. — */
+.redesign-tour {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+  color: inherit;
+}
+.redesign-tour::backdrop {
+  background: transparent;
+}
+.redesign-tour:focus {
+  outline: none;
+}
+.redesign-tour-halo {
+  position: fixed;
+  border-radius: 10px;
+  box-shadow: 0 0 0 200vmax rgb(5 6 8 / 0.64);
+  outline: 2px solid var(--color-accent-hi);
+  outline-offset: 2px;
+  pointer-events: none;
+  animation: redesign-tour-fade 0.35s ease-out both;
+  transition: left 0.5s var(--ease-out), top 0.5s var(--ease-out), width 0.5s var(--ease-out), height 0.5s var(--ease-out);
+}
+.redesign-tour-halo::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 15px;
+  box-shadow: 0 0 0 5px color-mix(in oklch, var(--color-accent) 28%, transparent);
+  animation: redesign-tour-breathe 1.8s ease-in-out infinite;
+}
+.redesign-tour-halo[data-instant] {
+  transition: none;
+}
+:root[data-theme="light"] .redesign-tour-halo {
+  box-shadow: 0 0 0 200vmax rgb(11 13 16 / 0.42);
+}
+.redesign-tour-ring {
+  position: fixed;
+  border-radius: 8px;
+  outline: 2px solid var(--color-accent-hi);
+  outline-offset: 2px;
+  pointer-events: none;
+  animation: redesign-tour-fade 0.3s var(--ease-out) 0.35s both;
+}
+.redesign-tour-tip {
+  position: fixed;
+  width: min(20rem, calc(100% - 24px));
+}
+@keyframes redesign-tour-breathe {
+  50% { opacity: 0.35; }
+}
+@keyframes redesign-tour-fade {
+  from { opacity: 0; }
 }

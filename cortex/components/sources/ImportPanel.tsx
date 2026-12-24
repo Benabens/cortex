@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { UploadCloud, Check, Sparkles, FolderInput, AlertTriangle } from "lucide-react";
-import { Panel } from "@/components/ui/primitives";
+import { FolderInput, Sparkles, UploadCloud } from "lucide-react";
+import { ProgressBar } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/Button";
+import { StatusLine } from "@/components/ui/Notice";
 import { GenerationProgress } from "@/components/generation/GenerationProgress";
 import { useJobError } from "@/components/generation/useJobError";
 import { notifyJobStarted } from "@/lib/ux/generation-tracker";
@@ -26,6 +26,9 @@ const ACCEPT = ".pdf,.docx,.pptx,.html,.htm,.txt,.md,.zip,.imscc,.mbz";
 /** Annales : Word et PowerPoint en plus (lus comme le reste du cours). Autres zones : formats de /api/sources/add. */
 const PAST_EXAM_FILES = /\.(pdf|docx|pptx|html?|txt|md)$/i;
 const OTHER_FILES = /\.(pdf|html?|txt|md)$/i;
+/** Formats annoncés dans la zone de dépôt, selon ce qu'on dépose. */
+const PAST_EXAM_FORMATS = ["PDF", "Word", "PowerPoint", "HTML", "TXT", "MD", "ZIP"];
+const OTHER_FORMATS = ["PDF", "HTML", "TXT", "MD", "ZIP"];
 /** Un dossier de cours contient plus que des annales : slides, séries, images, notes. */
 const ACCEPT_FOLDER_ATTRIBUTE = [...FOLDER_EXTENSIONS.map((ext) => `.${ext}`), ".zip", ".imscc", ".mbz"].join(",");
 
@@ -85,6 +88,11 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
   useEffect(() => {
     if (running) progressRef.current?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
   }, [running, reduced]);
+  // Le résultat d'un dépôt et les erreurs s'affichent au même endroit, loin de la zone de dépôt : même retour à l'écran.
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (uploadedMsg || error) feedbackRef.current?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  }, [uploadedMsg, error, reduced]);
   // Cours préparé : la suite est proposée (examen, programme).
   const [prepared, setPrepared] = useState(false);
   // Même verdict que POST /api/prepare : le bouton est coupé avant le clic, raison à l'appui.
@@ -358,11 +366,15 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
     }
   };
 
-  return (
-    <Panel className="flex flex-col gap-5 p-6">
-      <h2 className="text-xl font-semibold text-ink-1">{t("title")}</h2>
+  const formats = dropKind === "past_exam" ? PAST_EXAM_FORMATS : OTHER_FORMATS;
 
+  return (
+    <section className="flex min-w-0 flex-col gap-5">
+      <h2 id="sources-import" className="text-[0.875rem] font-semibold leading-[1.3] text-ink-1">{t("title")}</h2>
+
+      {/* En puces : trois libellés longs passent à la ligne proprement dans un panneau étroit. */}
       <Segmented
+        variant="chips"
         size="sm"
         label={t("fileKind")}
         options={dropKinds}
@@ -370,18 +382,19 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
         onChange={setDropKind}
       />
 
-      {/* Dropzone fichiers — glisser un examen / cours / PDF */}
+      {/* Dépôt de fichiers : glisser un examen, un cours, un PDF. Le libellé entoure le champ (clic et clavier). */}
       <label
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => { e.preventDefault(); setDragOver(false); upload(e.dataTransfer.files); }}
         aria-disabled={!courseId || undefined}
         className={cn(
+          "flex cursor-pointer flex-col items-center gap-3 rounded-sm border border-dashed px-4 py-7 text-center transition-colors duration-quick",
+          "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent-hi",
           !courseId && "cursor-wait opacity-60",
-          "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-4 py-8 text-center transition-colors",
           dragOver
-            ? "border-[color-mix(in_oklch,var(--color-accent)_60%,transparent)] bg-[color-mix(in_oklch,var(--color-accent)_10%,transparent)]"
-            : "border-line-strong bg-surface-2/30 hover:border-[color-mix(in_oklch,var(--color-accent)_45%,transparent)]"
+            ? "border-accent-hi bg-[color-mix(in_oklch,var(--color-accent)_12%,transparent)]"
+            : "border-line-strong bg-wash hover:border-ink-3"
         )}
       >
         <input
@@ -393,14 +406,9 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
           disabled={!courseId}
           onChange={(e) => e.target.files && upload(e.target.files)}
         />
-        <span
-          className="grid size-11 place-items-center rounded-2xl"
-          style={{ background: "var(--tile-bg)", color: "var(--tile-ink)", boxShadow: "var(--shadow-card), var(--tile-edge)" }}
-        >
-          <UploadCloud className="size-5" strokeWidth={2} />
-        </span>
+        <UploadCloud className={cn("size-5", dragOver ? "text-accent-hi" : "text-ink-3")} strokeWidth={1.75} aria-hidden="true" />
         <div>
-          <p className="text-[0.92rem] font-semibold text-ink-1">
+          <p className="text-[0.875rem] font-semibold leading-[1.4] text-ink-1">
             {uploading
               ? t("uploading")
               : !courseId
@@ -411,31 +419,29 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
                   ? t("dropSampleQuestions")
                   : t("dropInstructions")}
           </p>
-          <p className="mt-0.5 text-[0.8rem] text-ink-3">{t("browse")}</p>
+          <p className="mt-0.5 text-[0.8125rem] text-ink-3">{t("browse")}</p>
           {dropKind === "past_exam" && (
-            <p data-testid="annale-cost" className="mt-1.5 text-[0.76rem] text-ink-3">
+            <p data-testid="annale-cost" className="mt-2 text-[0.8125rem] leading-normal text-ink-3">
               {formatPrice
                 ? t("freeDepositWithCost", { price: formatPrice })
                 : t("freeDeposit")}
             </p>
           )}
         </div>
-        <div className="flex flex-wrap justify-center gap-1.5">
-          {(dropKind === "past_exam" ? ["PDF", "Word", "PowerPoint", "HTML", "TXT", "MD", "ZIP"] : ["PDF", "HTML", "TXT", "MD", "ZIP"]).map((f) => (
-            <span key={f} className="rounded-md border border-line bg-surface-1/60 px-2 py-0.5 font-data text-xs text-ink-3">{f}</span>
-          ))}
-        </div>
+        <ul className="flex flex-wrap justify-center gap-x-2 gap-y-1 font-data text-[0.8rem] text-ink-3">
+          {formats.map((f) => <li key={f}>{f}</li>)}
+        </ul>
       </label>
 
       {/* Compte gratuit : le fichier ne reste pas sur le serveur (lib/originals) */}
       {originals?.home === "local" && <LocalImportNote transitHours={originals.transitHours} />}
 
       {/* OU un dossier complet, choisi dans le navigateur */}
-      <div>
-        <div className="mb-2 flex items-center gap-2">
-          <span className="h-px flex-1 bg-line" />
-          <span className="text-[0.72rem] text-ink-4">{t("orFolder")}</span>
-          <span className="h-px flex-1 bg-line" />
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center gap-3 text-xs text-ink-3">
+          <span className="h-px flex-1 bg-line" aria-hidden="true" />
+          {t("orFolder")}
+          <span className="h-px flex-1 bg-line" aria-hidden="true" />
         </div>
         <input
           ref={folderRef}
@@ -456,23 +462,26 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
           onClick={() => folderRef.current?.click()}
           disabled={uploading || running || !courseId}
         >
-          <FolderInput className="size-4" strokeWidth={2.25} />
+          <FolderInput className="size-4" strokeWidth={1.75} aria-hidden="true" />
           {t("chooseFolder")}
         </Button>
         {uploading && folderProgress && (
-          <p className="mt-2 text-[0.8rem] font-medium text-ink-2" aria-live="polite">
-            {t("sendingFiles", { done: folderProgress.done, total: folderProgress.total })}
-          </p>
+          <div className="flex flex-col gap-1.5">
+            <p className="text-[0.8125rem] font-medium text-ink-2" aria-live="polite">
+              {t("sendingFiles", { done: folderProgress.done, total: folderProgress.total })}
+            </p>
+            <ProgressBar thin value={folderProgress.total > 0 ? folderProgress.done / folderProgress.total : 0} />
+          </div>
         )}
-        <p className="mt-2 text-[0.76rem] leading-relaxed text-ink-3">
+        <p className="text-[0.8125rem] leading-relaxed text-ink-3">
           {t("folderHint")}
         </p>
       </div>
 
       {/* Relire le format sur les annales qu'on vient de déposer (payant, à la demande) */}
       {formatOffer && !running && (
-        <div className="rounded-lg border border-line bg-surface-2/30 px-3.5 py-3">
-          <p className="text-[0.8rem] leading-relaxed text-ink-2">
+        <div className="rounded-sm border border-line px-3.5 py-3">
+          <p className="text-[0.8125rem] leading-relaxed text-ink-2">
             {t("formatOffer")}
           </p>
           <Button variant="secondary" size="md" onClick={detectFormat} disabled={!formatLaunch.allowed} className="mt-2.5 w-full">
@@ -482,14 +491,14 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
         </div>
       )}
 
-      {/* Préparer le cours (pipeline complet) */}
-      <div className="border-t border-line pt-4">
+      {/* Préparer le cours (pipeline complet) : la seule action pleine de l'écran */}
+      <div className="border-t border-line pt-5">
         <Button variant="primary" onClick={prepare} loading={running && jobKind === "prepare"} disabled={(running && jobKind !== "prepare") || (!running && !launch.allowed)} className="w-full">
-          {!(running && jobKind === "prepare") && <Sparkles className="size-4" strokeWidth={2.5} />}
+          {!(running && jobKind === "prepare") && <Sparkles className="size-4" strokeWidth={1.75} aria-hidden="true" />}
           {t("prepare")}
         </Button>
         {!running && <UsageLine usage={launch.usage} now={launch.now} className="mt-2" />}
-        <p className="mt-2 text-[0.76rem] leading-relaxed text-ink-3">
+        <p className="mt-2.5 text-[0.8125rem] leading-relaxed text-ink-3">
           {t("prepareHint")}
         </p>
       </div>
@@ -499,57 +508,72 @@ export function ImportPanel({ onChanged, unread, originals }: { onChanged: () =>
       {paywall && !paywallShownByIndicator && <PaywallNotice shortfall={paywall.shortfall} code={paywall.code} />}
       {running && (
         <div ref={progressRef} className="scroll-mb-6">
-        <GenerationProgress
-          job={job && { ...job, currentStep: asText(job.currentStep) ?? (jobKind === "prepare" ? t("preparing") : jobKind === "ingest" || jobKind === "scan" ? t("ingesting") : t("detecting")) }}
-          // Seule la préparation est payante et longue : l'annuler rend les crédits selon l'avancement.
-          cancelable={jobKind === "prepare"}
-          meanwhile={false}
-        />
+          <GenerationProgress
+            job={job && { ...job, currentStep: asText(job.currentStep) ?? (jobKind === "prepare" ? t("preparing") : jobKind === "ingest" || jobKind === "scan" ? t("ingesting") : t("detecting")) }}
+            // Seule la préparation est payante et longue : l'annuler rend les crédits selon l'avancement.
+            cancelable={jobKind === "prepare"}
+            meanwhile={false}
+          />
         </div>
       )}
 
-      {uploadedMsg && (
-        <p className="inline-flex items-center gap-1.5 text-[0.8rem] text-emerald-hi" aria-live="polite">
-          <Check className="size-4" strokeWidth={2.5} />
-          {uploadedMsg}
-        </p>
-      )}
-      {prepared && uploadedMsg && (
-        <div className="flex flex-wrap gap-2">
-          <Link href={withCourse("/examens", courseId)} className="gen-chip">{t("preparedExam")}</Link>
-          <Link href={withCourse("/programme", courseId)} className="gen-chip">{t("preparedProgram")}</Link>
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="inline-flex items-start gap-1.5 text-[0.8rem] text-danger-hi">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" strokeWidth={2.25} />
-          {error}
-        </p>
-      )}
-      {folderRefusals.length > 0 && (
-        <div className="rounded-lg border border-line bg-surface-2/30 px-3.5 py-3 text-[0.78rem] text-ink-3">
-          <p className="font-semibold text-ink-2">{t("notImported")}</p>
-          <ul className="mt-1.5 list-disc space-y-1 pl-4">
-            {folderRefusals.map((item, index) => <li key={`${item.name}-${index}`}>{t.rich("refusedItem", { name: (chunks) => <span className="break-all">{chunks}</span>, reason: item.reason, fileName: item.name })}</li>)}
-          </ul>
-        </div>
-      )}
-      {unreadFiles.length > 0 && (
-        <div className="rounded-lg border border-line bg-surface-2/30 px-3.5 py-3 text-[0.78rem] text-ink-3" role="status">
-          <p className="font-semibold text-ink-2">{t("unread")}</p>
-          <p className="mt-0.5">{t("unreadHint")}</p>
-          <ul className="mt-1.5 list-disc space-y-1 pl-4">
-            {unreadFiles.map((item) => (
-              <li key={item.path}>
-                {t.rich("refusedItem", { name: (chunks) => <span className="break-all font-medium text-ink-2">{chunks}</span>, fileName: item.name, reason: item.message })}{" "}
-                <button type="button" onClick={() => removeUnread(item)} className="font-medium text-ink-2 underline underline-offset-2 hover:text-ink-1">
-                  {t("removeFromCourse")}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </Panel>
+      <div ref={feedbackRef} className="flex scroll-mb-6 flex-col gap-3 empty:hidden">
+        {uploadedMsg && <StatusLine>{uploadedMsg}</StatusLine>}
+        {prepared && uploadedMsg && (
+          <div className="flex flex-wrap gap-2">
+            <Button href={withCourse("/examens", courseId)} size="sm">{t("preparedExam")}</Button>
+            <Button href={withCourse("/programme", courseId)} size="sm">{t("preparedProgram")}</Button>
+          </div>
+        )}
+        {error && <StatusLine tone="error">{error}</StatusLine>}
+      </div>
+      {folderRefusals.length > 0 && <RefusedFiles items={folderRefusals} />}
+      {unreadFiles.length > 0 && <UnreadFiles items={unreadFiles} onRemove={removeUnread} />}
+    </section>
+  );
+}
+
+// Nom d'un fichier dans une liste de refus : une donnée, jamais rognée.
+const FILE_NAME = "font-data text-[0.8rem] text-ink-2 [overflow-wrap:anywhere]";
+
+/** Fichiers du dossier écartés avant l'envoi (trop gros, format non lu), chacun avec sa raison. */
+export function RefusedFiles({ items }: { items: FolderImportRefusal[] }) {
+  const t = useTranslations("import");
+  return (
+    <div className="text-[0.8125rem] leading-normal text-ink-3">
+      <p className="font-semibold text-ink-1">{t("notImported")}</p>
+      <ul className="mt-2 border-y border-line">
+        {items.map((item, index) => (
+          <li key={`${item.name}-${index}`} className="border-t border-line py-2 first:border-t-0">
+            {t.rich("refusedItem", { name: (chunks) => <span className={FILE_NAME}>{chunks}</span>, reason: item.reason, fileName: item.name })}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Fichiers envoyés mais illisibles (scan sans texte, PDF protégé) : on dit pourquoi, et on peut les retirer. */
+export function UnreadFiles({ items, onRemove }: { items: IngestProblem[]; onRemove: (item: IngestProblem) => void }) {
+  const t = useTranslations("import");
+  return (
+    <div role="status" className="text-[0.8125rem] leading-normal text-ink-3">
+      <p className="font-semibold text-ink-1">{t("unread")}</p>
+      <p className="mt-0.5">{t("unreadHint")}</p>
+      <ul className="mt-2 border-y border-line">
+        {items.map((item) => (
+          <li key={item.path} className="flex flex-col items-start border-t border-line pt-2 first:border-t-0">
+            <p>{t.rich("refusedItem", { name: (chunks) => <span className={FILE_NAME}>{chunks}</span>, fileName: item.name, reason: item.message })}</p>
+            <button
+              type="button"
+              onClick={() => onRemove(item)}
+              className="inline-flex h-8 items-center font-medium text-ink-2 underline underline-offset-2 transition-colors duration-quick hover:text-ink-1 pointer-coarse:h-11"
+            >
+              {t("removeFromCourse")}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

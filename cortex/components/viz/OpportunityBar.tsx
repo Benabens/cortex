@@ -12,7 +12,7 @@ type Props = {
 
 /**
  * Dual-encoded bar: LENGTH ∝ exam weight (importance), FILL ∝ mastery.
- * Emerald = acquired, blue = still to gain. Long + blue = the best ROI.
+ * Bleu = acquis, encre pâle = reste à gagner. Longue et pâle = le meilleur gain. Aplats, sans dégradé.
  */
 export function OpportunityBar({
   weightPct,
@@ -26,7 +26,7 @@ export function OpportunityBar({
   const fill = Math.max(0, Math.min(100, masteryPct));
   return (
     <div
-      className={cn("relative w-full rounded-full bg-surface-3/45", className)}
+      className={cn("relative w-full rounded-full bg-line-soft", className)}
       style={{ height }}
       aria-hidden="true"
     >
@@ -34,8 +34,7 @@ export function OpportunityBar({
         className="bar-reveal absolute inset-y-0 left-0 overflow-hidden rounded-full"
         style={{
           width: `${lengthPct}%`,
-          background: "color-mix(in oklch, var(--color-accent) 42%, var(--color-surface-3))",
-          boxShadow: "inset 0 1px 0 rgba(255,255,255,0.12)",
+          background: "var(--color-line-strong)",
           animationDelay: `${delay}ms`,
         }}
       >
@@ -43,7 +42,7 @@ export function OpportunityBar({
           className="h-full rounded-full"
           style={{
             width: `${fill}%`,
-            background: "linear-gradient(90deg, var(--color-emerald), var(--color-cyan))",
+            background: "var(--color-accent)",
           }}
         />
       </div>

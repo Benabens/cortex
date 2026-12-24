@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, Check, ScanLine, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/ux/cn";
+import { Button } from "@/components/ui/Button";
 import { apiPost, useCourse, useJob, JOB_ACTIVE, jobEnd, asText, engineDown, type ApiError } from "@/lib/ux/api";
 import { UsageLine, useLaunchUsage } from "@/components/billing/UsageIndicator";
 import { PaywallNotice } from "@/components/billing/PaywallNotice";
@@ -102,41 +103,35 @@ export function ReanalyzeButton({ onDone }: { onDone: () => void }) {
 
   const step = job && JOB_ACTIVE.includes(job.status) ? asText(job.currentStep) : null;
 
+  const running = phase === "running";
   return (
-    <div className="flex flex-col items-end gap-1.5">
-      <button
-        type="button"
+    <div className="flex flex-col items-start gap-1.5">
+      {/* aria-disabled plutôt que disabled : pendant l'analyse le libellé (l'avancement) reste
+          lisible et annoncé ; `run` ignore l'appui, et le bouton ne réagit plus au pointeur. */}
+      <Button
+        variant={phase === "error" ? "danger" : "secondary"}
+        size="sm"
         onClick={run}
-        disabled={phase === "running" || (phase !== "done" && !launch.allowed)}
-        className={cn(
-          "relative inline-flex h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors",
-          "focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:cursor-not-allowed",
-          phase === "done"
-            ? "border-[color-mix(in_oklch,var(--color-emerald)_45%,transparent)] text-emerald-hi"
-            : phase === "error"
-              ? "border-[color-mix(in_oklch,var(--color-danger)_45%,transparent)] text-danger-hi"
-              : "border-line-strong bg-surface-2 text-ink-1 edge-top hover:bg-surface-3"
-        )}
+        aria-disabled={running || undefined}
+        disabled={!running && phase !== "done" && !launch.allowed}
+        className={cn(running && "pointer-events-none")}
       >
-        {phase === "running" && <ScanLine className="size-4 animate-pulse text-accent-hi" strokeWidth={2.25} />}
-        {phase === "idle" && <RefreshCw className="size-4" strokeWidth={2.25} />}
-        {phase === "done" && <Check className="size-4" strokeWidth={2.5} />}
-        {phase === "error" && <AlertTriangle className="size-4" strokeWidth={2.25} />}
-        <span aria-live="polite">
+        {running && <ScanLine className="size-3.5 animate-pulse text-accent-hi motion-reduce:animate-none" strokeWidth={1.75} aria-hidden="true" />}
+        {phase === "idle" && <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />}
+        {phase === "done" && <Check className="size-3.5 text-accent-hi" strokeWidth={2} aria-hidden="true" />}
+        {phase === "error" && <AlertTriangle className="size-3.5" strokeWidth={1.75} aria-hidden="true" />}
+        <span aria-live="polite" className={cn(phase === "done" && "text-accent-hi")}>
           {phase === "idle" && t("idle")}
-          {phase === "running" && (job ? t("running", { progress: job.progress }) : t("starting"))}
+          {running && (job ? t("running", { progress: job.progress }) : t("starting"))}
           {phase === "done" && t("done")}
           {phase === "error" && t("error")}
         </span>
-      </button>
+      </Button>
       {phase === "idle" && (shortfall && launch.allowed
         ? <PaywallNotice shortfall={shortfall} className="max-w-xs" />
         : <UsageLine usage={launch.usage} now={launch.now} className="max-w-xs" />)}
       {(step || errMsg) && (
-        <p
-          className={cn("max-w-xs text-right text-[0.74rem]", errMsg ? "text-danger-hi" : "text-ink-3")}
-          aria-live="polite"
-        >
+        <p className={cn("max-w-xs text-[0.75rem] leading-normal", errMsg ? "text-danger-hi" : "text-ink-3")} aria-live="polite">
           {errMsg ?? step}
         </p>
       )}

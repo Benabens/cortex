@@ -62,7 +62,8 @@ test("compte sans abonnement, CGV acceptées : consentement par offre avant acti
   assert.match(html, /acceptées le 26 septembre 2026/);
   assert.match(html, /achat credits_10/);
   assert.match(html, /génération exam/);
-  assert.match(html, /Mentions légales/);
+  // Les textes légaux vivent au pied de la coquille, sur toutes les pages (tests/ui-coherence.test.ts).
+  assert.doesNotMatch(html, /Mentions légales/);
 });
 
 test("compte sans mouvement : indique comment acheter sans promettre de crédits offerts", async () => {
@@ -80,7 +81,7 @@ test("offres : ce qu'elles ouvrent en plus des crédits (le cloud des fichiers),
   assert.match(html, /10 crédits, sans date d’expiration · tes fichiers dans le cloud pendant 12 mois/);
   assert.ok(!/Autant de cours/.test(html), "plus de promesse sur le nombre de cours");
   // Une fois, sous « Recharger », avant la première offre : un cours n'est pas gratuit, et l'usage a des bornes.
-  const note = "Préparer un cours coûte 2 crédits, relire le format de ses annales 1 crédit, et chaque génération utilise des crédits. Par jour et par compte : 3 générations et 20 aides. Stockage : 200 Mo de fichiers.";
+  const note = "Préparer un cours coûte 2 crédits, relire le format de ses annales 1 crédit, et chaque génération utilise des crédits. Par jour et par compte : 3 générations et 20 aides. Stockage : 200\u00a0Mo de fichiers.";
   assert.equal(html.split(note).length - 1, 1);
   assert.ok(html.indexOf("Recharger") < html.indexOf(note) && html.indexOf(note) < html.indexOf("tes fichiers dans le cloud"));
   assert.ok(!/illimit/i.test(html), "aucune promesse d'illimité");
@@ -93,7 +94,7 @@ test("offres : ce qu'elles ouvrent en plus des crédits (le cloud des fichiers),
   assert.match(partial, /Par jour et par compte : 1 génération\.<\/p>/);
   // Tout coupé (kill-switch « 0 ») : les zéros sont dits tels quels.
   const cut = await render(base({ costs, quotas: { gen: 0, assist: 0 }, storageQuotaMb: 0 }));
-  assert.match(cut, /Par jour et par compte : 0 génération et 0 aide\. Stockage : 0 Mo de fichiers\./);
+  assert.match(cut, /Par jour et par compte : 0 génération et 0 aide\. Stockage : 0\u00a0Mo de fichiers\./);
   // Tarifs réglés autrement (CREDITS_COST_JSON) : ce sont eux qui s'affichent.
   assert.match(await render(base({ costs: { ...costs, prepare: 3, format: 0.5 } })), /Préparer un cours coûte 3 crédits, relire le format de ses annales 0,5 crédit,/);
   // Réponse d'un serveur plus ancien (déploiement en cours) : la phrase reste vraie, sans chiffre.
@@ -104,7 +105,7 @@ test("offres : ce qu'elles ouvrent en plus des crédits (le cloud des fichiers),
 test("D9 (02/12/2026) : le quota d'imports du jour (Pro, relevé) s'affiche à côté des autres limites", async () => {
   const costs = { exam: 2, qcm: 1, exercise: 1, assist: 0.1, prepare: 2, format: 1 };
   const html = await render(base({ costs, quotas: { gen: 3, assist: 20, ingest: 100 }, storageQuotaMb: 200 }));
-  assert.match(html, /Par jour et par compte : 3 générations et 20 aides\. Imports : 100 par jour\. Stockage : 200 Mo de fichiers\./);
+  assert.match(html, /Par jour et par compte : 3 générations et 20 aides\. Imports : 100 par jour\. Stockage : 200\u00a0Mo de fichiers\./);
   // Levée (propriétaire, ou DAILY_INGEST_QUOTA_PRO=unlimited) : aucun chiffre inventé.
   const unlimited = await render(base({ costs, quotas: { gen: 3, assist: 20, ingest: null }, storageQuotaMb: 200 }));
   assert.ok(!/Imports :/.test(unlimited));

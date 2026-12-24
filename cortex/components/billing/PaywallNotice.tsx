@@ -31,7 +31,7 @@ export function PaywallNotice({ shortfall, credits, code, className }: { shortfa
     : purchasedOnly ? t("purchasedDetail") : t("paidEngine");
   const offerPro = !shortfall?.subscribed;
   return (
-    <div role="status" data-testid="paywall-notice" className={cn("rounded-xl border border-accent/40 bg-accent/10 p-4 text-sm text-ink-1", className)}>
+    <div role="status" data-testid="paywall-notice" className={cn("rounded-sm border border-accent/40 bg-accent/10 p-4 text-[0.875rem] leading-[1.5] text-ink-1", className)}>
       <p className="font-semibold tabular-nums">{title}</p>
       <p className="mt-1 text-pretty text-ink-2 tabular-nums">{detail}</p>
       <div className="mt-3 flex flex-wrap gap-2">

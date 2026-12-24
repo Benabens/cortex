@@ -1,46 +1,51 @@
-/* Famille de l'interface Linear, hébergée localement (licence OFL jointe). */
+/* Polices de l'app, servies par l'app (public/brand/fonts, licences OFL jointes). Découpées
+   en latin et latin étendu : le second fichier ne se charge que si un caractère le demande.
+   Aussi importé par app/global-error.tsx, qui ne dépend d'aucun autre CSS. */
+
+/* Funnel Sans : toute l'interface. */
 @font-face {
-  font-family: "Cortex Inter";
-  src: url("/brand/fonts/inter-variable.woff2") format("woff2");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-/* Alias distinct : le logo de secours ne remplace pas la fonte next/font du logo normal. */
-@font-face {
-  font-family: "Cortex Brand";
-  src: url("/brand/fonts/funnel-display-latin.woff2") format("woff2");
+  font-family: "Funnel Sans";
+  src: url("/brand/fonts/funnel-sans-v3-latin.woff2") format("woff2");
   font-weight: 300 800;
   font-style: normal;
   font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2199, U+2212;
+}
+@font-face {
+  font-family: "Funnel Sans";
+  src: url("/brand/fonts/funnel-sans-v3-latin-ext.woff2") format("woff2");
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20CF;
 }
 
-/* Commit Mono : alternative libre au monospace commercial de Linear (OFL). */
+/* Funnel Display : titres d'élément, page Examens, logo. */
 @font-face {
-  font-family: "Cortex Mono";
-  src: url("/brand/fonts/CommitMono-400-Regular.otf") format("opentype");
-  font-weight: 400;
+  font-family: "Funnel Display";
+  src: url("/brand/fonts/funnel-display-v3-latin.woff2") format("woff2");
+  font-weight: 300 800;
   font-style: normal;
   font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2199, U+2212;
 }
 @font-face {
-  font-family: "Cortex Mono";
-  src: url("/brand/fonts/CommitMono-400-Italic.otf") format("opentype");
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Cortex Mono";
-  src: url("/brand/fonts/CommitMono-700-Regular.otf") format("opentype");
-  font-weight: 700;
+  font-family: "Funnel Display";
+  src: url("/brand/fonts/funnel-display-v3-latin-ext.woff2") format("woff2");
+  font-weight: 300 800;
   font-style: normal;
   font-display: swap;
+  unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20CF;
 }
+
+/* Martian Mono : chiffres, durées, compteurs, chemins, codes de cours. Sa chasse et sa hauteur
+   d'x sont plus grandes que celles de Funnel Sans : size-adjust le ramène à la même taille
+   optique partout où il sert (le .86em des maquettes), sans toucher aux tailles des écrans. */
 @font-face {
-  font-family: "Cortex Mono";
-  src: url("/brand/fonts/CommitMono-700-Italic.otf") format("opentype");
-  font-weight: 700;
-  font-style: italic;
+  font-family: "Martian Mono";
+  src: url("/brand/fonts/martian-mono-v6-latin.woff2") format("woff2");
+  font-weight: 300 600;
+  font-style: normal;
   font-display: swap;
+  size-adjust: 86%;
 }

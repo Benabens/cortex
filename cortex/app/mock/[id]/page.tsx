@@ -1,26 +1,26 @@
 "use client";
 
+import { use, useCallback, useEffect, useState } from "react";
+import { FileQuestion } from "lucide-react";
+import { useTranslations } from "use-intl/react";
+import { BlockExam } from "@/components/exam/BlockExam";
 import { ExamFrame } from "@/components/exam/ExamFrame";
-import styles from "@/components/exam/exam.module.css";
-
-import {
-  use,
-  useCallback,
-  useEffect,
-  useState,
-  type CSSProperties,
-} from "react";
-import { useCourse } from "@/lib/ux/api";
-import { useReducedMotion } from "@/lib/ux/hooks";
-import { SafeHtml } from "@/components/ui/SafeHtml";
-import { MathText } from "@/components/ui/MathText";
+import { ChoiceOption, ExamProgress, ExamSkeleton, PointsBadge, ScoreSummary } from "@/components/exam/ExamPieces";
 import { OpenResponse } from "@/components/exam/OpenResponse";
 import { ReportButton } from "@/components/exam/ReportButton";
-import { BlockExam } from "@/components/exam/BlockExam";
+import styles from "@/components/exam/exam.module.css";
+import { Button } from "@/components/ui/Button";
+import { Alert } from "@/components/ui/Notice";
+import { LoadError } from "@/components/ui/LoadError";
+import { MathText } from "@/components/ui/MathText";
+import { EmptyState } from "@/components/ui/primitives";
+import { SafeHtml } from "@/components/ui/SafeHtml";
 import type { BlockExamView } from "@/lib/blocks";
-import type { QcmGradeDetail } from "@/lib/qcm";
-import { useTranslations } from "use-intl/react";
 import { useFmt } from "@/lib/i18n/use-fmt";
+import type { QcmGradeDetail } from "@/lib/qcm";
+import { useCourse } from "@/lib/ux/api";
+import { cn } from "@/lib/ux/cn";
+import { useReducedMotion } from "@/lib/ux/hooks";
 
 type Item = {
   id: number;
@@ -56,6 +56,7 @@ type Graded = {
 };
 
 const LETTER = "ABCDEFGH".split("");
+
 export default function MockPage({
   params,
 }: {
@@ -64,13 +65,7 @@ export default function MockPage({
   const { id } = use(params);
   const t = useTranslations("mockPage");
   const { courseId, ready } = useCourse();
-  if (!ready || !courseId)
-    return (
-      <div
-        className="skeleton h-48 rounded-xl"
-        aria-label={t("loadingCourse")}
-      />
-    );
+  if (!ready || !courseId) return <ExamSkeleton label={t("loadingCourse")} />;
   return <MockExam key={`${courseId}:${id}`} id={id} courseId={courseId} />;
 }
 
@@ -165,37 +160,34 @@ function MockExam({ id, courseId }: { id: string; courseId: string }) {
   if (err && !exam)
     return (
       <div className={styles.exam}>
-        <div
-          role="alert"
-          className="card card-pad"
-          style={{ color: "var(--red-ink)" }}
-        >
-          {err}
+        <div className={styles.column}>
           {missing ? (
-            <>
-              <p className="mt-2" style={{ color: "var(--ink-2)" }}>{t("notFoundHint")}</p>
-              <a href={`/examens${qs}`} className="btn btn-ghost mt-3">{t("backToExams")}</a>
-            </>
+            // Examen introuvable : une seule issue, le retour à la liste (réessayer n'y changerait rien).
+            <div role="alert">
+              <EmptyState Icon={FileQuestion} title={err} hint={t("notFoundHint")}>
+                <Button variant="primary" href={`/examens${qs}`}>
+                  {t("backToExams")}
+                </Button>
+              </EmptyState>
+            </div>
           ) : (
-            <button
-              className="btn btn-ghost mt-3"
-              onClick={() => {
+            <LoadError
+              title={err}
+              onRetry={() => {
                 setErr(null);
                 setRetry((value) => value + 1);
               }}
-            >
-              {t("retry")}
-            </button>
+            />
           )}
         </div>
       </div>
     );
-  if (!exam)
-    return (
-      <div className={styles.exam}>
-        <div className="skeleton" style={{ height: 200 }} />
-      </div>
-    );
+  if (!exam) return <ExamSkeleton />;
+
+  const answeredCount = exam.items.filter((item) => (answers[item.idx]?.length ?? 0) > 0).length;
+  const answeredText = t("answered", { answered: answeredCount, total: exam.items.length });
+  // Le dénominateur suit le plus grand numéro affiché, même si une question manque dans la série.
+  const lastNumber = exam.items.reduce((max, item) => Math.max(max, item.idx + 1), exam.items.length);
 
   return (
     <ExamFrame
@@ -204,202 +196,64 @@ function MockExam({ id, courseId }: { id: string; courseId: string }) {
       pdf={exam.pdf}
       solutions={exam.solutions}
       qs={qs}
-
     >
-      {err && (
-        <div
-          role="alert"
-          className="card card-pad mb-4"
-          style={{ color: "var(--red-ink)" }}
-        >
-          {err}
-        </div>
-      )}
+      {err && <Alert className="mb-4">{err}</Alert>}
 
-      {graded && (
-        <div
-          className="card card-pad mb-6 rise"
-          style={{
-            borderColor: "var(--accent-line)",
-            boxShadow: "var(--shadow-accent)",
-          }}
-        >
-          <div className="flex items-center gap-4">
-            <div
-              className="ring"
-              style={
-                {
-                  "--val": graded.total
-                    ? Math.round((graded.score / graded.total) * 100)
-                    : 0,
-                  "--c": "var(--accent)",
-                } as CSSProperties
-              }
-            >
-              <span>
-                {graded.total
-                  ? Math.round((graded.score / graded.total) * 100)
-                  : 0}
-                %
-              </span>
-            </div>
-            <div>
-              <div className="stat-value">
-                {f.number(graded.score)} / {f.number(graded.total)}
-              </div>
-              <div className="stat-label">
-                {t("scoreHint")}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {graded && <ScoreSummary score={graded.score} total={graded.total} hint={t("scoreHint")} />}
+      {!graded && <ExamProgress answered={answeredCount} total={exam.items.length} text={answeredText} />}
 
-      <div className="flex flex-col gap-4">
+      <div className={styles.questions}>
         {exam.items.map((it) => {
           const det = detailFor(it.idx);
           const chosen = answers[it.idx] ?? [];
           return (
-            <section
-              key={it.id}
-              id={`question-${it.id}`}
-              className="card card-pad"
-              style={
-                det
-                  ? { borderColor: det.ok ? "var(--green)" : "var(--red)" }
-                  : undefined
-              }
-            >
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <span
-                  className="text-[12.5px]"
-                  style={{ color: "var(--ink-3)" }}
-                >
-                  Q{it.idx + 1} · <span lang={language}>{it.topic}</span> ·{" "}
-                  {/* Un seul accent : il signale le cas qui change la façon de répondre (plusieurs cases). */}
-                  <span style={it.type === "mcq" ? { color: "var(--accent-ink)" } : undefined}>
-                    {it.type === "mcq" ? t("multipleAnswers") : t("singleAnswer")}
-                  </span>
-                </span>
+            <section key={it.id} id={`question-${it.id}`} className={styles.question}>
+              <div className={styles.qHead}>
+                <div className="min-w-0">
+                  <h2 className={styles.qLabel}>
+                    {t("question", { number: it.idx + 1 })}
+                    <span className={styles.qTotal}> / {f.number(lastNumber)}</span>
+                  </h2>
+                  <p className={styles.qMeta}>
+                    <span lang={language}>{it.topic}</span> ·{" "}
+                    {/* Un seul accent : il signale le cas qui change la façon de répondre (plusieurs cases). */}
+                    <span className={it.type === "mcq" ? styles.qAccent : undefined}>
+                      {it.type === "mcq" ? t("multipleAnswers") : t("singleAnswer")}
+                    </span>
+                  </p>
+                </div>
                 {det && (
-                  <span
-                    className={`tag ${det.ok ? "tag-green" : det.points > 0 ? "tag-amber" : "tag-red"}`}
-                  >
-                    {f.number(det.points)} / 1{det.ok ? " ✓" : ""}
-                  </span>
+                  <PointsBadge points={det.points} max={1} state={det.ok ? "ok" : det.points > 0 ? "partial" : "ko"} />
                 )}
               </div>
-              <div
-                className="text-[14.5px] mb-3"
-                lang={language}
-                style={{ color: "var(--ink)", whiteSpace: "pre-wrap" }}
-              >
+              <div className={styles.stem} lang={language}>
                 <MathText text={it.stem} />
               </div>
-              {it.type === "mcq" && !graded && (
-                <p
-                  className="mb-3 text-[12px]"
-                  style={{ color: "var(--ink-3)" }}
-                >
-                  {t("multipleHint")}
-                </p>
-              )}
-              <div className="flex flex-col gap-1.5">
+              {it.type === "mcq" && !graded && <p className={styles.hint}>{t("multipleHint")}</p>}
+              <div className={styles.options}>
                 {it.options.map((o, k) => {
                   const picked = chosen.includes(k);
                   const isCorrect = det?.correct.includes(k);
                   const wrongPick = det && picked && !isCorrect;
-                  const bg = det
-                    ? isCorrect
-                      ? "var(--green-wash)"
-                      : wrongPick
-                        ? "var(--red-wash)"
-                        : "var(--surface-inset)"
-                    : picked
-                      ? "var(--accent-wash)"
-                      : "var(--surface-inset)";
-                  const bd = det
-                    ? isCorrect
-                      ? "var(--green)"
-                      : wrongPick
-                        ? "var(--red)"
-                        : "var(--line)"
-                    : picked
-                      ? "var(--accent-line)"
-                      : "var(--line)";
                   return (
-                    <button
+                    <ChoiceOption
                       key={k}
-                      onClick={() => toggle(it, k)}
+                      letter={LETTER[k]}
+                      text={o}
+                      picked={picked}
+                      multi={it.type === "mcq"}
+                      verdict={det ? (isCorrect ? "right" : wrongPick ? "wrong" : "idle") : undefined}
+                      misconception={wrongPick ? det.misconceptions[k] || undefined : undefined}
+                      language={language}
                       disabled={!!graded}
-                      aria-pressed={picked}
-                      className="inset"
-                      style={{
-                        display: "flex",
-                        gap: 10,
-                        alignItems: "flex-start",
-                        padding: "9px 12px",
-                        textAlign: "left",
-                        background: bg,
-                        border: `1px solid ${bd}`,
-                        cursor: graded ? "default" : "pointer",
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: 22,
-                          height: 22,
-                          flex: "none",
-                          borderRadius: it.type === "mcq" ? 6 : 999,
-                          border: `1.5px solid ${bd}`,
-                          display: "grid",
-                          placeItems: "center",
-                          fontSize: 12,
-                          fontWeight: 700,
-                          color: "var(--ink-2)",
-                        }}
-                      >
-                        {LETTER[k]}
-                      </span>
-                      <span
-                        lang={language}
-                        style={{ fontSize: 13.5, color: "var(--ink)", flex: 1 }}
-                      >
-                        <MathText text={o} />
-                      </span>
-                      {det && isCorrect && (
-                        <span
-                          style={{ color: "var(--green-ink)", fontSize: 13 }}
-                        >
-                          ✓
-                        </span>
-                      )}
-                      {det &&
-                        wrongPick &&
-                        it &&
-                        (det.misconceptions[k] ? (
-                          <span
-                            style={{
-                              color: "var(--red-ink)",
-                              fontSize: 11.5,
-                              maxWidth: 220,
-                            }}
-                          >
-                            ⚠ <span lang={language}><MathText text={det.misconceptions[k]} /></span>
-                          </span>
-                        ) : (
-                          <span style={{ color: "var(--red-ink)" }}>✗</span>
-                        ))}
-                    </button>
+                      onSelect={() => toggle(it, k)}
+                    />
                   );
                 })}
               </div>
               {det && det.explanation && (
-                <p
-                  className="mt-3 text-[12.5px]"
-                  style={{ color: "var(--ink-2)", whiteSpace: "pre-line" }}
-                >
-                  <strong style={{ color: "var(--ink)" }}>{t("why")}</strong>{" "}
+                <p className={styles.why}>
+                  <strong>{t("why")}</strong>{" "}
                   <span lang={language}><MathText text={det.explanation} /></span>
                 </p>
               )}
@@ -415,31 +269,31 @@ function MockExam({ id, courseId }: { id: string; courseId: string }) {
       </div>
 
       {exam.status === "generating" && (
-        <p className="mt-7 text-[13px]" style={{ color: "var(--ink-3)" }}>
+        <p className={styles.pending} role="status">
           {t("openGenerating")}
         </p>
       )}
       {exam.open.length > 0 && (
-        <div className="mt-7">
-          <div className="section-head">
-            <h2 className="section-title">
-              {t("openPart", { count: exam.open.length })}
-            </h2>
-          </div>
-          <div className="flex flex-col gap-4">
+        <div className={styles.openPart}>
+          <h2 className={styles.partTitle}>{t("openPart", { count: exam.open.length })}</h2>
+          <div className={styles.questions}>
             {exam.open.map((o, i) => {
               const sol = graded?.openSolutions.find((s) => s.id === o.id);
               return (
-                <section key={o.id} className="card card-pad">
-                  <div
-                    className="text-[12.5px] mb-2"
-                    style={{ color: "var(--ink-3)" }}
-                  >
-                    {t("openQuestion", { number: i + 1 })} · <span lang={language}>{o.concept}</span>
+                <section key={o.id} className={styles.question}>
+                  <div className={styles.qHead}>
+                    <div className="min-w-0">
+                      <h3 className={styles.qLabel}>
+                        {t("openQuestion", { number: i + 1 })}
+                        {exam.open.length > 1 && (
+                          <span className={styles.qTotal}> / {f.number(exam.open.length)}</span>
+                        )}
+                      </h3>
+                      <p className={styles.qMeta} lang={language}>{o.concept}</p>
+                    </div>
                   </div>
                   <div lang={language}><SafeHtml
-                      className="prose-exam text-[13.5px]"
-                      style={{ color: "var(--ink)" }}
+                      className={cn("prose-exam", styles.statement)}
                       html={o.statement}
                       math
                     /></div>
@@ -467,33 +321,17 @@ function MockExam({ id, courseId }: { id: string; courseId: string }) {
       )}
 
       {!graded ? (
-        <div
-          id="exam-submit"
-          className="mt-6 flex flex-wrap items-center gap-3"
-        >
-          <button
-            className="btn btn-primary btn-lg"
-            onClick={submit}
-            disabled={
-              busy ||
-              exam.items.filter((item) => (answers[item.idx]?.length ?? 0) > 0)
-                .length === 0
-            }
-          >
+        <div id="exam-submit" className={styles.submit}>
+          <Button variant="primary" size="lg" onClick={submit} disabled={busy || answeredCount === 0} loading={busy}>
             {busy ? t("correcting") : t("correct")}
-          </button>
-          <span className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
-            {t("answered", {
-              answered: exam.items.filter((item) => (answers[item.idx]?.length ?? 0) > 0).length,
-              total: exam.items.length,
-            })}
-          </span>
+          </Button>
+          <span>{answeredText}</span>
         </div>
       ) : (
-        <div id="exam-submit" className="mt-6">
-          <a href={`/examens${qs}`} className="btn btn-ghost">
+        <div id="exam-submit" className={styles.submit}>
+          <Button variant="ghost" href={`/examens${qs}`}>
             {t("back")}
-          </a>
+          </Button>
         </div>
       )}
     </ExamFrame>

@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { Panel } from "@/components/ui/primitives";
 import type { UsageAccount, UsageEntry, UsageHistory } from "@/lib/billing/usage-history";
 import { useFmt } from "@/lib/i18n/use-fmt";
 import { cn } from "@/lib/ux/cn";
+import { body, groupTitle, note } from "./section";
 import { useTranslations } from "use-intl/react";
 
 /**
@@ -22,11 +22,11 @@ export function UsageBalanceView({ account }: { account: UsageAccount }) {
   if (!account.billing) return null;
   if (account.owner) {
     return (
-      <Panel className="px-5 py-4" data-usage-balance="owner">
-        <h3 className="text-base font-semibold text-ink-1">{t("title")}</h3>
-        <p className="mt-2 font-data text-2xl font-semibold tabular text-ink-1">{t("unlimited")}</p>
-        <p className="mt-1 text-[0.8rem] text-ink-3">{t("ownerNote")}</p>
-      </Panel>
+      <div className="grid gap-1" data-usage-balance="owner">
+        <h3 className={groupTitle}>{t("title")}</h3>
+        <p className="font-data text-[1.375rem] font-medium leading-[1.25] text-ink-1">{t("unlimited")}</p>
+        <p className={note}>{t("ownerNote")}</p>
+      </div>
     );
   }
   const { balance, month } = account;
@@ -34,33 +34,33 @@ export function UsageBalanceView({ account }: { account: UsageAccount }) {
   const pro = month.pro;
   const ratio = pro && pro.granted > 0 ? Math.min(1, pro.used / pro.granted) : 0;
   return (
-    <Panel className="overflow-hidden p-0" data-usage-balance={pro ? "pro" : "packs"}>
-      <div className="px-5 pt-4">
-        <h3 className="text-base font-semibold text-ink-1">{t("title")}</h3>
-        <p className="mt-0.5 text-[0.8rem] text-ink-3">{t("total", { total: credits(balance.total) })}</p>
+    <div className="grid gap-3" data-usage-balance={pro ? "pro" : "packs"}>
+      <div className="grid gap-1">
+        <h3 className={groupTitle}>{t("title")}</h3>
+        <p className={note}>{t("total", { total: credits(balance.total) })}</p>
       </div>
-      <dl className="mt-3 grid grid-cols-1 divide-y divide-line border-t border-line sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-        <div className="px-5 py-4" data-pocket="pro">
-          <dt className="text-[0.8rem] text-ink-2">{t("proTitle")}</dt>
-          <dd className="mt-1">
-            <span className="font-data text-2xl font-semibold tabular text-ink-1">{f.number(balance.pro)}</span>
-            <span className="ml-1.5 text-[0.8rem] text-ink-3">{pro ? t("ofGranted", { granted: f.number(pro.granted) }) : t("noPro")}</span>
+      <dl className="grid grid-cols-1 border-t border-line sm:grid-cols-2">
+        <div className="grid gap-1 py-3 sm:pr-6" data-pocket="pro">
+          <dt className={body}>{t("proTitle")}</dt>
+          <dd>
+            <span className="font-data text-[1.375rem] font-medium leading-[1.25] text-ink-1">{f.number(balance.pro)}</span>
+            <span className="ml-1.5 text-[0.75rem] text-ink-3">{pro ? t("ofGranted", { granted: f.number(pro.granted) }) : t("noPro")}</span>
           </dd>
         </div>
-        <div className="px-5 py-4" data-pocket="packs">
-          <dt className="text-[0.8rem] text-ink-2">{t("packsTitle")}</dt>
-          <dd className="mt-1">
-            <span className={cn("font-data text-2xl font-semibold tabular", balance.packs < 0 ? "text-warning" : "text-ink-1")}>{f.number(balance.packs)}</span>
-            <span className="ml-1.5 text-[0.8rem] text-ink-3">{t("packsNote")}</span>
+        <div className="grid gap-1 border-t border-line py-3 sm:border-l sm:border-t-0 sm:pl-6" data-pocket="packs">
+          <dt className={body}>{t("packsTitle")}</dt>
+          <dd>
+            <span className={cn("font-data text-[1.375rem] font-medium leading-[1.25]", balance.packs < 0 ? "text-warning" : "text-ink-1")}>{f.number(balance.packs)}</span>
+            <span className="ml-1.5 text-[0.75rem] text-ink-3">{t("packsNote")}</span>
           </dd>
         </div>
       </dl>
-      <div className="border-t border-line px-5 py-4">
+      <div className="grid gap-1.5 border-t border-line pt-3">
         {pro ? (
           <>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-[0.85rem]">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-[0.8125rem]">
               <span className="text-ink-2">{t("monthPro")}</span>
-              <span className="font-data font-semibold tabular text-ink-1">{t("usedOf", { used: f.number(pro.used), granted: f.number(pro.granted) })}</span>
+              <span className="font-data font-medium text-ink-1">{t("usedOf", { used: f.number(pro.used), granted: f.number(pro.granted) })}</span>
             </div>
             <div
               role="progressbar"
@@ -69,24 +69,24 @@ export function UsageBalanceView({ account }: { account: UsageAccount }) {
               aria-valuemax={pro.granted}
               aria-valuenow={pro.used}
               aria-valuetext={t("usedOf", { used: f.number(pro.used), granted: f.number(pro.granted) })}
-              className="usage-track mt-2"
+              className="usage-track"
             >
               <div className="usage-fill" data-full={ratio >= 1 || undefined} style={{ transform: `scaleX(${ratio})` }} />
             </div>
-            <p className="mt-2 text-[0.8rem] text-ink-3" data-reset>
+            <p className={note} data-reset>
               {pro.resetAt
                 ? t(pro.ends ? "proEnds" : "proReset", { date: f.date(pro.resetAt), granted: f.number(pro.granted) })
                 : t("proNoReset")}
             </p>
           </>
         ) : (
-          <p className="text-[0.8rem] leading-relaxed text-ink-3" data-reset>{t("noReset")}</p>
+          <p className={note} data-reset>{t("noReset")}</p>
         )}
-        <p className="mt-1 text-[0.8rem] text-ink-3">
+        <p className={note}>
           {t("packsUsed", { used: credits(month.packsUsed), since: f.date(month.since, "short") })}
         </p>
       </div>
-    </Panel>
+    </div>
   );
 }
 
@@ -109,38 +109,38 @@ export function UsageHistoryView({ entries, hasMore, loading, failed, onMore }: 
     : e.origin.channel === "web" ? t("origin.web")
     : e.origin.client ? t("origin.mcpClient", { client: e.origin.client }) : t("origin.mcp");
   return (
-    <Panel className="overflow-hidden p-0">
-      <div className="px-5 pt-4">
-        <h3 className="text-base font-semibold text-ink-1">{t("title")}</h3>
-        <p className="mt-0.5 text-[0.8rem] text-ink-3">{t("description")}</p>
+    <div className="grid gap-3">
+      <div className="grid gap-1">
+        <h3 className={groupTitle}>{t("title")}</h3>
+        <p className={note}>{t("description")}</p>
       </div>
       {entries.length === 0 ? (
-        <p className="px-5 pb-4 pt-3 text-[0.85rem] text-ink-2" data-history-empty>{t("empty")}</p>
+        <p className={body} data-history-empty>{t("empty")}</p>
       ) : (
-        <ol className="mt-3 divide-y divide-line border-t border-line" data-history>
+        <ol className="divide-y divide-line border-y border-line" data-history>
           {entries.map((e) => {
             const o = origin(e);
             return (
-              <li key={e.id} data-entry={e.action} className="usage-entry grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 px-5 py-3 text-[0.85rem]">
+              <li key={e.id} data-entry={e.action} className="usage-entry grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 py-2.5 text-[0.8125rem]">
                 <div className="min-w-0">
                   <p className="text-ink-1">
                     <span className="font-medium">{t(`action.${e.action}`)}</span>
                     {e.course && <span className="text-ink-3"> · <span className="break-words">{e.course.short}</span></span>}
                   </p>
-                  <p className="mt-0.5 text-[0.78rem] text-ink-3">
+                  <p className="mt-0.5 text-[0.75rem] text-ink-3">
                     <time dateTime={e.at}>{f.date(e.at, "short")} · {f.time(e.at)}</time>
                     {o && <span data-origin={e.origin?.channel}> · {o}</span>}
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className={cn("font-data font-semibold tabular", e.credits > 0 ? "text-success" : "text-ink-1")}>{signed(e.credits, f)}</p>
+                  <p className={cn("font-data font-medium", e.credits > 0 ? "text-success" : "text-ink-1")}>{signed(e.credits, f)}</p>
                   {e.fromPro > 0 && e.fromPacks > 0 && (
-                    <p className="text-[0.72rem] text-ink-3">{t("split", { pro: f.number(e.fromPro), packs: f.number(e.fromPacks) })}</p>
+                    <p className="text-[0.75rem] text-ink-3">{t("split", { pro: f.number(e.fromPro), packs: f.number(e.fromPacks) })}</p>
                   )}
-                  {e.fromPro > 0 && e.fromPacks === 0 && <p className="text-[0.72rem] text-ink-3">{t("fromPro")}</p>}
+                  {e.fromPro > 0 && e.fromPacks === 0 && <p className="text-[0.75rem] text-ink-3">{t("fromPro")}</p>}
                 </div>
                 {e.refund && (
-                  <p className="col-span-2 text-[0.78rem] text-success" data-refund>
+                  <p className="col-span-2 text-[0.75rem] text-success" data-refund>
                     {t(e.refund.partial ? "refundPartial" : "refund", { credits: f.number(e.refund.credits), date: f.date(e.refund.at, "short") })}
                   </p>
                 )}
@@ -150,16 +150,16 @@ export function UsageHistoryView({ entries, hasMore, loading, failed, onMore }: 
         </ol>
       )}
       {(hasMore || failed) && (
-        <div className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
+        <div className="flex flex-wrap items-center gap-3">
           {hasMore && (
             <Button variant="secondary" size="sm" onClick={onMore} disabled={loading} aria-busy={loading || undefined}>
               {loading ? t("loadingMore") : t("more")}
             </Button>
           )}
-          {failed && <p className="text-[0.8rem] text-warning" role="status">{t("failed")}</p>}
+          {failed && <p className="text-[0.8125rem] text-warning" role="status">{t("failed")}</p>}
         </div>
       )}
-    </Panel>
+    </div>
   );
 }
 

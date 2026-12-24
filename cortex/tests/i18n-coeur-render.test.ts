@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { ReportButton } from "../components/exam/ReportButton";
 import { OpenResponse } from "../components/exam/OpenResponse";
 import { CourseProvider } from "../lib/ux/api";
-import { ChapterAccordion } from "../components/programme/ChapterAccordion";
+import { ChapterDetail } from "../components/programme/ChapterDetail";
 import { ProgramExplorer } from "../components/programme/ProgramExplorer";
 import type { PlanChapterUi } from "../lib/ux/program";
 import { renderIntl, withRouter } from "./helpers/intl";
@@ -21,7 +21,7 @@ test("ProgramExplorer affiche son chrome en anglais et son contenu en français"
   assert.doesNotMatch(html, /Organiser les notions|Par priorité|ordre indicatif/);
 });
 
-test("ChapterAccordion garde le contenu fictif français dans lang=fr", () => {
+test("ChapterDetail garde le contenu fictif français dans lang=fr", () => {
   const chapter: PlanChapterUi = {
     id: 4,
     lectureNo: 4,
@@ -42,12 +42,12 @@ test("ChapterAccordion garde le contenu fictif français dans lang=fr", () => {
     fallenCount: 1,
     occurrenceCount: 2,
   };
-  const html = renderIntl(createElement(ChapterAccordion, { c: chapter, defaultOpen: true, language: "fr" }), "en");
+  const html = renderIntl(createElement(ChapterDetail, { c: chapter, language: "fr" }), "en");
   assert.match(html, /lang="fr">Analyse numérique/);
   assert.match(html, /lang="fr">Méthode de Newton/);
   // Les chiffres gardent leur style (spans) : la phrase se lit sans balises.
   assert.match(html.replace(/<[^>]+>/g, ""), /1 topic·1 in past exams/);
-  assert.match(html, /<span class="font-data tabular text-ink-2">1<\/span> topic/);
+  assert.match(html, /<span class="font-data tabular [^"]*text-ink-2">1<\/span> topic/);
   assert.doesNotMatch(html, /notion|tombée|Ouvrir la lecture/);
 });
 

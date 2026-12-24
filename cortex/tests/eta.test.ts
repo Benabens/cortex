@@ -60,14 +60,39 @@ test("rendu du suivi (components/generation) : étape, barre, fourchette, file d
   const job = { id: 1, type: "qcm", status: "running", progress: 50, currentStep: "Vérification des questions · 8/20 QCM prêts", resultPath: null, etaRange: { lowMs: 3 * MIN, highMs: 7 * MIN } };
   const html = renderIntl(withRouter(createElement(CourseProvider, null, createElement(GenerationProgress, { job }))));
   assert.match(html, /Vérification des questions · 8\/20 QCM prêts/);
-  assert.match(html, /Encore 3 à 7 min/);
+  assert.match(html, /Encore 3 à 7\u00a0min/);
   assert.match(html, /aria-valuenow="50"/);
   assert.match(html, /scaleX\(0\.5\)/);
   const queued = renderIntl(withRouter(createElement(CourseProvider, null, createElement(GenerationProgress, { job: { ...job, status: "queued", progress: 0, currentStep: null } }))));
   assert.match(queued, /En file d’attente/);
-  assert.match(queued, /3 à 7 min une fois lancée/);
+  assert.match(queued, /3 à 7\u00a0min une fois lancée/);
   const late = renderIntl(withRouter(createElement(CourseProvider, null, createElement(GenerationProgress, { job: { ...job, etaRange: null, etaLate: true } }))));
   assert.match(late, /Plus long que d’habitude/);
+});
+
+test("rendu du suivi en grand (page Examens) : mêmes repères, pourcentage lisible, rien d'inventé au lancement", async () => {
+  const { GenerationProgress } = await import("../components/generation/GenerationProgress");
+  const { CourseProvider } = await import("../lib/ux/api");
+  const job = { id: 1, type: "qcm", status: "running", progress: 46, currentStep: "Rédaction des questions · 9/20 QCM prêts", resultPath: null, etaRange: { lowMs: 3 * MIN, highMs: 7 * MIN } };
+  const html = renderIntl(withRouter(createElement(CourseProvider, null, createElement(GenerationProgress, { job, variant: "display" }))));
+  assert.match(html, /<section aria-label="Suivi de la génération"/);
+  assert.match(html, /<h2[^>]*>Génération en cours<\/h2>/);
+  assert.match(html, /Rédaction des questions · 9\/20 QCM prêts/);
+  assert.match(html, /aria-valuenow="46"/);
+  assert.match(html, /scaleX\(0\.46\)/);
+  // Le grand chiffre : lu par la barre (aria-valuetext), donc masqué aux lecteurs d'écran.
+  assert.match(html, /aria-hidden="true"[^>]*>46</);
+  assert.match(html, /Encore 3 à 7\u00a0min/);
+  assert.match(html, /Tu peux changer de page : la génération continue\./);
+  assert.match(html, /En attendant :/);
+  assert.match(html, />Annuler</);
+  const english = renderIntl(withRouter(createElement(CourseProvider, null, createElement(GenerationProgress, { job, variant: "display" }))), "en");
+  assert.match(english, />46<span[^>]*>%<\/span>/);
+  // Lancement : pas encore de job, donc pas de pourcentage ni de valeur de barre.
+  const launching = renderIntl(withRouter(createElement(CourseProvider, null, createElement(GenerationProgress, { job: null, variant: "display" }))));
+  assert.match(launching, /<h2[^>]*>Lancement…<\/h2>/);
+  assert.doesNotMatch(launching, /aria-valuenow/);
+  assert.doesNotMatch(launching, />0</);
 });
 
 test("jobEta lit l'historique du cours : durée des derniers jobs terminés du même type", async () => {

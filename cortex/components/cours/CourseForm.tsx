@@ -1,17 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check } from "lucide-react";
-import { Panel } from "@/components/ui/primitives";
+import { Field, Input, Select } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/Button";
+import { StatusLine } from "@/components/ui/Notice";
 import { useCourse } from "@/lib/ux/api";
 import { EMPTY_FORMAT, ExamFormatFields, formatPayload, type ExamFormatDraft } from "@/components/cours/ExamFormatFields";
+import { FormSection } from "@/components/cours/FormSection";
 import { useTranslations } from "use-intl/react";
-
-const field =
-  "w-full rounded-lg border border-line-strong bg-surface-2/40 px-3 py-2.5 text-[0.88rem] text-ink-1 " +
-  "placeholder:text-ink-4 focus:border-[color-mix(in_oklch,var(--color-accent)_50%,transparent)] focus:outline-none";
 
 /**
  * CRÉER UN COURS — le geste qui manquait : plus aucune ligne de code ni de
@@ -33,6 +30,7 @@ export function CourseForm() {
     { value: "nl", label: t("languageNl") },
   ];
   const router = useRouter();
+  const nameId = useId();
   const { refresh } = useCourse();
   const [form, setForm] = useState({
     name: "",
@@ -75,89 +73,60 @@ export function CourseForm() {
   };
 
   return (
-    <Panel className="max-w-[40rem] p-5 sm:p-6">
-      <form onSubmit={submit} className="flex flex-col gap-4">
-        <h2 className="text-[0.95rem] font-semibold text-ink-1">{t("section")}</h2>
-
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[0.82rem] font-medium text-ink-2">
-            {t("name")} <span className="text-danger-hi">*</span>
-          </span>
-          <input
+    <form onSubmit={submit} className="w-full max-w-[46rem]">
+      <FormSection title={t("section")} hint={t("coverHint")}>
+        {/* Le nom : seul champ obligatoire, et le premier champ de la page (les parcours s'y fient). */}
+        <div className="grid gap-1.5 sm:col-span-2">
+          <label htmlFor={nameId} className="text-[0.8125rem] font-medium text-ink-1">
+            {t("name")} <span className="text-danger-hi" aria-hidden="true">*</span>
+          </label>
+          <Input
+            id={nameId}
             value={form.name}
             onChange={set("name")}
             required
             maxLength={80}
             autoFocus
             placeholder={t("namePlaceholder")}
-            className={field}
           />
-        </label>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[0.82rem] font-medium text-ink-2">{t("code")}</span>
-            <input value={form.code} onChange={set("code")} maxLength={24} placeholder={t("codePlaceholder")} className={field} />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[0.82rem] font-medium text-ink-2">{t("institution")}</span>
-            <input
-              value={form.university}
-              onChange={set("university")}
-              maxLength={80}
-              placeholder={t("institutionPlaceholder")}
-              className={field}
-            />
-          </label>
         </div>
-
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[0.82rem] font-medium text-ink-2">{t("teachers")}</span>
-          <input
-            value={form.teachers}
-            onChange={set("teachers")}
-            placeholder={t("teachersPlaceholder")}
-            className={field}
-          />
-        </label>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[0.82rem] font-medium text-ink-2">{t("language")}</span>
-            <select value={form.language} onChange={set("language")} className={field}>
+        <Field label={t("code")}>
+          {(control) => (
+            <Input {...control} value={form.code} onChange={set("code")} maxLength={24} placeholder={t("codePlaceholder")} />
+          )}
+        </Field>
+        <Field label={t("institution")}>
+          {(control) => (
+            <Input {...control} value={form.university} onChange={set("university")} maxLength={80} placeholder={t("institutionPlaceholder")} />
+          )}
+        </Field>
+        <Field label={t("teachers")} className="sm:col-span-2">
+          {(control) => (
+            <Input {...control} value={form.teachers} onChange={set("teachers")} placeholder={t("teachersPlaceholder")} />
+          )}
+        </Field>
+        <Field label={t("language")}>
+          {(control) => (
+            <Select {...control} value={form.language} onChange={set("language")}>
               {languages.map((l) => (
                 <option key={l.value} value={l.value}>
                   {l.label}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[0.82rem] font-medium text-ink-2">{t("examDate")}</span>
-            <input type="date" value={form.examDate} onChange={set("examDate")} className={field} />
-          </label>
-        </div>
+            </Select>
+          )}
+        </Field>
+        <Field label={t("examDate")}>
+          {(control) => <Input {...control} type="date" value={form.examDate} onChange={set("examDate")} />}
+        </Field>
+      </FormSection>
 
-        <p className="text-[0.78rem] leading-relaxed text-ink-3">
-          {t("coverHint")}
-        </p>
+      <ExamFormatFields value={format} onChange={setFormat} />
 
-        <ExamFormatFields value={format} onChange={setFormat} fieldClass={field} />
-
-        {error && (
-          <p role="alert" className="inline-flex items-start gap-1.5 text-[0.8rem] text-danger-hi">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" strokeWidth={2.25} />
-            {error}
-          </p>
-        )}
-        {done && !error && (
-          <p className="inline-flex items-center gap-1.5 text-[0.8rem] text-emerald-hi" aria-live="polite">
-            <Check className="size-4" strokeWidth={2.5} />
-            {t("created")}
-          </p>
-        )}
-
-        <div className="flex flex-wrap gap-2.5 border-t border-line pt-4">
+      <div className="grid gap-4 border-t border-line pt-5">
+        {error && <StatusLine tone="error">{error}</StatusLine>}
+        {done && !error && <StatusLine>{t("created")}</StatusLine>}
+        <div className="flex flex-wrap gap-2.5">
           <Button type="submit" variant="primary" loading={busy} disabled={!form.name.trim()}>
             {t("create")}
           </Button>
@@ -165,7 +134,7 @@ export function CourseForm() {
             {t("cancel")}
           </Button>
         </div>
-      </form>
-    </Panel>
+      </div>
+    </form>
   );
 }

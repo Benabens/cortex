@@ -15,10 +15,10 @@ import { CoursePicker } from "./CoursePicker";
 export function CourseHeading({ open, onOpen }: { open: boolean; onOpen: () => void }) {
   const t = useTranslations("coursePicker");
   const { course, courses, ready } = useCourse();
-  if (!ready) return <div className="skeleton mb-3 h-11 w-52 rounded-lg lg:hidden" aria-hidden="true" />;
+  if (!ready) return <div className="skeleton mb-2 h-11 w-52 rounded-sm lg:hidden" aria-hidden="true" />;
   if (!course) return null;
-  const name = "truncate text-[1.05rem] font-semibold text-ink-1";
-  if (courses.length === 1) return <p className={`mb-3 leading-[2.75rem] lg:hidden ${name}`} lang={course.language || undefined}>{course.name}</p>;
+  const name = "truncate text-[0.9375rem] font-medium text-ink-1";
+  if (courses.length === 1) return <p className={`mb-2 leading-[2.75rem] lg:hidden ${name}`} lang={course.language || undefined}>{course.name}</p>;
   return (
     <button
       type="button"
@@ -26,10 +26,11 @@ export function CourseHeading({ open, onOpen }: { open: boolean; onOpen: () => v
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-label={t("change", { name: course.name })}
-      className="-ml-2 mb-3 flex min-h-11 max-w-full items-center gap-1.5 rounded-lg px-2 transition-colors active:bg-surface-2 lg:hidden"
+      data-tour="courses"
+      className="-ml-2 mb-2 flex min-h-11 max-w-full items-center gap-1.5 rounded-shell px-2 transition-colors duration-quick hover:bg-card active:bg-card lg:hidden"
     >
       <span className={name} lang={course.language || undefined}>{course.name}</span>
-      <ChevronDown className="size-5 shrink-0 text-ink-3" strokeWidth={2} aria-hidden="true" />
+      <ChevronDown className="size-4 shrink-0 text-ink-3" strokeWidth={1.75} aria-hidden="true" />
     </button>
   );
 }
@@ -53,17 +54,17 @@ export function CourseSheet({ open, onClose }: { open: boolean; onClose: () => v
     >
       <button type="button" onClick={onClose} aria-label={t("closeBackdrop")} tabIndex={-1} className="absolute inset-0 cursor-default" />
       <div
-        className="drawer-panel absolute inset-x-0 bottom-0 mx-auto flex max-h-[85dvh] max-w-xl flex-col rounded-t-xl border-t border-line-strong bg-[var(--picker-bg)] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] [--picker-bg:var(--color-surface-1)]"
+        className="drawer-panel absolute inset-x-0 bottom-0 mx-auto flex max-h-[85dvh] max-w-xl flex-col rounded-t-md border-t border-line-strong bg-[var(--picker-bg)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [--picker-bg:var(--drawer-bg)]"
       >
-        <div className="flex h-14 shrink-0 items-center justify-between">
-          <h2 id={title} className="text-[1.05rem] font-semibold">{t("title")}</h2>
+        <div className="flex h-12 shrink-0 items-center justify-between pl-2.5">
+          <h2 id={title} className="text-[0.9375rem] font-semibold">{t("title")}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label={t("close")}
-            className="-mr-2 grid size-11 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink-1"
+            className="-mr-1.5 grid size-11 place-items-center rounded-shell text-ink-3 transition-colors duration-quick hover:bg-card hover:text-ink-1"
           >
-            <X className="size-5" strokeWidth={2} aria-hidden="true" />
+            <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
         <CoursePicker open={open} onDone={onClose} />

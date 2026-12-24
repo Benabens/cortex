@@ -3,10 +3,10 @@
 import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowUpRight, FolderOpen, HardDrive, Upload } from "lucide-react";
-import styles from "@/app/secondary.module.css";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Panel } from "@/components/ui/primitives";
+import { EmptyState, Skeleton } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/Button";
+import { StatusLine } from "@/components/ui/Notice";
 import { PREMIUM_HREF } from "@/components/sources/OriginalsNotes";
 import { useApi, useCourse } from "@/lib/ux/api";
 import type { LocalOriginal } from "@/lib/originals/registry";
@@ -17,6 +17,7 @@ import {
 } from "@/lib/ux/local-file";
 import { useTranslations } from "use-intl/react";
 import { useFmt } from "@/lib/i18n/use-fmt";
+import { cn } from "@/lib/ux/cn";
 
 /**
  * OUVRIR UN FICHIER RESTÉ SUR L'ORDINATEUR (compte gratuit, lib/originals). Les liens « Voir » d'un
@@ -114,32 +115,34 @@ function LocalOriginal() {
   const local = data?.plan.home === "local";
 
   return (
-    <div className={styles.page}>
+    <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
         title={original ? t("titleNamed", { name }) : t("title")}
         description={t("description")}
       />
-      <div className="flex w-full max-w-2xl flex-col gap-4">
+      <div className="flex w-full max-w-[46rem] flex-col gap-6">
         {loading && !data ? (
-          <div className="skeleton h-48 rounded-lg" role="status" aria-busy="true" aria-label={t("loading")} />
+          <div role="status" aria-busy="true" aria-label={t("loading")} className="flex flex-col gap-3 border-y border-line py-4">
+            <Skeleton className="h-4 w-3/5" />
+            <Skeleton className="h-4 w-2/5" />
+            <Skeleton className="mt-3 h-10 w-56" />
+          </div>
         ) : error || !original ? (
-          <Panel className="p-6 text-[0.9rem] text-ink-2">
-            {error?.message ?? t("notLocal")}
-          </Panel>
+          <EmptyState Icon={HardDrive} title={error?.message ?? t("notLocal")} />
         ) : (
           <>
-            <Panel className="flex flex-col gap-4 p-6">
-              <div className="flex items-start gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-line bg-surface-2/60 text-ink-3">
-                  <HardDrive className="size-5" strokeWidth={2} aria-hidden="true" />
-                </span>
+            <section className="flex flex-col gap-4 border-y border-line py-5">
+              <div className="flex items-start gap-2.5">
+                <HardDrive className="mt-[0.1875rem] size-4 shrink-0 text-ink-3" strokeWidth={1.75} aria-hidden="true" />
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-ink-1" title={name}>{name}</p>
-                  <p className="text-[0.8rem] text-ink-3">
-                    {original.rel && original.rel !== name ? t.rich("importedFrom", { value: original.rel, path: (chunks) => <span className="font-data break-all">{chunks}</span> }) : null}
-                    {original.size >= 1024 * 1024
-                      ? t("sizeMb", { size: f.number(original.size / 1024 / 1024, 1) })
-                      : t("sizeKb", { size: f.number(Math.max(1, Math.round(original.size / 1024)), 0) })}
+                  <p className="text-[0.875rem] font-medium leading-[1.4] text-ink-1 [overflow-wrap:anywhere]" title={name}>{name}</p>
+                  <p className="mt-1 text-[0.8125rem] leading-normal text-ink-3">
+                    {original.rel && original.rel !== name ? t.rich("importedFrom", { value: original.rel, path: (chunks) => <span className={PATH_TEXT}>{chunks}</span> }) : null}
+                    <span className="font-data text-[0.8rem]">
+                      {original.size >= 1024 * 1024
+                        ? t("sizeMb", { size: f.number(original.size / 1024 / 1024, 1) })
+                        : t("sizeKb", { size: f.number(Math.max(1, Math.round(original.size / 1024)), 0) })}
+                    </span>
                     {page ? ` · ${t("page", { page: page.replace("#page=", "") })}` : ""}
                   </p>
                 </div>
@@ -148,18 +151,18 @@ function LocalOriginal() {
               <StepView step={supported ? step : { s: "unsupported" }} original={original} page={page} onChoose={choose} onAllow={allow} onOpen={open} />
 
               {original.url && (
-                <a href={original.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[0.85rem] font-medium text-accent-hi underline underline-offset-4">
-                  {t("openOrigin")} <ArrowUpRight className="size-3.5" strokeWidth={2.25} aria-hidden="true" />
+                <a href={original.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 self-start text-[0.875rem] font-medium text-accent-hi underline underline-offset-4 pointer-coarse:min-h-11">
+                  {t("openOrigin")} <ArrowUpRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
                 </a>
               )}
-            </Panel>
+            </section>
 
             {original.origin !== "text" && (
               <SendBack courseId={courseId} original={original} local={local} hours={data?.plan.transitHours ?? 24} found={step.s === "found" ? step.file : null} />
             )}
 
             {local && (
-              <p className="text-[0.82rem] leading-relaxed text-ink-3">
+              <p className="text-[0.8125rem] leading-relaxed text-ink-3">
                 <a href={PREMIUM_HREF} className="font-medium text-accent-hi underline underline-offset-4">{t("premiumLink")}</a>{" "}
                 {t("premiumHint")}
               </p>
@@ -171,6 +174,10 @@ function LocalOriginal() {
   );
 }
 
+// Un chemin sur l'ordinateur de l'étudiant : une donnée, en chasse fixe, jamais rognée.
+const PATH_TEXT = "font-data text-[0.8rem] [overflow-wrap:anywhere]";
+const STEP_TEXT = "text-[0.875rem] leading-relaxed text-ink-2";
+
 function StepView({ step, original, page, onChoose, onAllow, onOpen }: {
   step: Step; original: Original; page: string;
   onChoose: () => void; onAllow: (dir: DirHandle) => void; onOpen: (f: File) => void;
@@ -178,33 +185,33 @@ function StepView({ step, original, page, onChoose, onAllow, onOpen }: {
   const t = useTranslations("localSource");
   const where = original.rel ?? original.name;
   if (original.origin === "text") {
-    return <p className="text-[0.88rem] leading-relaxed text-ink-2">{t("textOnly")}</p>;
+    return <p className={STEP_TEXT}>{t("textOnly")}</p>;
   }
   switch (step.s) {
     case "checking":
     case "searching":
       return (
-        <p className="text-[0.88rem] text-ink-2" aria-live="polite">
+        <p className={STEP_TEXT} aria-live="polite">
           {step.s === "searching" ? t("searching", { name: original.name, folder: step.dir }) : t("wait")}
         </p>
       );
     case "unsupported":
       return (
-        <p className="text-[0.88rem] leading-relaxed text-ink-2">
+        <p className={STEP_TEXT}>
           {t.rich("unsupported", {
             where, page: page ? `, ${t("page", { page: page.replace("#page=", "") })}` : "",
-            path: (chunks) => <span className="font-data break-all text-ink-1">{chunks}</span>,
+            path: (chunks) => <span className={cn(PATH_TEXT, "text-ink-1")}>{chunks}</span>,
           })}
         </p>
       );
     case "pick":
       return (
         <div className="flex flex-col gap-3">
-          <p className="text-[0.88rem] leading-relaxed text-ink-2">
+          <p className={STEP_TEXT}>
             {t("pickHint")}
           </p>
           <Button variant="primary" onClick={onChoose} className="self-start">
-            <FolderOpen className="size-4" strokeWidth={2.25} aria-hidden="true" />
+            <FolderOpen className="size-4" strokeWidth={1.75} aria-hidden="true" />
             {t("pickFolder")}
           </Button>
         </div>
@@ -212,7 +219,7 @@ function StepView({ step, original, page, onChoose, onAllow, onOpen }: {
     case "allow":
       return (
         <div className="flex flex-col gap-3">
-          <p className="text-[0.88rem] leading-relaxed text-ink-2">{t("allowHint", { folder: step.dir.name })}</p>
+          <p className={STEP_TEXT}>{t("allowHint", { folder: step.dir.name })}</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" onClick={() => onAllow(step.dir)}>{t("allow")}</Button>
             <Button variant="ghost" onClick={onChoose}>{t("pickOther")}</Button>
@@ -222,30 +229,31 @@ function StepView({ step, original, page, onChoose, onAllow, onOpen }: {
     case "found":
       return (
         <div className="flex flex-col gap-3">
-          <p className="text-[0.88rem] text-ink-2">
-            {t.rich("found", { folder: step.dir, where: step.where, path: (chunks) => <span className="font-data break-all text-ink-1">{chunks}</span> })}
+          <p className={STEP_TEXT}>
+            {t.rich("found", { folder: step.dir, where: step.where, path: (chunks) => <span className={cn(PATH_TEXT, "text-ink-1")}>{chunks}</span> })}
           </p>
           {step.viewable ? (
             <Button variant="primary" onClick={() => onOpen(step.file)} className="self-start">{t("openFile", { name: original.name })}</Button>
           ) : (
-            <p className="text-[0.85rem] text-ink-3">{t("openWithApp")}</p>
+            <p className="text-[0.875rem] leading-normal text-ink-3">{t("openWithApp")}</p>
           )}
         </div>
       );
     case "changed":
       return (
         <div className="flex flex-col gap-3">
-          <p className="text-[0.88rem] leading-relaxed text-ink-2">
-            {t.rich("changed", { folder: step.dir, name: original.name, where: step.where, path: (chunks) => <span className="font-data break-all">{chunks}</span> })}
+          <p className={STEP_TEXT}>
+            {t.rich("changed", { folder: step.dir, name: original.name, where: step.where, path: (chunks) => <span className={PATH_TEXT}>{chunks}</span> })}
           </p>
-          <Button variant="ghost" onClick={onChoose} className="self-start">{t("pickOther")}</Button>
+          {/* Seule action de l'étape : un bouton bordé, calé sur le bord du texte (le fantôme paraissait décalé). */}
+          <Button variant="secondary" onClick={onChoose} className="self-start">{t("pickOther")}</Button>
         </div>
       );
     case "missing":
       return (
         <div className="flex flex-col gap-3">
-          <p className="text-[0.88rem] leading-relaxed text-ink-2">
-            {t.rich("missing", { name: original.name, folder: step.dir, where, path: (chunks) => <span className="font-data break-all text-ink-1">{chunks}</span> })}
+          <p className={STEP_TEXT}>
+            {t.rich("missing", { name: original.name, folder: step.dir, where, path: (chunks) => <span className={cn(PATH_TEXT, "text-ink-1")}>{chunks}</span> })}
           </p>
           <Button variant="secondary" onClick={onChoose} className="self-start">{t("pickOther")}</Button>
         </div>
@@ -277,20 +285,20 @@ function SendBack({ courseId, original, local, hours, found }: { courseId: strin
     }
   };
   return (
-    <Panel className="flex flex-col gap-3 p-6">
-      <p className="font-medium text-ink-1">{t("sendTitle")}</p>
-      <p className="text-[0.85rem] leading-relaxed text-ink-3">
+    <section className="flex flex-col gap-3">
+      <h2 className="text-[0.875rem] font-semibold leading-[1.3] text-ink-1">{t("sendTitle")}</h2>
+      <p className="text-[0.875rem] leading-relaxed text-ink-3">
         {local
           ? t("sendLocalHint")
           : t("sendCloudHint")}
       </p>
       <input ref={input} type="file" className="sr-only" aria-label={t("fileLabel", { name: original.name })} onChange={(e) => e.target.files?.[0] && send(e.target.files[0])} />
-      <Button variant="secondary" loading={state.busy} onClick={() => (found ? send(found) : input.current?.click())} className="self-start">
-        {!state.busy && <Upload className="size-4" strokeWidth={2.25} aria-hidden="true" />}
-        {t("send", { name: original.name })}
+      <Button variant="secondary" loading={state.busy} onClick={() => (found ? send(found) : input.current?.click())} className="max-w-full self-start">
+        {!state.busy && <Upload className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />}
+        <span className="min-w-0 truncate">{t("send", { name: original.name })}</span>
       </Button>
-      {state.ok && <p className="text-[0.82rem] text-emerald-hi" aria-live="polite">{state.ok}</p>}
-      {state.error && <p className="text-[0.82rem] text-danger-hi" aria-live="polite">{state.error}</p>}
-    </Panel>
+      {state.ok && <StatusLine>{state.ok}</StatusLine>}
+      {state.error && <StatusLine tone="error">{state.error}</StatusLine>}
+    </section>
   );
 }

@@ -3,9 +3,12 @@
 /* eslint-disable react-hooks/set-state-in-effect -- un changement d’état du job clôt explicitement la génération */
 
 import { useEffect, useRef, useState } from "react";
-import { FlaskConical, Sparkles, ExternalLink, AlertTriangle, RotateCw } from "lucide-react";
-import { Panel, SectionHeader } from "@/components/ui/primitives";
+import { Sparkles, ExternalLink, AlertTriangle, RotateCw } from "lucide-react";
+import { SectionHeader, Skeleton } from "@/components/ui/primitives";
+import { DOC_LINK, DOC_LINK_PLAIN } from "@/components/exam/doc-link";
+import { cn } from "@/lib/ux/cn";
 import { Button } from "@/components/ui/Button";
+import { StatusLine } from "@/components/ui/Notice";
 import { GenerationProgress } from "@/components/generation/GenerationProgress";
 import { useApi, useCourse, useJob, findActiveJob, JOB_ACTIVE, jobEnd, apiErrorFromBody, type ApiError, engineDown } from "@/lib/ux/api";
 import type { Shortfall } from "@/lib/billing/shortfall";
@@ -111,85 +114,68 @@ export function LabsSeries() {
 
   return (
     <section>
-      <SectionHeader
-        title={t("title")}
-        hint={t("hint")}
-      />
+      <SectionHeader title={t("title")} hint={t("hint")} />
       {loading ? (
-        <div
-          className="grid grid-cols-1 gap-3 md:grid-cols-2"
-          aria-busy="true"
-          aria-label={t("loading")}
-        >
+        <div className="grid gap-2" aria-busy="true" aria-label={t("loading")}>
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="skeleton h-20 rounded-lg" />
+            <Skeleton key={i} className="h-11 rounded-sm" />
           ))}
         </div>
       ) : error || !data ? (
-        <Panel className="flex flex-col items-center gap-3 rounded-xl px-6 py-8 text-center">
-          <AlertTriangle className="size-5 text-danger-hi" strokeWidth={2} />
-          <p className="text-[0.9rem] text-ink-2">{t("loadFailed")}</p>
+        <div role="alert" className="grid justify-items-start gap-2 border-t border-line pt-3">
+          <p className="flex items-center gap-2 text-[0.875rem] leading-[1.45] text-ink-2">
+            <AlertTriangle className="size-4 shrink-0 text-danger-hi" strokeWidth={2} aria-hidden="true" />
+            {t("loadFailed")}
+          </p>
           <Button variant="secondary" size="sm" onClick={refetch}>
-            <RotateCw className="size-4" strokeWidth={2.25} aria-hidden="true" />
+            <RotateCw className="size-3.5" strokeWidth={2} aria-hidden="true" />
             {t("retry")}
           </Button>
-        </Panel>
+        </div>
       ) : (
         <>
-        {shortfall && (running || launch.allowed)
-          ? <PaywallNotice shortfall={shortfall} className="mb-3" />
-          : !running && <UsageLine usage={launch.usage} now={launch.now} className="mb-3" />}
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {data.series.map(({ lab, exams }) => {
-            const isActive = shownLab === lab.id;
-            return (
-              <Panel key={lab.id} className="flex flex-col gap-4 p-5 sm:p-6">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-2xl border border-line bg-surface-2/60 text-ink-3">
-                    <FlaskConical className="size-[1.1rem]" strokeWidth={2} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-base font-semibold text-ink-1" lang={course?.language || undefined}>{lab.label}</h3>
-                    <p className="text-sm text-ink-3">
-                      {exams.length > 0
-                        ? t("generated", { count: exams.length })
-                        : t("none")}
-                    </p>
+          {shortfall && (running || launch.allowed)
+            ? <PaywallNotice shortfall={shortfall} className="mb-2" />
+            : !running && <UsageLine usage={launch.usage} now={launch.now} className="mb-2" />}
+          {/* Une ligne par lab : son nom, ce qui existe déjà, le bouton. Le suivi s'ouvre sous sa ligne. */}
+          <ul>
+            {data.series.map(({ lab, exams }) => {
+              const isActive = shownLab === lab.id;
+              return (
+                <li key={lab.id} className="grid gap-2.5 border-t border-line py-2.5">
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-[0.875rem] font-medium leading-[1.3] text-ink-1" lang={course?.language || undefined} title={lab.label}>{lab.label}</h3>
+                      <p className="text-[0.8125rem] leading-[1.35] text-ink-3">
+                        {exams.length > 0 ? t("generated", { count: exams.length }) : t("none")}
+                      </p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => generate(lab.id)}
+                      loading={isActive && running}
+                      disabled={(running && !isActive) || (!running && !launch.allowed)}
+                      className="shrink-0"
+                    >
+                      {!(isActive && running) && <Sparkles className="size-3.5" strokeWidth={2} aria-hidden="true" />}
+                      {t("generate")}
+                    </Button>
                   </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => generate(lab.id)}
-                    loading={isActive && running}
-                    disabled={(running && !isActive) || (!running && !launch.allowed)}
-                  >
-                    {!(isActive && running) && <Sparkles className="size-3.5" strokeWidth={2.25} />}
-                    {t("generate")}
-                  </Button>
-                </div>
-                {isActive && running && <GenerationProgress job={job} meanwhile={false} />}
-                {isActive && doneLink && (
-                  <a
-                    href={doneLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-[0.82rem] font-medium text-emerald-hi hover:underline"
-                  >
-                    {t("openPdf")}
-                    <ExternalLink className="size-3.5" aria-hidden="true" />
-                  </a>
-                )}
-              </Panel>
-            );
-          })}
-        </div>
+                  {isActive && running && <GenerationProgress job={job} meanwhile={false} />}
+                  {isActive && doneLink && (
+                    <a href={doneLink} target="_blank" rel="noopener noreferrer" className={cn(DOC_LINK, DOC_LINK_PLAIN, "justify-self-start")}>
+                      {t("openPdf")}
+                      <ExternalLink className="size-3.5" strokeWidth={2} aria-hidden="true" />
+                    </a>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         </>
       )}
-      {genError && (
-        <p role="alert" className="mt-3 text-[0.84rem] text-danger-hi">
-          {genError}
-        </p>
-      )}
+      {genError && <StatusLine tone="error" className="mt-3">{genError}</StatusLine>}
     </section>
   );
 }

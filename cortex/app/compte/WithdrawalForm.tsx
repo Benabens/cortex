@@ -2,8 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { StatusLine } from "@/components/ui/Notice";
+import { Select } from "@/components/ui/primitives";
 import { useLocale, useTranslations } from "use-intl/react";
 import { useFmt } from "@/lib/i18n/use-fmt";
+import { body, note, section, sectionHint, sectionTitle } from "./section";
 
 export type Purchase = { id: string; type: "pack" | "subscription"; item?: "methode"; purchasedAt: string; label: string };
 
@@ -46,21 +49,24 @@ export function WithdrawalForm({ initialPurchases = [], initialSelected = "", in
   };
   if (!purchases.length && !receipt && !error) return null;
   return (
-    <section className="d2-card p-5 sm:p-6" aria-labelledby="withdrawal-title">
-      <h2 id="withdrawal-title" className="text-xl font-semibold text-ink-1">{t("title")}</h2>
-      {receipt ? <p role="status" className="mt-2 text-[0.85rem] text-ink-2">{t("receipt", { date: f.dateTime(receipt) })}</p> : !confirming ? <>
-        <p className="mt-1 text-[0.85rem] text-ink-3">{t("hint")}</p>
-        <select aria-label={t("purchaseLabel")} className="mt-3 min-h-11 w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-ink-1" value={selected} onChange={(e) => setSelected(e.target.value)}>
-          <option value="">{t("choose")}</option>
-          {purchases.map((p) => <option key={`${p.type}:${p.id}`} value={`${p.type}:${p.id}`}>{t("option", { label: t(labelKey(p)), date: f.date(p.purchasedAt) })}</option>)}
-        </select>
-        <Button className="mt-3" size="sm" disabled={!chosen} onClick={() => setConfirming(true)}>{t("continue")}</Button>
+    <section className={section} aria-labelledby="withdrawal-title">
+      <h2 id="withdrawal-title" className={sectionTitle}>{t("title")}</h2>
+      {receipt ? <p role="status" className={body}>{t("receipt", { date: f.dateTime(receipt) })}</p> : !confirming ? <>
+        <p className={sectionHint}>{t("hint")}</p>
+        <div className="max-w-[30rem]">
+          <Select aria-label={t("purchaseLabel")} value={selected} onChange={(e) => setSelected(e.target.value)}>
+            <option value="">{t("choose")}</option>
+            {purchases.map((p) => <option key={`${p.type}:${p.id}`} value={`${p.type}:${p.id}`}>{t("option", { label: t(labelKey(p)), date: f.date(p.purchasedAt) })}</option>)}
+          </Select>
+        </div>
+        <Button className="w-fit" size="sm" disabled={!chosen} onClick={() => setConfirming(true)}>{t("continue")}</Button>
       </> : <>
-        <p className="mt-2 text-[0.85rem] text-ink-2">{t("confirm", { label: chosen ? t(labelKey(chosen)) : "" })}</p>
-        {locale === "en" && <><p className="mt-3 text-[0.8rem] text-ink-3">{t("binding")}</p><details className="mt-2 text-[0.8rem] text-ink-3"><summary>{t("frenchVersion")}</summary><p className="mt-2" lang="fr">{t("frenchLegal", { label: chosen!.label })}</p></details></>}
-        <div className="mt-3 flex gap-2"><Button size="sm" loading={busy} onClick={() => void submit()}>{t("submit")}</Button><Button size="sm" variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>{t("back")}</Button></div>
+        <p className={`${body} max-w-[46rem]`}>{t("confirm", { label: chosen ? t(labelKey(chosen)) : "" })}</p>
+        {/* Le résumé garde sa balise nue (le test de rendu la lit telle quelle) : il est habillé depuis son parent. */}
+        {locale === "en" && <><p className={note}>{t("binding")}</p><details className={`${note} max-w-[46rem] [&>summary]:cursor-pointer pointer-coarse:[&>summary]:py-3`}><summary>{t("frenchVersion")}</summary><p className="mt-2" lang="fr">{t("frenchLegal", { label: chosen!.label })}</p></details></>}
+        <div className="flex flex-wrap gap-2"><Button size="sm" loading={busy} onClick={() => void submit()}>{t("submit")}</Button><Button size="sm" variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>{t("back")}</Button></div>
       </>}
-      {error && <p role="alert" className="mt-2 text-danger-hi">{error}</p>}
+      {error && <StatusLine tone="error">{error}</StatusLine>}
     </section>
   );
 }

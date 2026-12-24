@@ -5,13 +5,16 @@ import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { MobileNav } from "./MobileNav";
+import { TabBar } from "./TabBar";
+import { BARE_ROUTES } from "./nav";
 import { CourseHeading, CourseSheet } from "./CourseSheet";
 import { CourseNotice } from "./CourseNotice";
 import { CourseProvider, useCourse } from "@/lib/ux/api";
 import { FirstRunHero } from "@/components/dashboard/FirstRunHero";
 import { FirstSteps } from "@/components/dashboard/FirstSteps";
 import { GenerationToasts } from "@/components/generation/GenerationPill";
-import { LegalLine } from "@/app/compte/BillingPanel";
+import { LegalLine } from "@/components/shell/LegalLine";
+import { RedesignNotice } from "@/components/shell/RedesignTour";
 import type { LegalLinks } from "@/lib/legal";
 import { useTranslations } from "use-intl/react";
 
@@ -31,26 +34,18 @@ function Body({ children }: { children: React.ReactNode }) {
   if (empty && !independentOfCourse) {
     return (
       <div className="w-full max-w-[46rem]">
-        {pathname === "/tableau-de-bord" && <FirstSteps className="mb-6" />}
         <FirstRunHero />
+        {pathname === "/tableau-de-bord" && <FirstSteps className="mt-7" />}
       </div>
     );
   }
   return <>{children}</>;
 }
 
-/** Routes servies SANS la coquille de l'app (barre latérale, topbar, contexte
- *  cours) : elles s'adressent à un visiteur non connecté et portent leur propre
- *  mise en page plein écran (DA sombre de la landing). */
-// /oauth : écran de consentement du connecteur MCP, même mise en page plein écran que /login.
-// /verify-request, /signout : visiteur sans session (lien envoyé, déconnexion en cours).
-// /whats-on-my-exam : outil gratuit sans compte (lib/exam-topics), page et résultats partageables.
-// /bienvenue : intro du premier login, plein écran (connectée, mais hors coquille).
-// /admin : console du propriétaire, sa propre coquille (app/admin/layout.tsx).
-const BARE_ROUTES = ["/login", "/oauth", "/verify-request", "/signout", "/whats-on-my-exam", "/bienvenue", "/admin"];
-
-export function AppShell({ children, legal, legalEnglish, contact }: {
+export function AppShell({ children, legal, legalEnglish, contact, redesignNotice = null }: {
   children: React.ReactNode; legal?: LegalLinks; legalEnglish?: string | null; contact?: string;
+  /** Compte que la visite du nouveau design attend (lib/onboarding/redesign-notice), sinon null. */
+  redesignNotice?: string | null;
 }) {
   const t = useTranslations("shell");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -82,25 +77,28 @@ export function AppShell({ children, legal, legalEnglish, contact }: {
   return (
     <CourseProvider>
       <div className="relative min-h-dvh overflow-x-clip">
-        <a href="#main-content" className="sr-only fixed left-4 top-4 z-50 rounded-full bg-ink-1 px-5 py-3 text-bg focus:not-sr-only">{t("skip")}</a>
+        <a href="#main-content" className="sr-only fixed left-4 top-4 z-50 rounded-xs bg-primary px-4 py-3 text-[0.875rem] font-medium text-on-primary focus:not-sr-only">{t("skip")}</a>
         <Sidebar />
         <MobileNav open={menuOpen} onClose={() => setMenuOpen(false)} />
         <CourseSheet open={coursesOpen} onClose={() => setCoursesOpen(false)} />
 
-        <div className="relative z-10 lg:pl-rail">
+        {/* Sous 1024 px, la colonne réserve la place de la barre d'onglets et de l'encoche du bas. */}
+        <div className="relative z-10 pb-[calc(var(--shell-tabs)+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-rail">
           <Topbar onOpenMenu={() => setMenuOpen(true)} />
-          <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-[1240px] px-4 pb-16 pt-6 sm:px-6 lg:px-8 lg:pt-8">
+          <main id="main-content" tabIndex={-1} className="shell-x w-full max-w-[78rem] pb-8 pt-4 lg:pb-12 lg:pt-5">
             <CourseHeading open={coursesOpen} onOpen={() => setCoursesOpen(true)} />
             <Body>{children}</Body>
           </main>
           {legal && (
-            <footer className="mx-auto w-full max-w-[1240px] px-4 pb-8 sm:px-6 lg:px-8">
+            <footer className="shell-x w-full max-w-[78rem] pb-6">
               <LegalLine legal={legal} english={legalEnglish} contact={contact} />
             </footer>
           )}
         </div>
+        <TabBar />
         {/* Feuille ouverte : son message d'annulation s'affiche dedans, celui-ci serait sous le voile. */}
         <GenerationToasts>{!coursesOpen && <CourseNotice />}</GenerationToasts>
+        <RedesignNotice noticeFor={redesignNotice} />
       </div>
     </CourseProvider>
   );

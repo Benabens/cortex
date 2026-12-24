@@ -39,14 +39,15 @@ export function CopyButton({ text, label, selectId, className }: { text: string;
       type="button"
       onClick={() => void copy()}
       className={cn(
-        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2.5 text-[0.78rem] font-medium text-ink-2",
-        "transition-colors duration-150 hover:bg-surface-3 hover:text-ink-1",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xs border border-line bg-card px-2.5 text-[0.8125rem] font-medium text-ink-2 pointer-coarse:h-11",
+        "transition-[scale,background-color,border-color,color] duration-quick ease-out hover:border-line-strong hover:bg-card-active hover:text-ink-1",
+        "active:scale-[0.97] motion-reduce:active:scale-100",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-hi",
         className,
       )}
       aria-label={state === "done" ? t("doneLabel", { label }) : label}
     >
-      {state === "done" ? <Check className="size-3.5" strokeWidth={2.25} aria-hidden="true" /> : <Copy className="size-3.5" strokeWidth={2.25} aria-hidden="true" />}
+      {state === "done" ? <Check className="size-3.5 text-accent-hi" strokeWidth={2} aria-hidden="true" /> : <Copy className="size-3.5" strokeWidth={1.75} aria-hidden="true" />}
       <span aria-live="polite">{state === "done" ? t("done") : state === "manual" ? t("manual") : t("copy")}</span>
     </button>
   );

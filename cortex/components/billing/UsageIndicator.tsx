@@ -108,7 +108,7 @@ export function UsageLine({ usage, now, className, showCost = true }: { usage: K
           {usage.reason}
           {/* Limite des crédits offerts : le solde n'est pas vide, il faut des crédits achetés. */}
           {(usage.blockedBy === "free_budget" || usage.blockedBy === "free_capacity") && (
-            <> <a href={BUY_LINKS.packs} className="font-medium text-ink-1 underline underline-offset-2">{t("topUp")}</a></>
+            <> <a href={BUY_LINKS.packs} className="lnk">{t("topUp")}</a></>
           )}
         </span>
       </p>

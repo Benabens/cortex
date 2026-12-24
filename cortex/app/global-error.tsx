@@ -10,14 +10,20 @@ import { MESSAGES } from "@/lib/i18n/messages";
 // Palette autonome des deux thèmes (le CSS global peut être la cause du crash). Rendue comme
 // enfant texte de <style> : aucun caractère que React échapperait (& < > " ').
 const PALETTE = `
-:root{color-scheme:dark;--ge-bg:#080c14;--ge-ink:#f4f5f8;--ge-muted:#bfc1c9;--ge-faint:#9295a0;--ge-card:rgba(255,255,255,0.03);--ge-line:rgba(255,255,255,0.09);--ge-shadow:0 8px 26px -6px rgba(0,0,0,0.6);--ge-cta:#ececee;--ge-cta-ink:#111214}
-:root[data-theme=light]{color-scheme:light;--ge-bg:#f4f6fb;--ge-ink:#0f172a;--ge-muted:#334155;--ge-faint:#5f6b7e;--ge-card:#ffffff;--ge-line:#e6eaf2;--ge-shadow:0 1px 2px rgba(15,23,42,0.04),0 8px 24px -12px rgba(15,23,42,0.12);--ge-cta:#2764ec;--ge-cta-ink:#ffffff}`;
+:root{color-scheme:dark;--ge-bg:#050608;--ge-ink:#eceef2;--ge-muted:rgba(236,238,242,0.7);--ge-faint:#83878f;--ge-light:rgba(28,32,39,0.7);--ge-cta:#2764ec;--ge-cta-hover:#1f5ad8;--ge-cta-ink:#ffffff;--ge-focus:#7aa2ff}
+:root[data-theme=light]{color-scheme:light;--ge-bg:#d5dae2;--ge-ink:#0b0d10;--ge-muted:rgba(11,13,16,0.76);--ge-faint:#4d525a;--ge-light:rgba(243,245,248,0.7);--ge-cta:#2764ec;--ge-cta-hover:#1f5ad8;--ge-cta-ink:#ffffff;--ge-focus:#1b4dc6}
+.ge-cta:hover{background:var(--ge-cta-hover)!important}
+.ge-cta:focus-visible{outline:2px solid var(--ge-focus);outline-offset:2px}
+.ge-x{box-sizing:border-box;width:100%;max-width:72rem;margin:0 auto;padding-inline:1.25rem}
+@media (min-width:640px){.ge-x{padding-inline:2rem}}`;
 
 /**
  * Erreur CRITIQUE au niveau du layout racine : global-error remplace tout le
  * document, il doit donc rendre ses propres <html>/<body>. Styles inline et
  * palette littérale des deux thèmes : aucune dépendance au CSS global (qui peut
  * être la cause du crash). Le thème choisi (lib/ux/theme) est réappliqué au montage.
+ * Même composition que les autres impasses (components/arrivee/ArrivalDeadEnd) : logotype en
+ * haut à gauche, lumière neutre du haut, titre en Funnel Display, une sortie.
  */
 export default function GlobalError({
   error,
@@ -62,31 +68,20 @@ export default function GlobalError({
             minHeight: "100dvh",
             display: "flex",
             flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            textAlign: "center",
-            padding: "48px 24px",
-            background: "var(--ge-bg)",
+            background: "radial-gradient(ellipse 62% 34rem at 50% 0%, var(--ge-light), transparent 72%) no-repeat var(--ge-bg)",
             color: "var(--ge-ink)",
-            fontFamily: "'Cortex Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+            fontFamily: "'Funnel Sans', -apple-system, BlinkMacSystemFont, sans-serif",
           }}
         >
-          <div
-            style={{
-              maxWidth: 460,
-              width: "100%",
-              background: "var(--ge-card)",
-              border: "1px solid var(--ge-line)",
-              borderRadius: 16,
-              padding: "32px 28px",
-              boxShadow: "var(--ge-shadow)",
-            }}
-          >
-            {/* Wordmark autonome : même Funnel Display, sous un alias local indépendant du layout. */}
+          <div className="ge-x" style={{ paddingTop: "1.75rem" }}>
+            {/* Wordmark autonome : Funnel Display de app/typography.css, importé en tête de fichier. */}
             <div
               style={{
-                fontFamily: "'Cortex Brand', sans-serif",
-                fontSize: 18,
+                display: "flex",
+                alignItems: "center",
+                minHeight: 44,
+                fontFamily: "'Funnel Display', 'Funnel Sans', sans-serif",
+                fontSize: "1.2rem",
                 fontWeight: 700,
                 letterSpacing: "-0.04em",
                 lineHeight: 1,
@@ -96,30 +91,45 @@ export default function GlobalError({
               cortex
               <span
                 aria-hidden="true"
-                style={{ display: "inline-block", width: "0.17em", height: "0.17em", marginLeft: "0.035em", borderRadius: "50%", background: "#2764ec" }}
+                style={{ display: "inline-block", alignSelf: "center", width: "0.17em", height: "0.17em", margin: "0.42em 0 0 0.035em", borderRadius: "50%", background: "#2764ec" }}
               />
             </div>
-            <h1 style={{ fontSize: 22, fontWeight: 700, margin: "14px 0 8px" }}>{t.title}</h1>
-            <p style={{ fontSize: 14, lineHeight: 1.55, color: "var(--ge-muted)", margin: 0 }}>
+          </div>
+          <div className="ge-x" style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBlock: "3rem" }}>
+            <h1
+              style={{
+                fontFamily: "'Funnel Display', 'Funnel Sans', sans-serif",
+                fontSize: "clamp(1.75rem, 3.6vw, 2.75rem)",
+                fontWeight: 460,
+                lineHeight: 1.08,
+                letterSpacing: "-0.02em",
+                margin: 0,
+              }}
+            >
+              {t.title}
+            </h1>
+            <p style={{ maxWidth: "34rem", fontSize: "1rem", lineHeight: 1.5, color: "var(--ge-muted)", margin: "1rem 0 0" }}>
               {t.description}
             </p>
             {error?.digest && (
-              <p style={{ fontSize: 12, color: "var(--ge-faint)", marginTop: 12, fontVariantNumeric: "tabular-nums" }}>
+              <p style={{ fontSize: "0.8125rem", color: "var(--ge-faint)", margin: "0.75rem 0 0", fontVariantNumeric: "tabular-nums" }}>
                 {t.reference.replace("{digest}", error.digest)}
               </p>
             )}
-            <div style={{ marginTop: 22 }}>
+            <div style={{ marginTop: "1.75rem" }}>
               <button
+                className="ge-cta"
                 onClick={() => reset()}
                 style={{
                   appearance: "none",
                   cursor: "pointer",
                   border: "1px solid transparent",
-                  borderRadius: 9999,
-                  padding: "10px 20px",
-                  fontSize: 14,
+                  borderRadius: 4,
+                  minHeight: 44,
+                  padding: "0 1.25rem",
+                  fontSize: "0.875rem",
                   fontFamily: "inherit",
-                  fontWeight: 600,
+                  fontWeight: 500,
                   color: "var(--ge-cta-ink)",
                   background: "var(--ge-cta)",
                 }}

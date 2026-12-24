@@ -98,7 +98,8 @@ test("@principal importe un dossier de 60 Mo par fichiers bornés et signale un 
     await expect(page.getByText(/4 fichiers déposés/)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(/Dossier ingéré/)).toBeVisible({ timeout: 60_000 });
     await page.getByRole("radio", { name: /note 2/i }).click();
-    await expect(page.getByText("notes-2.txt", { exact: false })).toBeVisible();
+    // Le nom affiché est lisible (« Notes 2 ») ; le nom du fichier reste celui du lien qui l'ouvre.
+    await expect(page.getByRole("link", { name: /Voir notes-2\.txt/ })).toBeVisible();
 
     const oversized = path.join(root, "trop-gros.pdf");
     fs.writeFileSync(oversized, Buffer.alloc(30 * 1024 * 1024 + 1));
@@ -139,7 +140,7 @@ test("@principal importe les sources d'une archive Moodle de 80 Mo dans un dossi
     await expect(page.getByText(/2 fichiers déposés/)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(/Dossier ingéré/)).toBeVisible({ timeout: 60_000 });
     await page.getByRole("radio", { name: /série/i }).click();
-    await expect(page.getByText("serie-1.txt", { exact: false })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Voir serie-1\.txt/ })).toBeVisible();
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

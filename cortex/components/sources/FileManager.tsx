@@ -1,14 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { FileText, FileCode2, Layers, Check, Trash2, ArrowUpRight } from "lucide-react";
-import { Panel } from "@/components/ui/primitives";
+import { ArrowUpRight, Check, Ellipsis, FileCode2, FileText, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { StatusLine } from "@/components/ui/Notice";
+import { Field, Input } from "@/components/ui/primitives";
 import { Segmented } from "@/components/ui/Segmented";
 import { apiPost, useCourse, useJob } from "@/lib/ux/api";
 import { useShowJob } from "@/components/generation/useShowJob";
 import { corpusLabel, extOf, type SourcesResp, type SourceExam } from "@/lib/ux/sources";
 import { cn } from "@/lib/ux/cn";
+import { readableName } from "@/lib/ux/file-name";
 import { apiDelete } from "@/lib/ux/write";
 import { OnComputerBadge } from "@/components/sources/OriginalsNotes";
 import { useTranslations } from "use-intl/react";
@@ -61,8 +64,19 @@ function guessExam(title: string): { kind: ExamKind; year: number | null } {
   return { kind: /midterm|partiel|mid-?term|interm/i.test(title) ? "midterm" : "final", year: year ? Number(year) : null };
 }
 
-const ACTION_BTN =
-  "inline-flex min-h-11 shrink-0 items-center rounded-md border border-line px-2.5 text-[0.78rem] font-medium text-ink-2 transition-colors hover:border-[color-mix(in_oklch,var(--color-accent)_40%,transparent)] hover:text-accent-hi focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-40";
+// Action d'une ligne : la taille « sm » des boutons du kit (32 px à la souris, 44 px au doigt),
+// en discret. Bouton natif : la ligne lui rend le focus à la fermeture du formulaire.
+const ROW_ACTION =
+  "inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-xs px-2 text-[0.8125rem] font-medium text-ink-2 " +
+  "transition-[scale,background-color,color] duration-quick ease-out hover:bg-card hover:text-ink-1 " +
+  "active:scale-[0.97] motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50 pointer-coarse:h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center";
+// Les actions passent sous le nom tant que le tableau est étroit (téléphone, colonne serrée) :
+// elles s'alignent alors sur le texte du nom, pas sur son icône.
+const ROW = "flex flex-col gap-x-6 gap-y-1.5 @2xl:flex-row @2xl:items-center";
+const ROW_ACTION_GROUP = "flex shrink-0 flex-wrap items-center gap-1 pl-[1.125rem] @2xl:justify-end @2xl:pl-0";
+// Choix actif d'un filtre ou d'un type : la teinte bleue des puces de `Segmented`.
+const CHOSEN =
+  "border-[color-mix(in_oklch,var(--color-accent-hi)_55%,transparent)] bg-[color-mix(in_oklch,var(--color-accent)_14%,transparent)] text-ink-1";
 
 /**
  * Corpus RÉEL du cours. Les FACETTES sont cliquables (RUN v2) : « Annales » (défaut, avec cases
@@ -72,6 +86,10 @@ const ACTION_BTN =
  */
 export function FileManager({ data, onChanged, reindex }: { data: SourcesResp; onChanged: () => void; reindex: Reindex }) {
   const t = useTranslations("fileManager");
+  const tImport = useTranslations("import");
+  // Consignes et questions d'exemple n'ont pas de libellé de corpus : celui de leur dépôt, pas l'identifiant brut.
+  const facetLabel = (type: string) =>
+    type === "exam_info" ? tImport("examInstructions") : type === "sample_questions" ? tImport("sampleQuestions") : corpusLabel(type, t);
   const { courseId } = useCourse();
   const [facet, setFacet] = useState<string | null>(null); // null = Annales (défaut)
   const [pending, setPending] = useState<Record<string, boolean>>({}); // path → isReference optimiste
@@ -82,6 +100,11 @@ export function FileManager({ data, onChanged, reindex }: { data: SourcesResp; o
   const [classifyError, setClassifyError] = useState<string | null>(null);
   const triggers = useRef(new Map<string, HTMLButtonElement | null>());
   const reindexing = reindex.running;
+  // Téléphone : « Modifier » et « Classer comme support » se déplient sous la ligne (bouton ⋯).
+  const [moreOpen, setMoreOpen] = useState<Set<string>>(new Set());
+  const toggleMore = (path: string) =>
+    setMoreOpen((s) => { const n = new Set(s); if (n.has(path)) n.delete(path); else n.add(path); return n; });
+  const moreId = useId();
 
   // données fraîches (après un vrai refetch, ex. upload/suppression) → on efface les surcharges.
   useEffect(() => {
@@ -177,30 +200,19 @@ export function FileManager({ data, onChanged, reindex }: { data: SourcesResp; o
   const browseRows = facet ? (data.sources ?? []).filter((s) => s.type === facet) : [];
 
   return (
-    <Panel className="overflow-hidden p-0">
-      {classifyError && (
-        <p role="alert" className="border-b border-line px-4 py-2.5 text-[0.82rem] text-danger-hi">
-          {classifyError}
-        </p>
-      )}
-      {removeError && (
-        <p role="alert" className="border-b border-line px-4 py-2.5 text-[0.82rem] text-danger-hi">
-          {t("removeFailed", { error: removeError })}
-        </p>
-      )}
+    <section className="@container flex min-w-0 flex-col gap-4">
+      {classifyError && <StatusLine tone="error">{classifyError}</StatusLine>}
+      {removeError && <StatusLine tone="error">{t("removeFailed", { error: removeError })}</StatusLine>}
       {/* résumé + FACETTES cliquables */}
-      <div className="border-b border-line px-6 py-5">
-        <div className="flex items-center gap-2 text-[0.76rem] text-ink-3">
-          <Layers className="size-3.5" strokeWidth={2} />
-          <span>{t("fileCount", { count: totalFiles })}</span>
-        </div>
+      <div className="flex flex-col gap-3">
+        <h2 className="text-[0.875rem] font-semibold leading-[1.3] text-ink-1">{t("fileCount", { count: totalFiles })}</h2>
         <Segmented
           variant="chips"
-          className="mt-3"
+          size="sm"
           label={t("fileTypes")}
           options={[
             { value: ANNALES, label: t("pastExams"), count: annaleCount },
-            ...nonAnnaleTypes.map((c) => ({ value: c.type, label: corpusLabel(c.type, t), count: c.sources })),
+            ...nonAnnaleTypes.map((c) => ({ value: c.type, label: facetLabel(c.type), count: c.sources })),
           ]}
           value={facet ?? ANNALES}
           onChange={(v) => setFacet(v === ANNALES ? null : v)}
@@ -208,119 +220,108 @@ export function FileManager({ data, onChanged, reindex }: { data: SourcesResp; o
       </div>
 
       {facet === null ? (
-        <>
-          {/* en-tête table annales (desktop) */}
-          <div className="hidden items-center gap-3 border-b border-line px-4 py-2 text-xs font-medium text-ink-4 md:flex">
-            <span className="w-8" />
-            <span className="flex-1">{t("pastExam")}</span>
-            <span className="pr-14 text-right">{t("viewReference")}</span>
+        <div>
+          {/* en-tête du tableau (quand il a la place de ses colonnes) */}
+          <div className="hidden items-center justify-between gap-6 pb-2 text-xs text-ink-3 @2xl:flex">
+            <span>{t("pastExam")}</span>
+            <span>{t("viewReference")}</span>
           </div>
 
-          <div className="divide-y divide-line px-1.5">
-            {data.exams.map((f) => {
-              const ext = extOf(f.path);
-              const Icon = ext === "HTML" || ext === "HTM" ? FileCode2 : FileText;
+          <ul className="border-y border-line">
+            {data.exams.map((f, i) => {
               const isBusy = busy.has(f.path);
               const href = hrefByPath.get(f.path) ?? null;
               return (
-                <div key={f.path} className="flex flex-wrap items-center gap-3 px-4 py-4 transition-colors hover:bg-surface-2/40">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-surface-2/60 text-ink-3">
-                    <Icon className="size-4" strokeWidth={2} />
-                  </span>
-                  {/* Le titre garde 16rem avant que les actions ne passent dessous : sans ça, cinq
-                      boutons le réduisaient à « Final Exam 2024-202… » et l'annale ne se distinguait plus
-                      de son corrigé. */}
-                  <div className="min-w-0 flex-1 basis-64">
-                    <div className="line-clamp-2 break-words text-[0.88rem] text-ink-1" title={f.title}>
-                      {f.title}
-                      {f.year ? <span className="ml-1.5 text-ink-3">· {f.year}</span> : null}
-                    </div>
-                    <div className="text-[0.72rem] text-ink-4">
-                      <span className="font-data">{ext}</span>
-                      {onComputer.has(f.path) && <OnComputerBadge />}
-                      {hrefByPath.has(f.path) && !href && !onComputer.has(f.path) && <TextOnlyBadge />}
-                    </div>
-                  </div>
-
-                  {/* Ouvrir (voir) + Référence + emplacement RÉSERVÉ pour la poubelle → aucun décalage.
-                      Sur mobile, le bloc passe sous le titre au lieu de l'écraser. */}
-                  <div className="ml-auto flex w-full shrink-0 flex-wrap items-center justify-end gap-1.5 sm:w-auto">
-                    {href && <SeeLink href={href} label={f.title} />}
-                    <button
-                      type="button"
-                      ref={triggerRef(f.path)}
-                      onClick={() => openForm({ path: f.path, title: f.title, kind: f.kind === "midterm" ? "midterm" : "final", year: f.year, edit: true })}
-                      disabled={isBusy || reindexing}
-                      aria-label={t("editExamLabelFor", { title: f.title })}
-                      aria-expanded={classifying?.path === f.path}
-                      className={ACTION_BTN}
-                    >
-                      {t("editExamLabel")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => classify(f.path, f.title, { as: "support" })}
-                      disabled={isBusy || reindexing}
-                      aria-label={t("classifyAsSupportFor", { title: f.title })}
-                      className={ACTION_BTN}
-                    >
-                      {t("classifyAsSupport")}
-                    </button>
-                    <RefCheckbox checked={isRef(f)} busy={isBusy} onToggle={() => toggleRef(f)} label={f.title} />
-                    {f.uploaded ? (
+                <li key={f.path} className="border-t border-line py-3 first:border-t-0">
+                  <div className={ROW}>
+                    <FileName
+                      path={f.path}
+                      title={f.title}
+                      year={f.year}
+                      onComputer={onComputer.has(f.path)}
+                      textOnly={hrefByPath.has(f.path) && !href && !onComputer.has(f.path)}
+                    />
+                    {/* Voir + Référence, puis les reclassements ; emplacement RÉSERVÉ pour la poubelle → aucun
+                        décalage. Au téléphone, les reclassements se déplient sous la ligne (⋯), dans l'ordre
+                        du clavier : le bouton qui les ouvre les précède. */}
+                    <div className={ROW_ACTION_GROUP}>
+                      {href && <SeeLink href={href} label={f.title} />}
+                      <RefCheckbox checked={isRef(f)} busy={isBusy} onToggle={() => toggleRef(f)} label={f.title} />
                       <button
                         type="button"
-                        onClick={() => remove(f)}
-                        disabled={isBusy}
-                        aria-label={t("remove", { title: f.title })}
-                        className="grid size-11 shrink-0 place-items-center rounded-full text-ink-3 transition-colors hover:bg-surface-2 hover:text-danger-hi focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-40"
+                        onClick={() => toggleMore(f.path)}
+                        aria-label={t("moreActionsFor", { title: f.title })}
+                        aria-expanded={moreOpen.has(f.path)}
+                        aria-controls={`${moreId}-${i}`}
+                        className={cn(ROW_ACTION, "w-11 justify-center px-0 sm:hidden", moreOpen.has(f.path) && "border-line-strong bg-card text-ink-1")}
                       >
-                        <Trash2 className="size-4" strokeWidth={2} />
+                        <Ellipsis className="size-5" strokeWidth={1.75} aria-hidden="true" />
                       </button>
-                    ) : (
-                      <span className="size-11 shrink-0" aria-hidden="true" />
-                    )}
+                      <div id={`${moreId}-${i}`} className={cn("flex basis-full flex-wrap gap-2 sm:contents", !moreOpen.has(f.path) && "max-sm:hidden")}>
+                        <button
+                          type="button"
+                          ref={triggerRef(f.path)}
+                          onClick={() => openForm({ path: f.path, title: f.title, kind: f.kind === "midterm" ? "midterm" : "final", year: f.year, edit: true })}
+                          disabled={isBusy || reindexing}
+                          aria-label={t("editExamLabelFor", { title: f.title })}
+                          aria-expanded={classifying?.path === f.path}
+                          className={ROW_ACTION}
+                        >
+                          {t("editExamLabel")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => classify(f.path, f.title, { as: "support" })}
+                          disabled={isBusy || reindexing}
+                          aria-label={t("classifyAsSupportFor", { title: f.title })}
+                          className={ROW_ACTION}
+                        >
+                          {t("classifyAsSupport")}
+                        </button>
+                      </div>
+                      {f.uploaded ? (
+                        <button
+                          type="button"
+                          onClick={() => remove(f)}
+                          disabled={isBusy}
+                          aria-label={t("remove", { title: f.title })}
+                          className={cn(ROW_ACTION, "w-8 justify-center px-0 text-ink-3 hover:text-danger-hi pointer-coarse:w-11")}
+                        >
+                          <Trash2 className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <span className="size-8 shrink-0 pointer-coarse:size-11" aria-hidden="true" />
+                      )}
+                    </div>
                   </div>
                   {formFor(f.path, f.title)}
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
 
-          <div className="flex items-center gap-2 border-t border-line px-4 py-2.5 text-[0.78rem] text-ink-3">
+          <p className="pt-2.5 text-[0.8125rem] leading-normal text-ink-3">
             {t("referenceCount", { count: refCount })}
-          </div>
-        </>
+          </p>
+        </div>
+      ) : browseRows.length === 0 ? (
+        <p className="border-y border-line py-8 text-center text-[0.875rem] text-ink-3">{t("empty")}</p>
       ) : (
         // Vue « browse » d'un type de corpus : chaque item ouvrable via « Voir ».
-        <div className="divide-y divide-line px-1.5">
-          {browseRows.length === 0 ? (
-            <p className="px-4 py-8 text-center text-[0.85rem] text-ink-3">{t("empty")}</p>
-          ) : (
-            browseRows.map((s) => {
-              const ext = extOf(s.path);
-              const Icon = ext === "HTML" || ext === "HTM" ? FileCode2 : FileText;
-              const isBusy = busy.has(s.path);
-              return (
-                <div key={s.path} className="flex flex-wrap items-center gap-3 px-4 py-4 transition-colors hover:bg-surface-2/40">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-surface-2/60 text-ink-3">
-                    <Icon className="size-4" strokeWidth={2} />
-                  </span>
-                  {/* Le titre garde 16rem avant que les actions ne passent dessous : sans ça, cinq
-                      boutons le réduisaient à « Final Exam 2024-202… » et l'annale ne se distinguait plus
-                      de son corrigé. */}
-                  <div className="min-w-0 flex-1 basis-64">
-                    <div className="line-clamp-2 break-words text-[0.88rem] text-ink-1" title={s.title}>
-                      {s.title}
-                      {s.year ? <span className="ml-1.5 text-ink-3">· {s.year}</span> : null}
-                    </div>
-                    <div className="text-[0.72rem] text-ink-4">
-                      <span className="font-data">{ext}</span>
-                      {onComputer.has(s.path) && <OnComputerBadge />}
-                      {!s.href && !onComputer.has(s.path) && <TextOnlyBadge />}
-                    </div>
-                  </div>
-                  <div className="ml-auto flex w-full shrink-0 flex-wrap items-center justify-end gap-1.5 sm:w-auto">
+        <ul className="border-y border-line">
+          {browseRows.map((s) => {
+            const isBusy = busy.has(s.path);
+            return (
+              <li key={s.path} className="border-t border-line py-3 first:border-t-0">
+                <div className={ROW}>
+                  <FileName
+                    path={s.path}
+                    title={s.title}
+                    year={s.year}
+                    onComputer={onComputer.has(s.path)}
+                    textOnly={!s.href && !onComputer.has(s.path)}
+                  />
+                  <div className={ROW_ACTION_GROUP}>
                     {s.href && <SeeLink href={s.href} label={s.title} />}
                     <button
                       type="button"
@@ -329,19 +330,49 @@ export function FileManager({ data, onChanged, reindex }: { data: SourcesResp; o
                       disabled={isBusy || reindexing}
                       aria-label={t("classifyAsExamFor", { title: s.title })}
                       aria-expanded={classifying?.path === s.path}
-                      className={ACTION_BTN}
+                      className={ROW_ACTION}
                     >
                       {t("classifyAsExam")}
                     </button>
                   </div>
-                  {formFor(s.path, s.title)}
                 </div>
-              );
-            })
-          )}
-        </div>
+                {formFor(s.path, s.title)}
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </Panel>
+    </section>
+  );
+}
+
+/**
+ * Le nom d'un fichier du corpus, dit lisiblement (lib/ux/file-name : sans code du cours ni tirets
+ * bas) ; le nom exact reste en `title`. Il n'est jamais rogné : sans ça, « Final Exam 2024-202… »
+ * ne se distinguait plus de son corrigé (e2e « états sans issue »). Année et extension sont des données.
+ */
+function FileName({ path, title, year, onComputer, textOnly }: {
+  path: string; title: string; year: number | null; onComputer: boolean; textOnly: boolean;
+}) {
+  const ext = extOf(path);
+  const Icon = ext === "HTML" || ext === "HTM" ? FileCode2 : FileText;
+  const { course } = useCourse();
+  const name = readableName(title, { courseCode: course?.code, year });
+  return (
+    <div className="flex min-w-0 flex-1 gap-2.5">
+      <Icon className="mt-[0.1875rem] size-4 shrink-0 text-ink-3" strokeWidth={1.75} aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="text-[0.875rem] font-medium leading-[1.4] text-ink-1 [overflow-wrap:anywhere]" title={title}>
+          {name}
+          {year ? <span className="ml-2 font-data text-[0.8125rem] font-normal text-ink-3">{year}</span> : null}
+        </p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-3">
+          <span className="font-data text-[0.8rem]">{ext}</span>
+          {onComputer && <OnComputerBadge />}
+          {textOnly && <TextOnlyBadge />}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -349,15 +380,9 @@ export function FileManager({ data, onChanged, reindex }: { data: SourcesResp; o
 function SeeLink({ href, label }: { href: string; label: string }) {
   const t = useTranslations("fileManager");
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={t("viewNewTab", { title: label })}
-      className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md border border-line bg-surface-2/40 px-2.5 text-[0.78rem] font-medium text-ink-2 transition-colors hover:border-[color-mix(in_oklch,var(--color-accent)_40%,transparent)] hover:text-accent-hi focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
-    >
+    <a href={href} target="_blank" rel="noopener noreferrer" aria-label={t("viewNewTab", { title: label })} className={ROW_ACTION}>
       {t("view")}
-      <ArrowUpRight className="size-3.5" strokeWidth={2.25} />
+      <ArrowUpRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
     </a>
   );
 }
@@ -366,13 +391,13 @@ function SeeLink({ href, label }: { href: string; label: string }) {
 function TextOnlyBadge() {
   const t = useTranslations("fileManager");
   return (
-    <span title={t("textOnlyTitle")} className="ml-2 inline-flex items-center rounded-md border border-line px-1.5 py-px text-[0.68rem] text-ink-3">
-      {t("textOnly")}
+    <span title={t("textOnlyTitle")} className="inline-flex">
+      <Badge size="xs">{t("textOnly")}</Badge>
     </span>
   );
 }
 
-/** Case à cocher accessible « annale de référence ». */
+/** Case à cocher accessible « annale de référence » : cochée, elle est en bleu (elle fixe le format). */
 function RefCheckbox({ checked, busy, onToggle, label }: { checked: boolean; busy: boolean; onToggle: () => void; label: string }) {
   const t = useTranslations("fileManager");
   return (
@@ -383,17 +408,14 @@ function RefCheckbox({ checked, busy, onToggle, label }: { checked: boolean; bus
       aria-label={t("useAsReference", { title: label })}
       disabled={busy}
       onClick={onToggle}
-      className={cn(
-        "inline-flex min-h-11 items-center gap-2 rounded-md border px-2.5 text-[0.78rem] font-medium transition-colors",
-        "focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2 disabled:opacity-50",
-        checked
-          ? "border-[color-mix(in_oklch,var(--color-accent)_45%,transparent)] bg-[color-mix(in_oklch,var(--color-accent)_16%,transparent)] text-accent-hi"
-          : "border-line bg-surface-2/40 text-ink-3 hover:text-ink-1"
-      )}
+      className={cn(ROW_ACTION, "gap-2", checked ? "text-accent-hi hover:text-accent-hi" : "text-ink-3")}
     >
       <span
         aria-hidden="true"
-        className={cn("grid size-4 place-items-center rounded-[5px] border transition-colors", checked ? "border-transparent bg-accent-deep text-white" : "border-line-strong bg-surface-1")}
+        className={cn(
+          "grid size-4 place-items-center rounded-xs border transition-colors duration-quick",
+          checked ? "border-accent bg-accent text-white" : "border-line-strong"
+        )}
       >
         {checked && <Check className="size-3" strokeWidth={3} />}
       </span>
@@ -406,7 +428,7 @@ function RefCheckbox({ checked, busy, onToggle, label }: { checked: boolean; bus
  * Type d'épreuve et année d'une annale, en ligne sous le fichier. Le focus entre sur le type
  * choisi à l'ouverture ; Échap ou « Annuler » ferme et rend le focus au bouton d'origine.
  */
-function ClassifyForm({ initial, busy, onCancel, onSubmit }: {
+export function ClassifyForm({ initial, busy, onCancel, onSubmit }: {
   initial: Classifying;
   busy: boolean;
   onCancel: () => void;
@@ -423,7 +445,7 @@ function ClassifyForm({ initial, busy, onCancel, onSubmit }: {
 
   return (
     <form
-      className="flex w-full flex-wrap items-end gap-3 rounded-md border border-line bg-surface-2/40 px-3 py-3"
+      className="mt-3 flex flex-wrap items-end gap-x-5 gap-y-3 rounded-sm border border-line bg-wash px-3 py-3"
       aria-label={t(initial.edit ? "editExamLabelFor" : "classifyAsExamFor", { title: initial.title })}
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onCancel(); } }}
       onSubmit={(e) => {
@@ -431,51 +453,52 @@ function ClassifyForm({ initial, busy, onCancel, onSubmit }: {
         onSubmit(kind, year.trim() ? Number(year) : null);
       }}
     >
-      <fieldset className="flex items-center gap-1.5">
-        <legend className="mb-1 text-[0.72rem] text-ink-3">{t("examKind")}</legend>
-        {(["final", "midterm"] as const).map((k) => (
-          <label
-            key={k}
-            className={cn(
-              "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-[0.8rem] font-medium",
-              "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent has-[:focus-visible]:outline-offset-2",
-              kind === k ? "border-accent text-accent-hi" : "border-line text-ink-2",
-            )}
-          >
-            <input
-              ref={kind === k ? first : undefined}
-              type="radio"
-              name={`${id}-kind`}
-              value={k}
-              checked={kind === k}
-              onChange={() => setKind(k)}
-              className="size-4 accent-[var(--color-accent)]"
-            />
-            {t(k === "final" ? "kindFinal" : "kindMidterm")}
-          </label>
-        ))}
+      <fieldset className="min-w-0">
+        <legend className="mb-1.5 text-[0.8125rem] font-medium text-ink-1">{t("examKind")}</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {(["final", "midterm"] as const).map((k) => (
+            <label
+              key={k}
+              className={cn(
+                "inline-flex h-10 cursor-pointer items-center gap-2 rounded-xs border px-3 text-[0.8125rem] font-medium transition-colors duration-quick pointer-coarse:h-11",
+                "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent-hi",
+                kind === k ? CHOSEN : "border-line-strong text-ink-2 hover:text-ink-1",
+              )}
+            >
+              <input
+                ref={kind === k ? first : undefined}
+                type="radio"
+                name={`${id}-kind`}
+                value={k}
+                checked={kind === k}
+                onChange={() => setKind(k)}
+                className="size-4 accent-[var(--color-accent)] focus-visible:outline-none"
+              />
+              {t(k === "final" ? "kindFinal" : "kindMidterm")}
+            </label>
+          ))}
+        </div>
       </fieldset>
-      <div className="flex flex-col">
-        <label htmlFor={`${id}-year`} className="mb-1 text-[0.72rem] text-ink-3">
-          {t("examYear")} <span className="text-ink-4">({t("examYearHint")})</span>
-        </label>
-        <input
-          id={`${id}-year`}
-          type="number"
-          inputMode="numeric"
-          min={1950}
-          max={maxYear}
-          step={1}
-          value={year}
-          onChange={(e) => setYear(e.target.value)}
-          className="min-h-11 w-28 rounded-lg border border-line-strong bg-surface-2/40 px-3 font-data text-[0.85rem] text-ink-1 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
-        />
-      </div>
-      <div className="ml-auto flex items-center gap-1.5">
-        <Button type="button" variant="ghost" onClick={onCancel}>
+      <Field label={`${t("examYear")} (${t("examYearHint")})`}>
+        {(control) => (
+          <Input
+            {...control}
+            type="number"
+            inputMode="numeric"
+            min={1950}
+            max={maxYear}
+            step={1}
+            value={year}
+            onChange={(e) => setYear(e.target.value)}
+            className="w-28 font-data"
+          />
+        )}
+      </Field>
+      <div className="ml-auto flex items-center gap-2">
+        <Button type="button" variant="ghost" size="sm" className="h-10" onClick={onCancel}>
           {t("cancel")}
         </Button>
-        <Button type="submit" variant="primary" loading={busy}>
+        <Button type="submit" variant="secondary" size="sm" className="h-10" loading={busy}>
           {t(initial.edit ? "saveLabel" : "classifyAsExam")}
         </Button>
       </div>

@@ -6,6 +6,8 @@ import { ArrowRight } from "lucide-react";
 import { useTranslations } from "use-intl/react";
 import { CortexMark, MARK_NODE } from "@/components/shell/CortexMark";
 import { Wordmark } from "@/components/shell/Logo";
+import { Button } from "@/components/ui/Button";
+import { ProgressBar } from "@/components/ui/primitives";
 import s from "./intro.module.css";
 
 type Screen = "welcome" | "choose" | "connect";
@@ -90,14 +92,14 @@ export function IntroFlow({ name, mcpUrl, links }: {
 
   const top = (
     <div className={s.wtop}>
-      <Wordmark markSize={24} textSize="20px" />
-      <button type="button" className={s.ghost} onClick={skip} disabled={leaving}>{t("skip")}</button>
+      <Wordmark markSize={26} textSize="1.2rem" />
+      <Button type="button" variant="ghost" size="sm" className="-mr-3" onClick={skip} disabled={leaving}>{t("skip")}</Button>
     </div>
   );
-  const stepLabel = <span className={s.srOnly}>{t("step", { current, total })}</span>;
+  const stepLabel = <span className="sr-only">{t("step", { current, total })}</span>;
   const orApp = (key: "orApp" | "orAppShort") => (
     <span className={s.alt}>
-      {t.rich(key, { link: (c) => <button type="button" className={s.linkBtn} onClick={startInApp} disabled={leaving}>{c}</button> })}
+      {t.rich(key, { link: (c) => <button type="button" className={`lnk ${s.linkBtn}`} onClick={startInApp} disabled={leaving}>{c}</button> })}
     </span>
   );
 
@@ -117,11 +119,11 @@ export function IntroFlow({ name, mcpUrl, links }: {
             {name ? <>{t("hello", { name })}<span className={s.l2}>{t("welcome")}</span></> : t("welcome")}
             {stepLabel}
           </h1>
-          <p>{t("lead")}</p>
-          <button type="button" className={s.btn} onClick={next} disabled={leaving}>
+          <p className={s.lead}>{t("lead")}</p>
+          <Button type="button" variant="primary" size="lg" className={s.start} onClick={next} disabled={leaving}>
             {t("start")}
-            <ArrowRight className="size-4" strokeWidth={2.5} aria-hidden="true" />
-          </button>
+            <ArrowRight className="size-4" strokeWidth={2} aria-hidden="true" />
+          </Button>
           <div className={s.esc}>{t.rich("escHint", { kbd: (c) => <kbd>{c}</kbd> })}</div>
         </div>
       </section>
@@ -140,7 +142,7 @@ export function IntroFlow({ name, mcpUrl, links }: {
     body = (
       <section className={`${s.screen} ${s.e2}`} aria-labelledby="intro-title">
         {top}
-        <h2 id="intro-title" ref={headingRef} tabIndex={-1} className={s.heading}>{t("connectTitle")}{stepLabel}</h2>
+        <h2 id="intro-title" ref={headingRef} tabIndex={-1} className={`${s.heading} ${s.title}`}>{t("connectTitle")}{stepLabel}</h2>
         <p className={s.sub}>{t("connectSub")}</p>
         <ConnectCard
           initial={assistant}
@@ -183,7 +185,7 @@ function DemoScreen({ top, heading, onPick, orApp, leaving }: {
   const [phase, setPhase] = useState<DemoPhase>("typing");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusFirst = useRef(false);
-  const firstCta = useRef<HTMLButtonElement>(null);
+  const ctas = useRef<HTMLDivElement>(null);
 
   const finish = useCallback((withFocus: boolean) => {
     if (timer.current) clearTimeout(timer.current);
@@ -229,7 +231,7 @@ function DemoScreen({ top, heading, onPick, orApp, leaving }: {
   }, [phase, finish]);
 
   useEffect(() => {
-    if (phase === "done" && focusFirst.current) firstCta.current?.focus();
+    if (phase === "done" && focusFirst.current) ctas.current?.querySelector("button")?.focus();
   }, [phase]);
 
   const done = phase === "done";
@@ -243,22 +245,27 @@ function DemoScreen({ top, heading, onPick, orApp, leaving }: {
       {top}
       <div className={s.stage} data-done={done ? "" : undefined}>
         {heading}
-        <p className={s.srOnly}>{t("demoSr", { prompt })}</p>
+        <p className="sr-only">{t("demoSr", { prompt })}</p>
         <p className={s.prompt} aria-hidden="true">
           {prompt.slice(0, typed)}
           {!answered && <span className={s.cur} />}
+          {typed < prompt.length && <span className={s.rest}>{prompt.slice(typed)}</span>}
         </p>
+        {/* Ce que l'app montre pendant une génération : la marque qui tourne, l'étape, la barre bleue. */}
         <div className={`${s.res} ${phase !== "typing" ? s.on : ""}`} aria-hidden="true">
-          <CortexMark size={22} spinning={phase === "reading"} />
-          <span>{answered ? t.rich("demoReady", { b: (c) => <b>{c}</b> }) : t("demoReading")}</span>
+          <div className={s.resLine}>
+            <CortexMark size={22} spinning={phase === "reading"} className="shrink-0" />
+            <span>{answered ? t.rich("demoReady", { b: (c) => <b>{c}</b> }) : t("demoReading")}</span>
+          </div>
+          <ProgressBar value={answered ? 1 : phase === "reading" ? 0.7 : 0} />
         </div>
-        <div className={s.ctas} inert={!done}>
-          <button ref={firstCta} type="button" className={s.btn} onClick={() => onPick("claude")} disabled={leaving}>
+        <div ref={ctas} className={s.ctas} inert={!done}>
+          <Button type="button" variant="primary" size="lg" onClick={() => onPick("claude")} disabled={leaving}>
             {t("connectClaude")}
-          </button>
-          <button type="button" className={s.btn2} onClick={() => onPick("chatgpt")} disabled={leaving}>
+          </Button>
+          <Button type="button" size="lg" onClick={() => onPick("chatgpt")} disabled={leaving}>
             {t("connectChatgpt")}
-          </button>
+          </Button>
         </div>
         <div className={s.who} inert={!done}>{orApp}</div>
       </div>
@@ -325,10 +332,10 @@ function ConnectCard({ initial, url, links, leaving, onConnected, orApp }: {
     tabRefs.current[nextId]?.focus();
   };
 
-  const link = (c: ReactNode) => <a href={links[assistant]} target="_blank" rel="noopener noreferrer">{c}</a>;
+  const link = (c: ReactNode) => <a href={links[assistant]} target="_blank" rel="noopener noreferrer" className="lnk">{c}</a>;
 
   return (
-    <div className={`${s.opt} ${s.main} ${s.connect}`}>
+    <div className={s.connect}>
       <div className={s.tabs} role="tablist" aria-label={t("assistantTabs")}>
         {assistants.map((a) => (
           <button
@@ -354,11 +361,11 @@ function ConnectCard({ initial, url, links, leaving, onConnected, orApp }: {
           <li>{t(assistant === "claude" ? "step2" : "chatgpt2")}</li>
         </ol>
         <div className={s.url}>
-          <span id="intro-mcp-url" aria-label={t("addressLabel")}>{url}</span>
-          <button type="button" className={s.copy} onClick={() => void copy()}>
+          <span id="intro-mcp-url" aria-label={t("addressLabel")} className={s.address}>{url}</span>
+          <Button type="button" size="sm" className="min-w-[4.75rem]" onClick={() => void copy()}>
             {copyState === "done" ? t("copied") : t("copy")}
-          </button>
-          <span className={s.srOnly} aria-live="polite">{copyState === "done" ? t("copied") : copyState === "manual" ? t("copyManual") : ""}</span>
+          </Button>
+          <span className="sr-only" aria-live="polite">{copyState === "done" ? t("copied") : copyState === "manual" ? t("copyManual") : ""}</span>
         </div>
         <ol className={s.steps} start={3}>
           <li>{t("step3")}</li>
@@ -366,17 +373,17 @@ function ConnectCard({ initial, url, links, leaving, onConnected, orApp }: {
         {assistant === "chatgpt" && <p className={s.note}>{t("chatgptNote")}</p>}
       </div>
       <div className={s.foot}>
-        <button type="button" className={s.btn} onClick={() => void verify()} disabled={leaving || check === "checking"}>
+        <Button type="button" variant="primary" size="lg" onClick={() => void verify()} disabled={leaving || check === "checking"}>
           {check === "checking" ? t("checking") : t("done")}
-          <ArrowRight className="size-4" strokeWidth={2.5} aria-hidden="true" />
-        </button>
+          <ArrowRight className="size-4" strokeWidth={2} aria-hidden="true" />
+        </Button>
         {orApp}
       </div>
       <p className={s.status} role="status">
         {check === "missing" ? t("notYet") : check === "failed" ? t("checkFailed") : ""}
       </p>
       {(check === "missing" || check === "failed") && (
-        <button type="button" className={s.btn2} onClick={onConnected} disabled={leaving}>{t("continueAnyway")}</button>
+        <Button type="button" onClick={onConnected} disabled={leaving}>{t("continueAnyway")}</Button>
       )}
     </div>
   );

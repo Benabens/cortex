@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { CortexMark } from "@/components/shell/CortexMark";
 
 /** Suit une analyse en cours : dès qu'elle n'est plus « running », la page se recharge côté serveur. */
 export function RunPoller({ id }: { id: string }) {
@@ -18,10 +19,6 @@ export function RunPoller({ id }: { id: string }) {
     timer = setTimeout(tick, 2000);
     return () => { stop = true; clearTimeout(timer); };
   }, [id, router]);
-  return (
-    <div aria-hidden className="mx-auto flex w-40 flex-col gap-2">
-      <div className="h-2 animate-pulse rounded-full motion-reduce:animate-none" style={{ background: "var(--bare-line)" }} />
-      <div className="mx-auto h-2 w-3/4 animate-pulse rounded-full motion-reduce:animate-none" style={{ background: "var(--bare-line)" }} />
-    </div>
-  );
+  // Le signe « ça travaille » de l'app : la marque qui tourne (fixe si l'on a demandé moins de mouvement).
+  return <CortexMark size={28} spinning />;
 }

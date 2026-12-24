@@ -1,22 +1,27 @@
 "use client";
 
+import { useState } from "react";
+import { TriangleAlert } from "lucide-react";
+import { useTranslations } from "use-intl/react";
 import { ExamFrame } from "./ExamFrame";
-
-import { useState, type CSSProperties } from "react";
+import { ChoiceOption, ExamProgress, PointsBadge, ScoreSummary } from "./ExamPieces";
+import styles from "./exam.module.css";
 import { OpenResponse } from "@/components/exam/OpenResponse";
 import { ReportButton } from "@/components/exam/ReportButton";
+import { Button } from "@/components/ui/Button";
+import { Alert } from "@/components/ui/Notice";
 import { MathText } from "@/components/ui/MathText";
-import { useReducedMotion } from "@/lib/ux/hooks";
+import { Textarea } from "@/components/ui/primitives";
 import type {
   BlockExamView,
   PartGrade,
   PartKind,
   PartView,
 } from "@/lib/blocks";
-import { useTranslations } from "use-intl/react";
 import { useFmt } from "@/lib/i18n/use-fmt";
-import { useCourse } from "@/lib/ux/api";
 import { sectionLabel } from "@/lib/section-label";
+import { useCourse } from "@/lib/ux/api";
+import { useReducedMotion } from "@/lib/ux/hooks";
 
 type Graded = {
   score: number;
@@ -30,18 +35,6 @@ const KIND_LABEL: Record<PartKind, "kindScq" | "kindShort" | "kindCode"> = {
   scq: "kindScq",
   short: "kindShort",
   code_output: "kindCode",
-};
-const codeStyle: CSSProperties = {
-  fontFamily: "var(--font-mono)",
-  fontSize: 12.5,
-  background: "var(--surface-inset)",
-  border: "1px solid var(--line)",
-  borderRadius: 8,
-  padding: "10px 12px",
-  overflowX: "auto",
-  whiteSpace: "pre",
-  color: "var(--ink)",
-  margin: "8px 0",
 };
 
 /** Texte du scénario : paragraphes, blocs ```…``` en code. */
@@ -61,20 +54,11 @@ function Rich({ text, language }: { text: string; language?: string }) {
         .filter((c) => c.body.trim())
         .map((c, i) =>
           c.code ? (
-            <pre key={i} style={codeStyle} lang={language}>
+            <pre key={i} className={styles.code} lang={language}>
               {c.body}
             </pre>
           ) : (
-            <p
-              key={i}
-              lang={language}
-              className="text-[14px]"
-              style={{
-                color: "var(--ink)",
-                whiteSpace: "pre-wrap",
-                margin: "6px 0",
-              }}
-            >
+            <p key={i} lang={language} className={styles.para}>
               <MathText text={c.body.trim()} />
             </p>
           ),
@@ -148,128 +132,53 @@ export function BlockExam({
     const det = detailFor(p.id);
     const given = answers[p.id];
     return (
-      <div
-        key={p.id}
-        className="mt-4"
-        style={{
-          borderTop: k ? "1px solid var(--line)" : undefined,
-          paddingTop: k ? 14 : 0,
-        }}
-      >
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <span className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
-            ({LETTER[k].toLowerCase()}) · {t(KIND_LABEL[p.kind])} ·{" "}
-            {t("points", { points: p.points })}
+      <div key={p.id} className={styles.part}>
+        <div className={styles.partHead}>
+          <span>
+            <span className={styles.partLetter}>({LETTER[k].toLowerCase()})</span>
+            {t(KIND_LABEL[p.kind])} · {t("points", { points: p.points })}
           </span>
           {det && det.ok !== null && (
-            <span className={`tag ${det.ok ? "tag-green" : "tag-red"}`}>
-              {f.number(det.points)} / {f.number(det.max)}
-              {det.ok ? " ✓" : ""}
-            </span>
+            <PointsBadge points={det.points} max={det.max} state={det.ok ? "ok" : "ko"} />
           )}
         </div>
-        <div
-          className="text-[14px] mb-2"
-          lang={language}
-          style={{ color: "var(--ink)", whiteSpace: "pre-wrap" }}
-        >
+        <div className={styles.prompt} lang={language}>
           <MathText text={p.prompt} />
         </div>
         {p.kind === "scq" && (
-          <div className="flex flex-col gap-1.5">
+          <div className={styles.options}>
             {p.options.map((o, i) => {
               const picked = given === i;
               const isCorrect = det && det.correct === i;
               const wrongPick = det && picked && !isCorrect;
-              const bg = det
-                ? isCorrect
-                  ? "var(--green-wash)"
-                  : wrongPick
-                    ? "var(--red-wash)"
-                    : "var(--surface-inset)"
-                : picked
-                  ? "var(--accent-wash)"
-                  : "var(--surface-inset)";
-              const bd = det
-                ? isCorrect
-                  ? "var(--green)"
-                  : wrongPick
-                    ? "var(--red)"
-                    : "var(--line)"
-                : picked
-                  ? "var(--accent-line)"
-                  : "var(--line)";
               return (
-                <button
+                <ChoiceOption
                   key={i}
-                  onClick={() =>
+                  letter={LETTER[i]}
+                  text={o}
+                  picked={picked}
+                  verdict={det ? (isCorrect ? "right" : wrongPick ? "wrong" : "idle") : undefined}
+                  language={language}
+                  disabled={!!graded}
+                  onSelect={() =>
                     !graded && setAnswers((a) => ({ ...a, [p.id]: i }))
                   }
-                  disabled={!!graded}
-                  aria-pressed={picked}
-                  className="inset"
-                  style={{
-                    display: "flex",
-                    gap: 10,
-                    alignItems: "flex-start",
-                    padding: "9px 12px",
-                    textAlign: "left",
-                    background: bg,
-                    border: `1px solid ${bd}`,
-                    cursor: graded ? "default" : "pointer",
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 22,
-                      height: 22,
-                      flex: "none",
-                      borderRadius: 999,
-                      border: `1.5px solid ${bd}`,
-                      display: "grid",
-                      placeItems: "center",
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: "var(--ink-2)",
-                    }}
-                  >
-                    {LETTER[i]}
-                  </span>
-                  <span
-                    lang={language}
-                    style={{ fontSize: 13.5, color: "var(--ink)", flex: 1 }}
-                  >
-                    <MathText text={o} />
-                  </span>
-                  {isCorrect && (
-                    <span style={{ color: "var(--green-ink)", fontSize: 13 }}>
-                      ✓
-                    </span>
-                  )}
-                  {wrongPick && (
-                    <span style={{ color: "var(--red-ink)" }}>✗</span>
-                  )}
-                </button>
+                />
               );
             })}
           </div>
         )}
         {p.kind === "code_output" && (
           <>
-            <pre style={codeStyle} lang={language}>{p.code}</pre>
-            <label
-              className="mb-1 block text-[12.5px]"
-              style={{ color: "var(--ink-2)" }}
-              htmlFor={`out-${p.id}`}
-            >
+            <pre className={styles.code} lang={language}>{p.code}</pre>
+            <label className={styles.fieldLabel} htmlFor={`out-${p.id}`}>
               {t("outputLabel")}
             </label>
-            <textarea
+            <Textarea
               id={`out-${p.id}`}
-              className="textarea w-full"
+              className="font-mono pointer-coarse:text-[1rem]"
               rows={3}
               readOnly={!!graded}
-              style={{ fontFamily: "var(--font-mono)", fontSize: 12.5 }}
               value={typeof given === "string" ? given : ""}
               onChange={(e) =>
                 setAnswers((a) => ({ ...a, [p.id]: e.target.value }))
@@ -277,12 +186,9 @@ export function BlockExam({
               placeholder={t("outputPlaceholder")}
             />
             {det && !det.ok && (
-              <div
-                className="mt-2 text-[12.5px]"
-                style={{ color: "var(--ink-2)" }}
-              >
-                <strong style={{ color: "var(--ink)" }}>{t("exactOutput")}</strong>
-                <pre style={codeStyle} lang={language}>{det.answer}</pre>
+              <div className={styles.exact}>
+                <strong>{t("exactOutput")}</strong>
+                <pre className={styles.code} lang={language}>{det.answer}</pre>
               </div>
             )}
           </>
@@ -310,8 +216,8 @@ export function BlockExam({
           />
         )}
         {det && det.explanation && (
-          <p className="mt-2 text-[12.5px]" style={{ color: "var(--ink-2)", whiteSpace: "pre-line" }}>
-            <strong style={{ color: "var(--ink)" }}>{t("why")}</strong>{" "}
+          <p className={styles.why}>
+            <strong>{t("why")}</strong>{" "}
             <span lang={language}><MathText text={det.explanation} /></span>
           </p>
         )}
@@ -325,6 +231,8 @@ export function BlockExam({
     );
   };
 
+  const answeredText = t("answered", { answered, total: autoParts.length });
+
   return (
     <ExamFrame
       id={exam.id}
@@ -332,127 +240,78 @@ export function BlockExam({
       pdf={exam.pdf}
       solutions={exam.solutions}
       qs={qs}
-
     >
       {exam.requested > exam.blocks.length && (
-        <div
-          role="note"
-          className="card card-pad mb-4 text-[13.5px]"
-          style={{ color: "var(--warn-ink)" }}
-        >
-          {t("incomplete", {
-            count: exam.blocks.length,
-            requested: exam.requested,
-            points: exam.blocks.reduce((s, b) => s + b.points, 0),
-            missing: exam.missing.length,
-            sections: exam.missing.join(", "),
-          })}
+        <div role="note" className={styles.note}>
+          <TriangleAlert strokeWidth={1.75} aria-hidden="true" />
+          <p>
+            {t("incomplete", {
+              count: exam.blocks.length,
+              requested: exam.requested,
+              points: exam.blocks.reduce((s, b) => s + b.points, 0),
+              missing: exam.missing.length,
+              sections: exam.missing.join(", "),
+            })}
+          </p>
         </div>
       )}
 
-      {err && (
-        <div
-          role="alert"
-          className="card card-pad mb-4"
-          style={{ color: "var(--red-ink)" }}
-        >
-          {err}
-        </div>
-      )}
+      {err && <Alert className="mb-4">{err}</Alert>}
 
       {graded && (
-        <div
-          className="card card-pad mb-6 rise"
-          style={{
-            borderColor: "var(--accent-line)",
-            boxShadow: "var(--shadow-accent)",
-          }}
-        >
-          <div className="flex items-center gap-4">
-            <div
-              className="ring"
-              style={
-                {
-                  "--val": graded.total
-                    ? Math.round((graded.score / graded.total) * 100)
-                    : 0,
-                  "--c": "var(--accent)",
-                } as CSSProperties
-              }
-            >
-              <span>
-                {graded.total
-                  ? Math.round((graded.score / graded.total) * 100)
-                  : 0}
-                %
-              </span>
-            </div>
-            <div>
-              <div className="stat-value">
-                {f.number(graded.score)} / {f.number(graded.total)}
-              </div>
-              <div className="stat-label">
-                {t("scoreLabel", {
-                  short: shortScore.total ? `${f.number(shortScore.earned)} / ${f.number(shortScore.total)}` : "none",
-                  pending: graded.pending > shortScore.total ? f.number(graded.pending - shortScore.total) : "none",
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
+        <ScoreSummary
+          score={graded.score}
+          total={graded.total}
+          hint={t("scoreLabel", {
+            short: shortScore.total ? `${f.number(shortScore.earned)} / ${f.number(shortScore.total)}` : "none",
+            pending: graded.pending > shortScore.total ? f.number(graded.pending - shortScore.total) : "none",
+          })}
+        />
       )}
+      {!graded && <ExamProgress answered={answered} total={autoParts.length} text={answeredText} />}
 
-      <div className="flex flex-col gap-4">
-        {exam.blocks.map((b, i) => (
-          <section key={b.id} id={`block-${b.id}`} className="card card-pad">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
-                {t("question", { number: i + 1 })}
-                {sectionLabel(b.section) ? <> · <span lang={language}>{sectionLabel(b.section)}</span></> : ""}
-              </span>
-              <span
-                className="text-[12.5px] font-data"
-                style={{ color: "var(--ink-2)" }}
-              >
-                {t("points", { points: b.points })}
-              </span>
-            </div>
-            {sectionLabel(b.title) && (
-            <h2
-              className="text-[16px] font-semibold mb-1"
-              lang={language}
-              style={{ color: "var(--ink)" }}
-            >
-              {sectionLabel(b.title)}
-            </h2>
-            )}
-            <Rich text={b.scenario} language={language} />
-            {b.parts.map(renderPart)}
-          </section>
-        ))}
+      <div className={styles.questions}>
+        {exam.blocks.map((b, i) => {
+          const section = sectionLabel(b.section);
+          const title = sectionLabel(b.title);
+          return (
+            <section key={b.id} id={`block-${b.id}`} className={styles.question}>
+              <div className={styles.qHead}>
+                <div className="min-w-0">
+                  <h2 className={styles.qLabel}>
+                    {t("question", { number: i + 1 })}
+                    {exam.blocks.length > 1 && (
+                      <span className={styles.qTotal}> / {f.number(exam.blocks.length)}</span>
+                    )}
+                  </h2>
+                  {section && <p className={styles.qMeta} lang={language}>{section}</p>}
+                </div>
+                <span className={styles.qPoints}>{t("points", { points: b.points })}</span>
+              </div>
+              {title && (
+                <h3 className={styles.blockTitle} lang={language}>
+                  {title}
+                </h3>
+              )}
+              <Rich text={b.scenario} language={language} />
+              {b.parts.map(renderPart)}
+            </section>
+          );
+        })}
       </div>
 
       {!graded ? (
-        <div
-          id="exam-submit"
-          className="mt-6 flex flex-wrap items-center gap-3"
-        >
-          <button
-            className="btn btn-primary btn-lg"
-            onClick={submit}
-            disabled={busy || answered === 0}
-          >
+        <div id="exam-submit" className={styles.submit}>
+          <Button variant="primary" size="lg" onClick={submit} disabled={busy || answered === 0} loading={busy}>
             {busy ? t("correcting") : t("correct")}
-          </button>
-          <span className="text-[12.5px]" style={{ color: "var(--ink-3)" }}>
-            {t("answered", { answered, total: autoParts.length })}
-          </span>
+          </Button>
+          <span>{answeredText}</span>
         </div>
       ) : (
-        <div id="exam-submit" className="mt-6">
-          <a href={`/examens${qs}`} className="btn btn-ghost">
+        <div id="exam-submit" className={styles.submit}>
+          <Button variant="ghost" href={`/examens${qs}`}>
             {t("back")}
-          </a>
+          </Button>
         </div>
       )}
     </ExamFrame>

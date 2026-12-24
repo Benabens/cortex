@@ -31,7 +31,7 @@ const profile = (fields: Record<string, FieldValue>): Profile => ({
 });
 
 test("fiche vide : rien d'installé, ni dossier ni matière", () => {
-  assert.deepEqual(installState(profile({}), []), { status: "none", localFolder: null, courses: [] });
+  assert.deepEqual(installState(profile({}), []), { status: "none", localFolder: null, courses: [], toUpdate: 0 });
 });
 
 test("onboarding commencé mais pas fini : « started », même avec des réponses déjà enregistrées", () => {
@@ -47,7 +47,7 @@ test("une première réponse de l'étudiant suffit à faire une installation com
 
 test("onboarding fini : booléen true ou chaîne \"true\", le chemin du dossier tel quel", () => {
   assert.deepEqual(installState(profile({ "tech.onboarding_steps_done": true, "tech.local_folder": "~/Cortex/" }), []),
-    { status: "done", localFolder: "~/Cortex/", courses: [] });
+    { status: "done", localFolder: "~/Cortex/", courses: [], toUpdate: 0 });
   assert.equal(installState(profile({ "tech.onboarding_steps_done": "true", "tech.onboarding_started_at": "2026-12-10" }), []).status, "done");
   assert.equal(installState(profile({ "tech.onboarding_steps_done": "yes" }), []).status, "started", "« yes » n'est pas fini, mais l'installation a commencé");
 });
@@ -72,6 +72,7 @@ test("matières de la fiche reliées à leur cours Cortex (cortex_course ou mêm
     { profileId: "math-203", cortexId: "math-203", name: "Analyse III", code: "MATH-203", lastSync: null },
     { profileId: "proba", cortexId: "math-232", name: "Probabilités", code: "MATH-232", lastSync: "2026-12-09 18:30:00" },
   ], "cs-202 n'est pas dans la fiche : pas une matière de la méthode");
+  assert.equal(s.toUpdate, 1, "Analyse III n'a jamais été synchronisée : l'installation est à mettre à jour");
 });
 
 test("matière de la fiche sans cours Cortex : listée, sans cours ni synchro", () => {
@@ -79,6 +80,7 @@ test("matière de la fiche sans cours Cortex : listée, sans cours ni synchro", 
     { id: "math-232", name: "Probabilités", examCode: "MATH-232", lastSync: "2026-12-09 18:30:00" },
   ]);
   assert.deepEqual(s.courses, [{ profileId: "algo", cortexId: null, name: "Algorithmique", code: null, lastSync: null }]);
+  assert.equal(s.toUpdate, 1, "une matière pas encore sur Cortex est à mettre à jour");
 });
 
 // ── Chargeur : la vraie fiche et la vraie copie des notes ─────────────────────────────────────────
@@ -135,7 +137,8 @@ test("chargeur : fiche + synchro réelle du cours relié ; un autre compte ne vo
   assert.deepEqual(s, {
     status: "done", localFolder: "~/Cortex/",
     courses: [{ profileId: "prob", cortexId: COURSE, name: "Probabilités", code: "PROB-1", lastSync: "2026-12-10 21:00:00" }],
+    toUpdate: 0,
   });
 
-  assert.deepEqual(await loadInstallState(BOB), { status: "none", localFolder: null, courses: [] });
+  assert.deepEqual(await loadInstallState(BOB), { status: "none", localFolder: null, courses: [], toUpdate: 0 });
 });

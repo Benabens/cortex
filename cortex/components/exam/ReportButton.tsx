@@ -2,6 +2,9 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "use-intl/react";
+import { Button } from "@/components/ui/Button";
+import { StatusLine } from "@/components/ui/Notice";
+import { Textarea } from "@/components/ui/primitives";
 
 const REASONS = [
   { id: "wrong_answer", labelKey: "reasonWrong" },
@@ -38,13 +41,10 @@ export function ReportButton({
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Habillage en utilitaires seulement (pas de module CSS) : ce composant est aussi rendu par les tests node.
   if (done)
     return (
-      <p
-        role="status"
-        className="mt-2 text-[12px]"
-        style={{ color: "var(--ink-3)" }}
-      >
+      <p role="status" className="mt-3 text-[0.8125rem] leading-[1.5] text-ink-3">
         {done}
       </p>
     );
@@ -53,15 +53,7 @@ export function ReportButton({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="mt-2 inline-flex min-h-11 items-center text-[12px]"
-        style={{
-          color: "var(--ink-3)",
-          background: "none",
-          border: 0,
-          padding: 0,
-          cursor: "pointer",
-          textDecoration: "underline",
-        }}
+        className="mt-2 inline-flex min-h-11 min-w-11 cursor-pointer items-center rounded-xs text-[0.8125rem] text-ink-3 underline decoration-line-strong underline-offset-4 transition-colors duration-quick hover:text-ink-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-hi"
       >
         {t("report")}
       </button>
@@ -105,93 +97,43 @@ export function ReportButton({
     }
   };
   return (
-    <div
-      className="mt-3 inset"
-      style={{ padding: "10px 12px", border: "1px solid var(--line)" }}
-    >
-      <div className="flex flex-col gap-1.5">
+    <div className="rise-in mt-3 rounded-sm border border-line bg-wash p-3">
+      <fieldset className="grid">
+        <legend className="sr-only">{t("report")}</legend>
         {REASONS.map((r) => (
-          <label
-            key={r.id}
-            className="min-h-11 text-[12.5px]"
-            style={{
-              color: "var(--ink-2)",
-              display: "flex",
-              gap: 8,
-              alignItems: "center",
-              cursor: "pointer",
-            }}
-          >
+          <label key={r.id} className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[0.875rem] text-ink-2">
             <input
               type="radio"
               name={`report-${kind}-${itemId}`}
               value={r.id}
               checked={reason === r.id}
               onChange={() => setReason(r.id)}
+              className="size-4 shrink-0 accent-accent"
             />
             {t(r.labelKey)}
           </label>
         ))}
-      </div>
-      <label htmlFor={commentId} className="mt-3 block text-sm text-ink-2">
+      </fieldset>
+      <label htmlFor={commentId} className="mt-2 block text-[0.8125rem] font-medium text-ink-2">
         {t("details")}
       </label>
-      <textarea
+      <Textarea
         id={commentId}
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         maxLength={1000}
         rows={2}
         placeholder={t("placeholder")}
-        className="mt-2 w-full text-[12.5px]"
-        style={{
-          background: "var(--surface-inset)",
-          color: "var(--ink)",
-          border: "1px solid var(--line)",
-          borderRadius: 6,
-          padding: "6px 8px",
-        }}
+        className="mt-1.5 pointer-coarse:text-[1rem]"
       />
-      {error && (
-        <p
-          role="alert"
-          className="mt-1 text-[12px]"
-          style={{ color: "var(--red-ink)" }}
-        >
-          {error}
-        </p>
-      )}
-      <div className="mt-2 flex gap-3">
-        <button
-          type="button"
-          onClick={send}
-          disabled={!reason || sending}
-          className="min-h-11 text-[12.5px]"
-          style={{
-            color: reason ? "var(--accent-ink)" : "var(--ink-3)",
-            background: "none",
-            border: 0,
-            padding: 0,
-            cursor: reason ? "pointer" : "default",
-            fontWeight: 600,
-          }}
-        >
+      {error && <StatusLine tone="error" className="mt-2">{error}</StatusLine>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button type="button" variant="secondary" size="sm" onClick={send} disabled={!reason || sending} loading={sending}>
           {sending ? t("sending") : t("send")}
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="min-h-11 text-[12.5px]"
-          style={{
-            color: "var(--ink-3)",
-            background: "none",
-            border: 0,
-            padding: 0,
-            cursor: "pointer",
-          }}
-        >
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
           {t("cancel")}
-        </button>
+        </Button>
       </div>
     </div>
   );

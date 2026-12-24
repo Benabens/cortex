@@ -31,26 +31,15 @@ export function WaffleGrid({ total, filled, columns = 9, label, className }: Pro
         }}
       >
         {dots.map((_, i) => {
-          const col = i % columns;
           const isFilled = i < filled;
-          const mix = columns > 1 ? col / (columns - 1) : 0;
           return (
             <span
               key={i}
               className={cn(
                 "aspect-square rounded-[4px]",
-                isFilled ? "waffle-dot" : "bg-surface-3/70 ring-1 ring-inset ring-line-soft"
+                isFilled ? "waffle-dot bg-accent" : "bg-line ring-1 ring-inset ring-line-soft"
               )}
-              style={
-                isFilled
-                  ? {
-                      background: `color-mix(in oklch, var(--color-emerald) ${Math.round(
-                        100 - mix * 55
-                      )}%, var(--color-cyan))`,
-                      animationDelay: `${Math.min(i * 10, 280)}ms`,
-                    }
-                  : undefined
-              }
+              style={isFilled ? { animationDelay: `${Math.min(i * 10, 280)}ms` } : undefined}
             />
           );
         })}

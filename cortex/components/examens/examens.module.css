@@ -1,0 +1,328 @@
+/* Écran Examens : maquette M1 « Prolongement » sans sa barre flottante, dans la coquille M2.
+   Les seuils suivent la largeur de la colonne de contenu (container queries), pas celle de la
+   fenêtre : à 1100 px de fenêtre la colonne fait environ 800 px et les cartes s'empilent ; dès
+   60 rem de colonne (fenêtres de 1280 px et plus) le compositeur prend la gauche, le suivi et
+   le format la droite. Couleurs, rayons et durées : jetons de globals.css uniquement. */
+
+.body {
+  container: examens / inline-size;
+}
+
+.grid {
+  display: grid;
+  gap: 1.5rem;
+  align-items: start;
+}
+.side {
+  display: grid;
+  gap: 1.75rem;
+  min-width: 0;
+}
+@container examens (min-width: 60rem) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 27rem);
+  }
+}
+
+/* Carte de l'écran (la surface vient de `Panel`) : 20 px de marge au téléphone, 28 px ensuite. */
+.card {
+  container: carte / inline-size;
+  min-width: 0;
+  padding: 1.25rem;
+}
+@container examens (min-width: 36rem) {
+  .card {
+    padding: 1.75rem;
+  }
+}
+
+/* Titres de l'écran en Funnel Display (compositeur, « Examens prêts ») : 24 px, 28 px dès que
+   la colonne respire. La police et la graisse sont posées par le composant. */
+.cardTitle {
+  font-size: 1.5rem;
+}
+@container examens (min-width: 36rem) {
+  .cardTitle {
+    font-size: 1.75rem;
+  }
+}
+
+/* Carte « en couches » du suivi : deux tranches de carte dépassent dessous, comme une pile de
+   copies. Décor pur (pseudo-éléments), rien à lire ni à animer. */
+.layered {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+}
+.layered::before,
+.layered::after {
+  content: "";
+  position: absolute;
+  height: 3rem;
+  border: 1px solid var(--card-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-1);
+  clip-path: inset(calc(100% - 0.5rem) 0 0 0);
+}
+.layered::before {
+  inset: auto 0.875rem -0.5rem;
+  z-index: -1;
+}
+.layered::after {
+  inset: auto 1.75rem -1rem;
+  z-index: -2;
+  opacity: 0.6;
+}
+
+/* Compositeur : un titre, puis des lignes « libellé / réglage » séparées par un filet. Le
+   libellé passe au-dessus du réglage quand la carte est étroite. */
+.composer {
+  display: grid;
+  gap: 1.5rem;
+}
+.row {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-line);
+}
+.rowLabel {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--color-ink-3);
+}
+.rowValue {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  min-width: 0;
+}
+.rowWide {
+  justify-self: stretch;
+}
+.actions {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  min-width: 0;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-line);
+}
+@container carte (min-width: 30rem) {
+  .row {
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: 1rem;
+    align-items: baseline;
+  }
+  /* Le bouton s'aligne sur la colonne des réglages : il conclut ce qu'on vient de choisir. */
+  .actions {
+    padding-left: 12rem;
+  }
+}
+
+/* Bouton-texte « Ajuster la composition » : une ligne de texte à la souris, une vraie cible
+   tactile au doigt (44 px), sans déplacer le texte. */
+.textAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+  border-radius: var(--radius-xs);
+  font-size: 0.875rem;
+}
+.textAction:focus-visible {
+  outline: 2px solid var(--color-accent-hi);
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  .textAction {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
+/* Format détecté : le type à gauche, les chiffres à droite ; ils passent dessous si la carte
+   est étroite ou si le type est long. */
+.formatHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+}
+.formatDl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+}
+
+/* Examens prêts : une ligne par examen, précédée d'une vignette « papier ». */
+.ready {
+  margin-top: 4rem;
+}
+.readyHead {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+.readyList {
+  display: grid;
+  gap: 0.5rem;
+}
+.readyItem {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  grid-template-areas:
+    "sheet id del"
+    "sheet meta meta"
+    "sheet date date"
+    "act act act";
+  gap: 0.375rem 1rem;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-card);
+}
+.readySheet {
+  grid-area: sheet;
+  align-self: start;
+}
+.readyId {
+  grid-area: id;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.625rem;
+  min-width: 0;
+}
+.readyMeta {
+  grid-area: meta;
+  min-width: 0;
+}
+.readyDate {
+  grid-area: date;
+}
+.readyAct {
+  grid-area: act;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+}
+.readyDel {
+  grid-area: del;
+  align-self: start;
+  margin: -0.25rem -0.375rem 0 0;
+}
+/* Colonne moyenne : le titre et son résumé à gauche, les actions à droite. */
+@container examens (min-width: 44rem) {
+  .readyItem {
+    grid-template-columns: 2.5rem minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "sheet id act del"
+      "sheet meta act del"
+      "sheet date act del";
+    column-gap: 1.25rem;
+  }
+  .readyDel {
+    align-self: center;
+    margin: 0 0 0 -0.75rem;
+  }
+  .readySheet {
+    align-self: center;
+  }
+  .readyAct {
+    flex-wrap: nowrap;
+    margin-top: 0;
+  }
+}
+/* Colonne large : tout sur une ligne, comme la maquette. */
+@container examens (min-width: 60rem) {
+  .ready {
+    margin-top: 5rem;
+  }
+  .readyItem {
+    grid-template-columns: 2.5rem minmax(0, 11rem) minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "sheet id meta date act del";
+    gap: 1.5rem;
+  }
+  .readyDel {
+    margin-left: -1rem;
+  }
+}
+
+/* Vignette « papier » : une feuille claire dans les deux thèmes, cinq lignes dont une bleue. */
+.sheet {
+  display: grid;
+  align-content: center;
+  gap: 0.25rem;
+  width: 2.5rem;
+  height: 3.25rem;
+  padding: 0.4rem 0.35rem;
+  border-radius: 0.1875rem;
+  background: var(--color-sheet);
+  box-shadow: 0 0 0 1px var(--color-line);
+}
+.sheet i {
+  height: 0.125rem;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--color-sheet-ink) 24%, transparent);
+}
+.sheet i:nth-child(2) {
+  width: 70%;
+}
+.sheet i:nth-child(3) {
+  background: var(--color-accent);
+}
+.sheet i:nth-child(4) {
+  width: 85%;
+}
+.sheet i:last-child {
+  width: 45%;
+}
+
+/* Bouton d'icône (supprimer) : 32 px à la souris, 44 px au doigt, comme la maquette. */
+.iconButton {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-xs);
+  color: var(--color-ink-3);
+  transition: color var(--duration-quick) ease, background-color var(--duration-quick) ease;
+}
+.iconButton:focus-visible {
+  outline: 2px solid var(--color-accent-hi);
+  outline-offset: 2px;
+}
+.iconButton:disabled {
+  pointer-events: none;
+  opacity: 0.5;
+}
+@media (hover: hover) {
+  .iconButton:hover {
+    color: var(--color-danger-hi);
+    background: color-mix(in oklch, var(--color-danger) 12%, transparent);
+  }
+}
+@media (pointer: coarse) {
+  .iconButton {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+/* Squelettes de chargement : la forme de ce qui arrive (deux cartes, puis des lignes). */
+.skeletonMain {
+  height: 22rem;
+}
+.skeletonSide {
+  height: 11rem;
+}
+.skeletonRow {
+  height: 4.875rem;
+}

@@ -1,113 +1,526 @@
+/* Copie d'examen (/mock) : une colonne de lecture d'environ 70 caractères, des filets entre les
+   questions plutôt que des cartes, et le bleu pour ce qui est choisi ou juste. Jetons seulement. */
+
 .exam {
   width: 100%;
-  max-width: 960px;
-  margin: 0 auto;
+  max-width: 60rem;
   min-width: 0;
+  margin-inline: auto;
 }
-.exam :global(.card) {
-  border: 1px solid var(--color-line);
-  border-radius: 18px;
-  background: var(--color-surface-1);
-  box-shadow: none;
-}
-.exam :global(.card-pad) {
-  padding: 24px;
-}
-.exam :global(.btn) {
-  border-radius: 999px;
-  min-height: 44px;
-}
-.exam :global(button.inset) {
-  min-height: 48px;
-  border-radius: 12px;
-  line-height: 1.6;
-  padding: 13px 14px !important;
-}
-.exam :global(button:focus-visible),
-.exam :global(a:focus-visible) {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
-}
-.exam :global(textarea) {
-  line-height: 1.7;
-  border-radius: 12px;
-  padding: 14px;
-}
-.exam :global(.stat-value) {
-  font-family: var(--font-display);
-}
-@media (max-width: 540px) {
-  .exam :global(.card-pad) {
-    padding: 18px;
-  }
-  .exam :global(button.inset) {
-    flex-wrap: wrap;
-  }
-}
-
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 24px;
-  padding: 16px 0 28px;
-}
-.header h1 {
-  font-family: var(--font-display);
-  font-size: clamp(30px, 4vw, 42px);
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-.description {
-  max-width: 690px;
-  color: var(--color-ink-2);
-  font-size: 14px;
-  line-height: 1.7;
-  margin-top: 8px;
+/* L'en-tête et les questions tiennent dans la colonne de lecture ; seul le PDF prend toute la
+   largeur. L'en-tête ne bouge donc pas sous le curseur quand on passe du site au PDF. */
+.column {
+  width: 100%;
+  max-width: 42rem;
+  min-width: 0;
+  margin-inline: auto;
 }
 .documents {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-}
-.documents a {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: 999px;
-  padding: 0 14px;
-  font-size: 13px;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
 }
 .content {
-  min-width: 0;
+  margin-top: 1.5rem;
 }
+
+/* Progression : collée sous la barre du haut tant que la copie n'est pas rendue. Au téléphone,
+     son fond couvre la marge de page pour que le texte ne défile pas à côté. */
+.progress {
+  position: sticky;
+  top: calc(var(--shell-bar) + env(safe-area-inset-top, 0px));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  margin-inline: calc(var(--shell-pad) * -1);
+  padding: 0.6875rem var(--shell-pad);
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-bg);
+  color: var(--color-ink-2);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 48rem) {
+  .progress {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+}
+
+/* Questions */
+.question {
+  padding-block: 2rem;
+  border-top: 1px solid var(--color-line);
+  scroll-margin-top: calc(var(--shell-bar) + 4rem);
+}
+.questions > .question:first-child {
+  border-top: 0;
+}
+.qHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.qLabel {
+  color: var(--color-ink-1);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.qTotal {
+  color: var(--color-ink-3);
+  font-weight: 400;
+}
+.qMeta {
+  margin-top: 0.125rem;
+  color: var(--color-ink-3);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+/* Un seul accent : le cas qui change la façon de répondre (plusieurs cases à cocher). */
+.qAccent {
+  color: var(--color-accent-hi);
+}
+.qPoints {
+  flex: none;
+  color: var(--color-ink-2);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+/* Note d'une question corrigée : le chiffre reste à l'encre (lisible dans les deux thèmes),
+   l'état passe par l'icône et un fond à peine teinté. */
+.points {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.3125rem;
+  padding: 0.125rem 0.4375rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-xs);
+  color: var(--color-ink-1);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+.points svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.points[data-state="ok"] {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+.points[data-state="ok"] svg {
+  color: var(--color-accent-hi);
+}
+.points[data-state="partial"] {
+  border-color: color-mix(in srgb, var(--color-warning) 45%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+}
+.points[data-state="partial"] svg {
+  color: var(--color-warning);
+}
+.points[data-state="ko"] {
+  border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+}
+.points[data-state="ko"] svg {
+  color: var(--color-danger-hi);
+}
+.stem,
+.statement,
+.para {
+  min-width: 0;
+  color: var(--color-ink-1);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+.stem {
+  margin-top: 0.875rem;
+  white-space: pre-wrap;
+}
+.statement {
+  margin-top: 0.875rem;
+}
+.para {
+  margin-block: 0.625rem;
+  white-space: pre-wrap;
+}
+.hint {
+  margin-top: 0.625rem;
+  color: var(--color-ink-3);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.pending {
+  padding-block: 1.5rem;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-ink-3);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* Options : de grandes cibles (48 px au moins), la sélection en bleu. La classe `inset` reste
+     sur le bouton (le banc et les e2e s'y accrochent) ; ces règles passent devant son habillage. */
+.options {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.exam button.option {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  column-gap: 0.75rem;
+  align-items: start;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.6875rem 0.875rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-wash);
+  color: var(--color-ink-1);
+  font-size: 1rem;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-quick) var(--ease-out),
+    border-color var(--duration-quick) var(--ease-out);
+}
+.exam button.option:focus-visible {
+  outline: 2px solid var(--color-accent-hi);
+  outline-offset: 2px;
+}
+.exam button.option:disabled {
+  cursor: default;
+  opacity: 1;
+}
+@media (hover: hover) {
+  .exam button.option:hover:not(:disabled) {
+    border-color: var(--color-line-strong);
+    background: var(--color-wash-hi);
+  }
+}
+.exam button.option:active:not(:disabled) {
+  background: var(--color-card-active);
+}
+.exam button.option[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: color-mix(in oklch, var(--color-accent) 14%, transparent);
+}
+/* Après correction : la bonne réponse en bleu, le choix faux en rouge, le reste s'efface. */
+.exam button.option[data-state="idle"] {
+  border-color: var(--color-line-soft);
+  background: transparent;
+  color: var(--color-ink-2);
+}
+.exam button.option[data-state="right"] {
+  border-color: color-mix(in oklch, var(--color-accent-hi) 55%, transparent);
+  background: color-mix(in oklch, var(--color-accent) 12%, transparent);
+}
+.exam button.option[data-state="wrong"] {
+  border-color: color-mix(in oklch, var(--color-danger) 55%, transparent);
+  background: color-mix(in oklch, var(--color-danger) 10%, transparent);
+}
+/* Pastille de la lettre : ronde pour un choix unique, carrée pour des cases à cocher. */
+.mark {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1.5px solid var(--color-line-strong);
+  border-radius: 999px;
+  color: var(--color-ink-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  transition:
+    background-color var(--duration-quick) var(--ease-out),
+    border-color var(--duration-quick) var(--ease-out),
+    color var(--duration-quick) var(--ease-out);
+}
+.mark[data-multi] {
+  border-radius: var(--radius-xs);
+}
+/* Blanc sur l'aplat bleu de la marque (4,9:1), le même dans les deux thèmes. */
+.option[aria-pressed="true"] .mark {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+}
+.option[data-state="idle"] .mark {
+  border-color: var(--color-line);
+  color: var(--color-ink-3);
+}
+.option[data-state="right"]:not([aria-pressed="true"]) .mark {
+  border-color: var(--color-accent-hi);
+  color: var(--color-accent-hi);
+}
+.option[data-state="wrong"] .mark {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: var(--color-on-danger);
+}
+.optionBody {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.misconception {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--color-danger-hi);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.optionIcon {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: 0.1875rem;
+}
+.optionIcon[data-tone="right"] {
+  color: var(--color-accent-hi);
+}
+.optionIcon[data-tone="wrong"] {
+  color: var(--color-danger-hi);
+}
+
+/* Correction */
+.why {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-wash);
+  color: var(--color-ink-2);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+}
+.why strong {
+  color: var(--color-ink-1);
+  font-weight: 600;
+}
+.score {
+  display: grid;
+  gap: 0.875rem;
+  margin-bottom: 0.5rem;
+  padding: 1.25rem;
+}
+.scoreTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.scoreFigure {
+  color: var(--color-ink-1);
+  font-family: var(--font-mono);
+  font-size: 2rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.scoreFigure span {
+  color: var(--color-ink-3);
+  font-size: 1.125rem;
+  letter-spacing: 0;
+}
+.scorePct {
+  color: var(--color-accent-hi);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  line-height: 1;
+}
+.scoreHint {
+  color: var(--color-ink-3);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.note {
+  border: 1px solid color-mix(in oklch, var(--color-warning) 40%, transparent);
+  background: color-mix(in oklch, var(--color-warning) 8%, transparent);
+  color: var(--color-ink-1);
+}
+.note svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: 0.1875rem;
+  color: var(--color-warning);
+}
+
+/* Partie ouverte et questions composées */
+.openPart {
+  padding-top: 2rem;
+  border-top: 1px solid var(--color-line);
+}
+/* Sous le titre de la partie, la première question ne reprend pas tout le blanc d'un filet. */
+.openPart .question:first-child {
+  padding-top: 1.25rem;
+}
+.partTitle,
+.blockTitle {
+  color: var(--color-ink-1);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.blockTitle {
+  margin-top: 0.875rem;
+}
+.part {
+  margin-top: 1.5rem;
+}
+.part + .part {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-line-soft);
+}
+.partHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: var(--color-ink-3);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.partLetter {
+  margin-right: 0.5rem;
+  color: var(--color-ink-1);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.prompt {
+  min-width: 0;
+  margin-top: 0.5rem;
+  color: var(--color-ink-1);
+  font-size: 1rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.code {
+  margin-block: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-wash);
+  color: var(--color-ink-1);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  tab-size: 2;
+  white-space: pre;
+  overflow-x: auto;
+}
+.fieldLabel {
+  display: block;
+  margin-bottom: 0.375rem;
+  color: var(--color-ink-2);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.exact {
+  margin-top: 0.75rem;
+  color: var(--color-ink-2);
+  font-size: 0.875rem;
+}
+.exact strong {
+  color: var(--color-ink-1);
+  font-weight: 600;
+}
+
+/* Énoncés et corrigés en HTML (formules, code, tableaux, images) : mêmes surfaces que le reste. */
+.exam :global(.prose-exam) {
+  overflow-wrap: break-word;
+}
+.exam :global(.prose-exam) :where(pre) {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-wash);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.65;
+}
+.exam :global(.prose-exam) :where(code) {
+  border-radius: var(--radius-xs);
+  background: var(--color-wash-hi);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+.exam :global(.prose-exam) :where(pre code) {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.exam :global(.prose-exam) :where(img) {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-xs);
+}
+.exam :global(.prose-exam) :where(td, th) {
+  border-color: var(--color-line-strong);
+}
+
+/* Rendre la copie : reste visible sous la barre du haut quand on y saute. */
+.submit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding-top: 1.75rem;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-ink-3);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  scroll-margin-top: calc(var(--shell-bar) + 4rem);
+}
+
+/* Sortie PDF */
 .pdfView {
   display: grid;
-  gap: 12px;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
 }
 .pdfFrame {
   width: 100%;
-  height: min(82vh, 1100px);
+  height: min(82dvh, 68rem);
   border: 1px solid var(--color-line);
-  border-radius: 18px;
+  border-radius: var(--radius-sm);
   background: var(--color-surface-1);
 }
 .pdfNote {
-  max-width: 690px;
+  max-width: 42rem;
   color: var(--color-ink-3);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 0.8125rem;
+  line-height: 1.5;
 }
-@media (max-width: 540px) {
+@media (max-width: 34rem) {
   .pdfFrame {
-    height: 70vh;
+    height: 70dvh;
   }
-}
-/* « Rendre la copie » reste visible sous l'en-tête collant quand on y saute. */
-.content [id="exam-submit"] {
-  scroll-margin-top: 88px;
 }
