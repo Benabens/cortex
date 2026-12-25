@@ -94,7 +94,15 @@ test("écran 2 : une touche termine la démo et met le focus sur « Brancher sur
   await expect(page.getByRole("button", { name: "Brancher sur Claude" }).locator("xpath=ancestor::*[@inert]")).toHaveCount(1);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Brancher sur Claude" })).toBeFocused();
-  await expect(page.getByText("Fais-moi un examen blanc d’Analyse III pour jeudi.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Qu’est-ce que je dois revoir avant le midterm d’Analyse\u00a0III\u00a0?", { exact: true })).toBeVisible();
+  // La boucle : faiblesses, prochaine série, examen blanc en dernier.
+  // Le lecteur d'écran lit la démo d'une traite (texte masqué) : la liste visible est hors de l'arbre d'accessibilité.
+  const answer = page.getByRole("list", { name: "Réponse de Cortex", includeHidden: true });
+  const items = answer.getByRole("listitem", { includeHidden: true });
+  await expect(items).toHaveCount(3);
+  await expect(items.nth(0)).toContainText("2 faiblesses");
+  await expect(items.nth(1)).toContainText("série");
+  await expect(items.nth(2)).toContainText("examen blanc");
 });
 
 test("écran 2 : Échap passe toujours l'intro pendant la démo", async ({ page }) => {
@@ -117,7 +125,9 @@ test("moins de mouvement : la démo s'affiche d'emblée, dans son état final", 
   await loginFresh(page, "demo-reduce");
   await page.getByRole("button", { name: "C’est parti" }).click();
   await expect(page.getByRole("button", { name: "Brancher sur ChatGPT" })).toBeVisible({ timeout: 1000 });
-  await expect(page.getByText("Examen prêt", { exact: true })).toBeVisible();
+  const answer = page.getByRole("list", { name: "Réponse de Cortex", includeHidden: true });
+  await expect(answer.getByText("2 faiblesses", { exact: true })).toBeVisible();
+  await expect(answer.getByText(/examen blanc au format du midterm/)).toBeVisible();
 });
 
 test("« Brancher sur ChatGPT » ouvre la connexion sur l'onglet ChatGPT", async ({ page }) => {
@@ -127,7 +137,12 @@ test("« Brancher sur ChatGPT » ouvre la connexion sur l'onglet ChatGPT", async
   await page.getByRole("button", { name: "Brancher sur ChatGPT" }).click();
   await expect(page.getByRole("heading", { name: /Branche Cortex sur ton assistant/ })).toBeFocused();
   await expect(page.getByRole("tab", { name: "ChatGPT" })).toHaveAttribute("aria-selected", "true");
+  // D'abord la fiche publiée du plugin ; l'ajout à la main reste replié dessous.
+  await expect(page.getByRole("link", { name: "Ouvrir dans ChatGPT" })).toHaveAttribute("href", /chatgpt\.com\/plugins\/plugin_asdk_app_/);
+  await page.getByText("Ou ajoute-le à la main avec l’adresse").click();
   await expect(page.getByRole("link", { name: "les plugins de ChatGPT" })).toHaveAttribute("href", "https://chatgpt.com/plugins");
+  await expect(page.getByText(/Create as a plugin/)).toBeVisible();
+  await expect(page.getByText(/Sur ChatGPT web/)).toBeVisible();
 });
 
 test("« Brancher sur Claude » : adresse, étapes, « C'est fait » vérifie la connexion", async ({ page }) => {
@@ -137,12 +152,44 @@ test("« Brancher sur Claude » : adresse, étapes, « C'est fait » vérifie la
   await page.getByRole("button", { name: "Brancher sur Claude" }).click();
   await expect(page.getByRole("heading", { name: /Branche Cortex sur ton assistant/ })).toBeFocused();
   await expect(page.getByRole("tab", { name: "Claude" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("link", { name: "Ouvrir dans Claude" })).toHaveAttribute("href", "https://claude.ai/directory/connectors/cortex-exam");
+  await page.getByText("Ou ajoute-le à la main avec l’adresse").click();
   await expect(page.getByText(/\/mcp$/)).toBeVisible();
   await expect(page.getByRole("link", { name: "les connecteurs de Claude" })).toHaveAttribute("href", "https://claude.ai/settings/connectors");
   // Aucune application connectée sur ce compte : la vérification le dit, sans bloquer.
   await page.getByRole("button", { name: "C’est fait" }).click();
   await expect(page.getByRole("status")).toContainText("pas encore");
   await page.getByRole("button", { name: "Continuer quand même" }).click();
+  // Pas de fin sèche : le premier message à envoyer dans l'assistant, puis l'entrée dans l'app.
+  await expectFirstMessage(page, "Claude");
+  await page.getByRole("button", { name: "Continuer vers Cortex" }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+/** Étape « premier message » : titre focalisé, message à copier, Cortex se présentera dans la conversation. */
+async function expectFirstMessage(page: Page, assistant: string): Promise<void> {
+  await expect(page.getByRole("heading", { name: `Plus qu’à lancer la conversation dans ${assistant}.` })).toBeFocused();
+  await expect(page.getByText("Salut Cortex, on met en place mes cours.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Cortex se présentera/)).toBeVisible();
+}
+
+test("« C'est fait » vérifié : le premier message à copier (Copier → Copié), et Échap entre dans l'app comme terminé", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.route("**/api/account/connected-apps", (r) => r.fulfill({ json: { apps: [{ id: "g-e2e", name: "ChatGPT" }] } }));
+  await loginFresh(page, "first-msg");
+  await page.getByRole("button", { name: "C’est parti" }).click();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Brancher sur ChatGPT" }).click();
+  await page.getByRole("button", { name: "C’est fait" }).click();
+  await expectFirstMessage(page, "ChatGPT");
+  // Dans ChatGPT, le plugin se choisit avec @ avant d'écrire.
+  await expect(page.getByText(/tape d’abord @/)).toBeVisible();
+  await page.getByRole("button", { name: "Copier le message" }).click();
+  await expect(page.getByRole("button", { name: "Copié" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Salut Cortex, on met en place mes cours.");
+  const completed = page.waitForRequest((r) => r.url().endsWith("/api/account/intro") && r.postData()?.includes("completed") === true);
+  await page.keyboard.press("Escape");
+  expect((await completed).postDataJSON()).toEqual({ event: "completed", path: "mcp" });
   await expect(page).toHaveURL(/\/$/);
 });
 
@@ -177,5 +224,11 @@ test.describe("iPhone (390 px)", () => {
     await page.getByRole("button", { name: "Brancher sur Claude" }).click();
     await expectNoHorizontalScroll(page);
     await expect(page.getByRole("button", { name: "C’est fait" })).toBeVisible();
+    await page.getByRole("button", { name: "C’est fait" }).click();
+    await page.getByRole("button", { name: "Continuer quand même" }).click();
+    await expect(page.getByRole("button", { name: "Copier le message" })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    const box = await page.getByRole("button", { name: "Copier le message" }).boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 });

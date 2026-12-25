@@ -8,16 +8,16 @@
  * restent prioritaires.
  */
 
-import type { AnswerMode, DocumentRule } from "@/lib/exam-format";
+import type { AnnalesGenre, AnswerMode, DocumentRule } from "@/lib/exam-format";
 import { Field, Input, Select } from "@/components/ui/primitives";
 import { FormSection } from "@/components/cours/FormSection";
 import { useTranslations } from "use-intl/react";
 
-export type ExamFormatDraft = { kind: string; questionCount: string; durationMin: string; language: string; answerMode: string; documents: string };
+export type ExamFormatDraft = { kind: string; questionCount: string; durationMin: string; language: string; answerMode: string; documents: string; genre: string };
 
-export type DeclaredFormatDto = { kind: string; questionCount: number | null; durationMin: number | null; language: string | null; answerMode?: AnswerMode; documents?: DocumentRule };
+export type DeclaredFormatDto = { kind: string; questionCount: number | null; durationMin: number | null; language: string | null; answerMode?: AnswerMode; documents?: DocumentRule; genre?: AnnalesGenre };
 
-export const EMPTY_FORMAT: ExamFormatDraft = { kind: "", questionCount: "", durationMin: "", language: "", answerMode: "", documents: "" };
+export const EMPTY_FORMAT: ExamFormatDraft = { kind: "", questionCount: "", durationMin: "", language: "", answerMode: "", documents: "", genre: "" };
 
 /** Types d'épreuve dont les questions ont des choix : on y compte des questions, ailleurs des exercices ou sujets. */
 export const hasChoices = (kind: string) => kind === "qcm" || kind === "mixed";
@@ -40,6 +40,7 @@ export function formatDraftOf(f: DeclaredFormatDto | null | undefined): ExamForm
     language: f.language ?? "",
     answerMode: f.answerMode ?? "",
     documents: f.documents ?? "",
+    genre: f.genre ?? "",
   };
 }
 
@@ -51,6 +52,7 @@ export function formatPayload(d: ExamFormatDraft): DeclaredFormatDto | null {
     kind: d.kind, questionCount: n(d.questionCount), durationMin: n(d.durationMin), language: d.language || null,
     ...(hasChoices(d.kind) && d.answerMode ? { answerMode: d.answerMode as AnswerMode } : {}),
     ...(d.documents ? { documents: d.documents as DocumentRule } : {}),
+    ...(d.genre ? { genre: d.genre as AnnalesGenre } : {}),
   };
 }
 
@@ -66,6 +68,9 @@ export function ExamFormatFields({
   const answers: { value: "" | AnswerMode; label: string }[] = [
     { value: "", label: t("answerUnknown") }, { value: "single", label: t("answerSingle") },
     { value: "multiple", label: t("answerMultiple") }, { value: "mixed", label: t("answerMixed") },
+  ];
+  const genres: { value: "" | AnnalesGenre; label: string }[] = [
+    { value: "", label: t("genreUnknown") }, { value: "final", label: t("genreFinal") }, { value: "midterm", label: t("genreMidterm") },
   ];
   const documents: { value: "" | DocumentRule; label: string }[] = [
     { value: "", label: t("documentsUnknown") }, { value: "none", label: t("documentsNone") },
@@ -137,6 +142,15 @@ export function ExamFormatFields({
           <Select {...control} value={value.documents} onChange={set("documents")} disabled={!value.kind}>
             {documents.map((d) => (
               <option key={d.value} value={d.value}>{d.label}</option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      <Field label={t("genre")}>
+        {(control) => (
+          <Select {...control} value={value.genre} onChange={set("genre")} disabled={!value.kind}>
+            {genres.map((g) => (
+              <option key={g.value} value={g.value}>{g.label}</option>
             ))}
           </Select>
         )}

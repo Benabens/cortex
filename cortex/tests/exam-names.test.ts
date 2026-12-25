@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { classifyFile } from "../lib/import-folder";
 import { pickEnonces } from "../lib/exam-index";
 import { inferExamMeta } from "../lib/sources";
-import { examKind as examKindOf } from "../lib/exam-names";
+import { examKind as examKindOf, examPaperKind } from "../lib/exam-names";
 
 test("les annales nommées hors « final/midterm + année » sont reconnues, en plusieurs langues", () => {
   const cases: [string, "final" | "midterm", number | null][] = [
@@ -145,4 +145,43 @@ test("mi-semestre : aucun faux positif (semestre seul, final de semestre, série
   for (const [name, kind] of unchanged) assert.equal(examKindOf(name), kind, name);
   assert.equal(classifyFile("intranet-2024.pdf").type === "midterm", false);
   assert.notEqual(classifyFile("semestre-2024.pdf").bucket, "refs");
+});
+
+test("mi-semestre : un rapport, un bilan, un planning ou un règlement n'est pas un partiel ; « intra » ou « mid-sem » nu non plus", () => {
+  const notExams = [
+    "Rapport de mi-parcours 2024.pdf",
+    "Bilan mi-parcours.pdf",
+    "Modalités du contrôle continu.pdf",
+    "Règlement contrôle continu 2024.pdf",
+    "Planning mi-semestre.pdf",
+    "Forces intra.pdf",
+    "Chapitre 3 - liaisons intra.pdf",
+    "mid-sem-break.pdf",
+  ];
+  for (const name of notExams) {
+    assert.equal(examKindOf(name), null, `examKind ${name}`);
+    assert.equal(examPaperKind(name), null, `examPaperKind ${name}`);
+    assert.notEqual(classifyFile(name).bucket, "refs", `classifyFile ${name}`);
+    assert.notEqual(classifyFile(name).type, "midterm", `classifyFile ${name}`);
+    assert.notEqual(inferExamMeta(name).kind, "midterm", `inferExamMeta ${name}`);
+  }
+});
+
+test("mi-semestre : « Mid Semester Exam », « Mid term », « mi-session », « Zwischenprüfungen » et les tirets Unicode sont des partiels", () => {
+  const midterms: [string, number | null][] = [
+    ["Mid Semester Exam 2024.pdf", 2024],
+    ["mid semester 2024.pdf", 2024],
+    ["Mid term 2021.pdf", 2021],
+    ["examen-mi-session.pdf", null],
+    ["Zwischenprüfungen.pdf", null],
+    ["Zwischenpruefungen_2023.pdf", 2023],
+    ["mi‑semestre 2024.pdf", 2024],
+    ["mid–term 2023.pdf", 2023],
+  ];
+  for (const [name, year] of midterms) {
+    assert.equal(examKindOf(name), "midterm", `examKind ${name}`);
+    assert.equal(examPaperKind(name), "midterm", `examPaperKind ${name}`);
+    assert.deepEqual(classifyFile(name), { bucket: "refs", type: "midterm", year }, `classifyFile ${name}`);
+    assert.equal(inferExamMeta(name).kind, "midterm", `inferExamMeta ${name}`);
+  }
 });

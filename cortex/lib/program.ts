@@ -11,9 +11,14 @@ import { liveSourceHref } from "@/lib/deeplink";
 import { currentCourse } from "@/db/client";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { COURSE_MATTER_RULE } from "@/lib/course-grounding";
-import { courseLanguageName } from "@/lib/exam-format";
+import { courseLanguageName, currentExamGenre, readStoredProfile } from "@/lib/exam-format";
 import { courseMatter, excludedSourceIds, readableTitle } from "@/lib/source-scope";
+import { annaleKind, balanceWeights, exerciseMark, exerciseShares, fairBudgets, fairSamples, splitExercises, topicWeights, type AnnaleForWeights, type AnnaleKind } from "@/lib/annale-exercises";
+import { isSolutionName, pickEnonces } from "@/lib/exam-names";
 import { corpusOrderBy } from "@/lib/corpus-order";
+import { citedKeys, readSupports, supportKind, supportMarksRule, uncoveredNote, uncoveredSupports, type ReadKind, type ShownSupport, type SupportDoc, type UncoveredTheme } from "@/lib/program-supports";
+
+export type { UncoveredTheme };
 
 export { courseOrderKey };
 
@@ -96,94 +101,138 @@ export const MASTERY_THRESHOLD = 7; // « maîtrisé » à partir de 7/10
 export async function ensureProgramSchema(): Promise<void> {
   await q.ensureTable("topics");
   // blueprint approfondi : type d'exo (format réel) + piège type, ajoutés au fil de l'eau.
-  await q.ensureColumns("topics", ["exo_type", "trap"]);
+  await q.ensureColumns("topics", ["exo_type", "trap", "supports"]);
   await q.ensureTable("mastery");
+  await q.ensureTable("program_supports");
 }
 
 // ---------------- Analyseur de blueprint ----------------
 
-const trunc = (s: string, n: number) => (s.length > n ? s.slice(0, n) + " […]" : s);
-
-/**
- * `n` caractères pris sur TOUT le support (quatre fenêtres réparties), pas seulement son début :
- * le début d'une séance, c'est sa page de titre et la présentation des enseignants (job 13 de
- * HUM-285, 13/11 : notions des diapos d'introduction, séances de Leroy absentes).
- */
-export function spreadSample(text: string, n: number, windows = 4): string {
-  if (text.length <= n) return text;
-  const w = Math.floor(n / windows);
-  const parts: string[] = [];
-  for (let k = 0; k < windows; k++) {
-    const at = Math.floor(((text.length - w) * k) / Math.max(1, windows - 1));
-    parts.push(text.slice(at, at + w).trim());
-  }
-  return parts.join(" […] ");
-}
+/** Genre de l'examen préparé pour les poids des notions (`currentExamGenre`) ; un final sans déclaration ni annale. */
+const preparedGenre = async (): Promise<AnnaleKind> => (await currentExamGenre()) ?? "final";
 
 /** Texte du corpus regroupé par usage pour l'analyse (past-exams = vérité terrain des poids). */
 async function gatherForBlueprint() {
   // Sources hors programme et archives d'organisation (thèmes des posters) : aucune notion n'en vient
   // (HUM-285, 13/11) ; leurs notions déjà extraites disparaissent à la re-préparation (UPSERT + purge).
   const excluded = await excludedSourceIds();
-  const byTypes = async (types: string[], cap: number): Promise<string> => {
-    const ph = types.map(() => "?").join(",");
-    let rows: { sid: number; text: string; title: string }[] = [];
-    try {
-      rows = (await q.all<{ sid: number; text: string; title: string }>(
-        `SELECT s.id sid, i.text text, s.title title FROM items i JOIN sources s ON s.id = i.source_id
-           WHERE s.type IN (${ph}) ORDER BY s.recency_weight DESC, ${await corpusOrderBy({ sources: "s", items: "i" })}`,
-        ...types
-      )).filter((r) => !excluded.has(Number(r.sid)));
-    } catch {}
-    let out = "";
-    for (const r of rows) {
-      const chunk = `\n— (${r.title}) —\n${r.text}\n`;
-      if (out.length + chunk.length > cap) { out += trunc(chunk, cap - out.length); break; }
-      out += chunk;
-    }
-    return out.trim();
-  };
   /**
-   * Chaque source à PART ÉGALE du budget, dans l'ordre : lues dans l'ordre jusqu'au budget, les
-   * premiers supports ingérés (un seul enseignant) faisaient toutes les notions — banc HUM-285 du
-   * 28/10 : 16 questions Martin contre 4 Leroy.
+   * Annales lues ÉPREUVE PAR ÉPREUVE, EXERCICE PAR EXERCICE (lib/annale-exercises) : avant, 16 000
+   * caractères remplis dans l'ordre des sources, corrigés compris, et un long corrigé passé avant
+   * son énoncé cachait la fin de l'épreuve et les épreuves suivantes (23/12/2026 : notion du 4e
+   * exercice d'un final, 25 points sur 100, à 4 % « vue 0 fois »). Les énoncés d'abord, chacun à
+   * part égale, chaque exercice sous son repère ; les corrigés n'ont que le budget restant.
    */
-  const fairShare = async (types: string[], cap: number): Promise<{ text: string; supports: string[] }> => {
-    const ph = types.map(() => "?").join(",");
-    let rows: { sid: number; text: string; title: string }[] = [];
+  const annales = async (cap: number): Promise<{ text: string; weights: AnnaleForWeights[]; prepared: AnnaleKind }> => {
+    type Row = { sid: number; type: string; path: string; title: string; year: number | string | null; text: string };
+    let rows: Row[] = [];
     try {
-      rows = await q.all<{ sid: number; text: string; title: string }>(
-        `SELECT s.id sid, i.text text, s.title title FROM items i JOIN sources s ON s.id = i.source_id
+      // « AS » partout : sous Postgres, `year` sans AS est une erreur de syntaxe (alias réservé).
+      rows = (await q.all<Row>(
+        `SELECT s.id AS sid, s.type AS type, s.path AS path, s.title AS title, s.year AS year, i.text AS text
+           FROM items i JOIN sources s ON s.id = i.source_id
+          WHERE s.type IN ('final','midterm') ORDER BY ${await corpusOrderBy({ sources: "s", items: "i" })}`,
+      )).filter((r) => !excluded.has(Number(r.sid)));
+    } catch (e) {
+      console.error("[program] annales illisibles pour la carte d'examen :", (e as Error).message);
+    }
+    const bySource = new Map<number, { sid: number; kind: AnnaleKind; path: string; title: string; year: number | null; text: string }>();
+    for (const r of rows) {
+      const cur = bySource.get(Number(r.sid));
+      if (cur) cur.text += `\n${r.text}`;
+      else bySource.set(Number(r.sid), { sid: Number(r.sid), kind: annaleKind(r.type), path: r.path, title: r.title, year: r.year == null ? null : Number(r.year), text: r.text });
+    }
+    const all = [...bySource.values()].filter((x) => x.text.trim());
+    // Genre préparé : LA règle de lib/exam-format (déclaré, sinon un final dès que le cours en a).
+    const prepared = await preparedGenre();
+    // Énoncés : tout ce qui n'est pas un corrigé, plus le corrigé d'une épreuve qui n'a que lui
+    // (pickEnonces) ; deux épreuves de même année (« Final 2025 », « rattrapage ») restent deux.
+    const picked = new Set(pickEnonces(all));
+    const isSolution = (x: { path: string; title: string }) => isSolutionName(x.path) || isSolutionName(x.title);
+    const statements = all.filter((x) => !isSolution(x) || picked.has(x)).sort((x, y) =>
+      Number(y.kind === prepared) - Number(x.kind === prepared) || (y.year ?? 0) - (x.year ?? 0) || x.sid - y.sid);
+    const solutions = all.filter((x) => !statements.includes(x));
+    const split = statements.map((x) => splitExercises(x.text));
+    // Au moins ~700 caractères par exercice (en-tête, notion, données), jusqu'à 32 000 en tout.
+    const budget = Math.min(32_000, Math.max(cap, 700 * split.reduce((n, e) => n + Math.max(1, e.length), 0)));
+    const heads = statements.map((x) => `— (${readableTitle(x.title)} · ${x.kind === "final" ? "final" : "partiel"}${x.year ? `, ${x.year}` : ""}) —`);
+    const marks = split.map((exos, k) => (exos.length ? exos : [{ points: null }]).map((e, j) => `[${exerciseMark(k + 1, j + 1)}${e.points ? ` · ${e.points} pts` : ""}] `));
+    const overhead = heads.reduce((n, h) => n + h.length + 3, 0) + marks.flat().reduce((n, m) => n + m.length + 1, 0);
+    const parts = fairBudgets(statements.map((x) => x.text.length), budget - overhead);
+    const weights: AnnaleForWeights[] = [];
+    const blocks: string[] = [];
+    statements.forEach((x, k) => {
+      // Aucun en-tête d'exercice reconnu : l'épreuve entière, échantillonnée sur toute sa longueur.
+      const texts = split[k].length ? split[k].map((e) => e.text) : [x.text];
+      const bodies = fairSamples(texts, parts[k]);
+      weights.push({ id: `A${k + 1}`, kind: x.kind, exercises: texts.map((_, j) => ({ id: exerciseMark(k + 1, j + 1), points: split[k][j]?.points ?? null })) });
+      blocks.push(`${heads[k]}\n${bodies.map((b, j) => `${marks[k][j]}${b}`).join("\n")}`);
+    });
+    let out = blocks.join("\n\n");
+    // Les corrigés n'ont que ce qui reste : ils redisent les exercices déjà lus.
+    const left = budget - out.length;
+    if (solutions.length && left >= 1000) {
+      const solHeads = solutions.map((x) => `— (${readableTitle(x.title)} · corrigé) —`);
+      const bodies = fairSamples(solutions.map((x) => x.text), left - solHeads.reduce((n, h) => n + h.length + 3, 0));
+      out += solutions.map((_, k) => `\n\n${solHeads[k]}\n${bodies[k]}`).join("");
+    }
+    return { text: out.trim(), weights, prepared };
+  };
+  const exams = await annales(16000);
+  const finals = exams.text;
+  // Sans annale, le budget des annales revient aux supports du cours : c'est d'eux que viennent
+  // les notions, et chacun doit être lu au-delà de son début (16 000 : ~1 600 car. par séance).
+  const program = await programSupports(excluded, finals ? PLAN_BUDGET_WITH_ANNALES : 36000);
+  return {
+    finals,
+    annales: exams,
+    series: program.series,
+    plan: program.plan,
+    supports: program.shown.filter((s) => s.kind === "chapter").map((s) => s.title),
+    shown: program.shown,
+  };
+}
+
+/**
+ * Séries et supports du cours LUS EN ENTIER (lib/program-supports) : chaque énoncé ou chapitre à part
+ * égale, titre et repère toujours présents, corrigés sur le reste. Avant, max(300, budget/n) par
+ * source PUIS arrêt au budget : au-delà d'une vingtaine de sources (corrigés comptés), les dernières
+ * séries n'étaient jamais lues (23/12/2026 : EDP de la dernière série, sans notion). Part égale plutôt
+ * qu'ordre de lecture : banc HUM-285 du 28/10, les premiers supports ingérés (un seul enseignant)
+ * faisaient toutes les notions. Lu par l'analyse résumée ET par le regroupement de l'index.
+ */
+/**
+ * Part du plan du cours quand les annales occupent déjà le prompt (analyse résumée) ou qu'elles ont
+ * fait la carte (regroupement de l'index, qui a aussi ses libellés à lire) : les séries ont 6 000.
+ */
+const PLAN_BUDGET_WITH_ANNALES = 4000;
+
+async function programSupports(excluded: Set<number>, planBudget: number): Promise<{ series: string; plan: string; shown: ShownSupport[] }> {
+  const supportsOf = async (types: string[], kind: ReadKind, cap: number) => {
+    const ph = types.map(() => "?").join(",");
+    let rows: { sid: number; text: string; title: string; path: string }[] = [];
+    try {
+      rows = await q.all<{ sid: number; text: string; title: string; path: string }>(
+        `SELECT s.id AS sid, i.text AS text, s.title AS title, s.path AS path FROM items i JOIN sources s ON s.id = i.source_id
            WHERE s.type IN (${ph}) ORDER BY s.recency_weight DESC, ${await corpusOrderBy({ sources: "s", items: "i" })}`,
         ...types
       );
       // Ni une source exclue, ni une page qui présente le cours (enseignants, grille d'évaluation).
       rows = rows.filter((r) => !excluded.has(Number(r.sid))).map((r) => ({ ...r, text: courseMatter(r.text) })).filter((r) => r.text);
-    } catch {}
-    const bySource = new Map<number, { title: string; text: string }>();
+    } catch (e) {
+      console.error("[program] supports illisibles pour la carte d'examen :", (e as Error).message);
+    }
+    const bySource = new Map<number, SupportDoc>();
     for (const r of rows) {
-      const cur = bySource.get(r.sid);
+      const cur = bySource.get(Number(r.sid));
       if (cur) cur.text += `\n${r.text}`;
-      else bySource.set(r.sid, { title: readableTitle(r.title), text: r.text });
+      else bySource.set(Number(r.sid), { sid: Number(r.sid), title: readableTitle(r.title), text: r.text, solution: isSolutionName(r.path) || isSolutionName(r.title) });
     }
-    const share = Math.max(300, Math.floor(cap / Math.max(1, bySource.size)));
-    let out = "";
-    for (const { title, text } of bySource.values()) {
-      if (out.length + share > cap + share / 2) break;
-      out += `\n— (${title}) —\n${spreadSample(text, share)}\n`;
-    }
-    return { text: out.trim(), supports: [...bySource.values()].map((v) => v.title) };
+    return readSupports([...bySource.values()], kind, cap);
   };
-  const finals = await byTypes(["final", "midterm"], 16000);
-  // Sans annale, le budget des annales revient aux supports du cours : c'est d'eux que viennent
-  // les notions, et chacun doit être lu au-delà de son début (16 000 : ~1 600 car. par séance).
-  const plan = await fairShare(["note", "course_pdf", "course"], finals ? 4000 : 36000);
-  return {
-    finals,
-    series: (await fairShare(["serie", "exercise"], 6000)).text,
-    plan: plan.text,
-    supports: plan.supports,
-  };
+  const plan = await supportsOf(["note", "course_pdf", "course"], "chapter", planBudget);
+  const series = await supportsOf(["serie", "exercise"], "series", 6000);
+  return { series: series.text, plan: plan.text, shown: [...series.shown, ...plan.shown] };
 }
 
 // Objet enveloppe (pas un tableau nu) → compatible avec extractJson (qui isole {…}).
@@ -203,6 +252,8 @@ const TOPIC_SCHEMA = {
           archetype: { type: "string" },
           exam_weight: { type: "number" },
           exam_count: { type: "integer" },
+          exercises: { type: "array", items: { type: "string" }, description: "Les repères des exercices d'annale de ce type, copiés tels quels (ex. « A1-E4 ») ; [] s'il n'est pas tombé." },
+          supports: { type: "array", items: { type: "string" }, description: "Les repères des séries et des supports du cours où ce type est travaillé ou enseigné, copiés tels quels (ex. « S14 », « P7 »)." },
           source: { type: "string" },
           description: { type: "string" },
         },
@@ -218,7 +269,7 @@ const TOPIC_SCHEMA = {
 type RawTopic = {
   label: string; method?: string; category?: string; archetype?: string;
   exam_weight?: number; exam_count?: number; source?: string; description?: string;
-  exo_type?: string; trap?: string;
+  exo_type?: string; trap?: string; exercises?: unknown; supports?: unknown;
 };
 
 /**
@@ -232,7 +283,12 @@ export function notionTarget(supports: number): string {
   return `${lo} à ${Math.min(16, lo + 3)}`;
 }
 
-export type AnalyzeResult = { count: number; topics: TopicView[] };
+export type AnalyzeResult = {
+  count: number;
+  topics: TopicView[];
+  /** Séries et chapitres montrés au modèle qu'aucune notion ne cite (contrôle sans modèle). */
+  uncovered: UncoveredTheme[];
+};
 
 /**
  * Classe chaque exercice des vrais finals en un TYPE/MÉTHODE et en compte la fréquence → un
@@ -253,6 +309,16 @@ async function emptyCorpusReason(): Promise<string> {
     return `Aucun texte lisible dans les supports du cours (${unread.map((u) => u.title).join(", ")}) : ce sont sans doute des PDF scannés ou des images, que Cortex ne sait pas encore lire. Dépose une version avec du texte (PDF exporté depuis le logiciel, DOCX, notes), puis relance la préparation.`;
   }
   return "Aucun support dans ce cours : dépose les supports (cours, séries, annales), puis relance la préparation.";
+}
+
+/**
+ * Origine d'une notion : « final » dès qu'un exercice d'annale lui est rattaché ; une notion que le
+ * modèle dit tombée sans en citer aucun redevient « cours » quand les poids sont calculés.
+ */
+function topicSource(declared: string | undefined, computed: { count: number } | undefined): string {
+  if (!computed) return declared ?? "final";
+  if (computed.count > 0) return "final";
+  return !declared || declared === "final" ? "cours" : declared;
 }
 
 export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) => void } = {}): Promise<AnalyzeResult> {
@@ -296,7 +362,9 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
     archetypeList,
     ``,
     `═══ TA TÂCHE ═══`,
-    `1) Classe CHAQUE exercice des past-exams en un TYPE/MÉTHODE précis (ex. « intégrale double — Fubini / changement de variable », « plus court chemin — Dijkstra / Bellman-Ford », « programmation dynamique — récurrence + table »…). Regroupe les exercices équivalents sous UN seul type.`,
+    ...(corpus.annales.weights.length ? [`Dans les annales, chaque exercice commence par son repère entre crochets : [A1-E4 · 25 pts] = épreuve A1, exercice 4, barème lu dans l'énoncé.`] : []),
+    ...(corpus.shown.length ? [supportMarksRule(corpus.shown)] : []),
+    `1) Classe CHAQUE exercice des past-exams en un TYPE/MÉTHODE précis (ex. « intégrale double — Fubini / changement de variable », « plus court chemin — Dijkstra / Bellman-Ford », « programmation dynamique — récurrence + table »…). Regroupe les exercices équivalents sous UN seul type.${corpus.annales.weights.length ? ` Dans "exercises", liste les repères (« A1-E4 ») des exercices de ce type : chaque repère des annales va dans au moins un type, y compris le dernier exercice de chaque épreuve.` : ""}`,
     `2) Compte combien de fois chaque type apparaît dans les past-exams (exam_count) et déduis son POIDS exam_weight = part d'emphase en % (sur les past-exams ; la somme de TOUS les exam_weight ≈ 100).`,
     `3) Ajoute les types présents dans les SÉRIES ou le PLAN mais PAS (encore) tombés en final : source="serie" ou "cours", exam_count=0, exam_weight petit mais > 0.`,
     `4) Pour chaque type : un "label" COURT, en ${lang} (la langue du cours, comme sur l'examen), "method" = la méthode/technique testée, "exo_type" = le FORMAT réel de l'exo (échelle à remplir, tableau d'accès, vrai/faux à justifier, écrire une fonction C, arbre de processus…), "trap" = le PIÈGE typique (l'idée fausse punie), "category" (regroupement), "archetype" (id ci-dessus le plus proche ou ""), "source" ("final" si vu en final, sinon "serie"/"cours"), "description" (une phrase).`,
@@ -322,15 +390,23 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
   if (!cleaned.length) throw new Error("L'analyse n'a renvoyé aucun type. Réessaie (corpus peut-être trop maigre).");
 
   step("Enregistrement de la taxonomie…", 80);
-  // normalise les poids pour qu'ils somment ~100
-  const sum = cleaned.reduce((s, t) => s + (Number(t.exam_weight) || 0), 0) || 1;
-  const upSql = `INSERT INTO topics (label, method, exo_type, trap, category, archetype, exam_weight, exam_count, source, description)
-     VALUES (?,?,?,?,?,?,?,?,?,?)
+  const supportKeys = cleaned.map((t) => citedKeys(t.supports, corpus.shown));
+  // Sans poids calculé, ceux du modèle ramenés à 100 ; une notion qu'il dit à 0 garde un petit poids.
+  const modelWeights = balanceWeights(cleaned.map((t) => ({ unseen: Number(t.exam_weight) || 0 })));
+  // Poids CALCULÉS quand le modèle a rattaché des exercices d'annale (barème, part par épreuve,
+  // genre de l'examen préparé : lib/annale-exercises) ; sinon, ceux qu'il estime, ramenés à ~100.
+  const computed = topicWeights(
+    cleaned.map((t) => ({ exercises: t.exercises, modelWeight: Number(t.exam_weight) || 0 })),
+    exerciseShares(corpus.annales.weights, corpus.annales.prepared),
+  );
+  if (computed?.uncited.length) step(`${computed.uncited.length} exercice(s) d'annale sans notion (${computed.uncited.slice(0, 6).join(", ")}) : leur part revient aux autres notions.`, 78);
+  const upSql = `INSERT INTO topics (label, method, exo_type, trap, category, archetype, exam_weight, exam_count, source, description, supports)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)
      ON CONFLICT(label) DO UPDATE SET
        method=excluded.method, exo_type=excluded.exo_type, trap=excluded.trap,
        category=excluded.category, archetype=excluded.archetype,
        exam_weight=excluded.exam_weight, exam_count=excluded.exam_count,
-       source=excluded.source, description=excluded.description`;
+       source=excluded.source, description=excluded.description, supports=excluded.supports`;
   const knownArche = new Set(p.archetypes.map((a) => a.id));
   const labels = new Set(cleaned.map((t) => t.label.trim().slice(0, 160)));
   await q.tx(async () => {
@@ -340,7 +416,8 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
       `SELECT t.id, t.label FROM topics t WHERE NOT EXISTS (SELECT 1 FROM mastery m WHERE m.topic_id = t.id AND m.attempts > 0)`,
     );
     for (const r of stale) if (!labels.has(r.label)) await q.run(`DELETE FROM topics WHERE id = ?`, r.id);
-    for (const t of cleaned) {
+    for (const [k, t] of cleaned.entries()) {
+      const w = computed?.weights[k];
       await q.run(
         upSql,
         t.label.trim().slice(0, 160),
@@ -349,15 +426,21 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
         (t.trap ?? "").slice(0, 400) || null,
         (t.category ?? "").slice(0, 80) || null,
         t.archetype && knownArche.has(t.archetype) ? t.archetype : null,
-        Math.round(((Number(t.exam_weight) || 0) / sum) * 1000) / 10,
-        Math.max(0, Math.round(Number(t.exam_count) || 0)),
-        (t.source ?? "final").slice(0, 20),
-        (t.description ?? "").slice(0, 400) || null
+        w ? w.weight : modelWeights[k],
+        w ? w.count : Math.max(0, Math.round(Number(t.exam_count) || 0)),
+        topicSource(t.source, w).slice(0, 20),
+        (t.description ?? "").slice(0, 400) || null,
+        supportKeys[k].length ? JSON.stringify(supportKeys[k]) : null,
       );
     }
+    // Les supports montrés cette fois : le contrôle de couverture les compare aux citations.
+    await q.exec(`DELETE FROM program_supports`);
+    for (const [k, s] of corpus.shown.entries()) await q.run(`INSERT INTO program_supports (ref, kind, title, seq) VALUES (?,?,?,?)`, s.key, s.kind, s.title, k);
   });
+  const overview = await programOverview();
+  if (overview.uncovered.length) step(`Programme${uncoveredNote(overview.uncovered)}`, 95);
   step("Taxonomie prête ✓", 100);
-  return { count: cleaned.length, topics: (await programOverview()).topics };
+  return { count: cleaned.length, topics: overview.topics, uncovered: overview.uncovered };
 }
 
 // ---------------- Agrégation de la partition DEPUIS l'index exo-par-exo ----------------
@@ -388,8 +471,36 @@ const CLUSTER_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-/** Un type canonique et les libellés BRUTS de l'index qu'il regroupe. */
-export type TopicCluster = { label: string; method?: string; category?: string; archetype?: string; members: string[] };
+/** Le même schéma quand le programme (séries, plan) est montré : chaque type cite ses supports. */
+const CLUSTER_PROGRAM_SCHEMA = {
+  ...CLUSTER_SCHEMA,
+  properties: {
+    types: {
+      ...CLUSTER_SCHEMA.properties.types,
+      items: {
+        ...CLUSTER_SCHEMA.properties.types.items,
+        properties: {
+          ...CLUSTER_SCHEMA.properties.types.items.properties,
+          members: { type: "array", items: { type: "string" }, description: "Les labels BRUTS (exactement tels que fournis) regroupés sous ce type ; [] pour un thème du programme jamais tombé en annale." },
+          supports: { type: "array", items: { type: "string" }, description: "Les repères des séries, chapitres et sections où ce type est travaillé, copiés tels quels (ex. « S14 », « P6.2 »)." },
+        },
+      },
+    },
+  },
+} as const;
+
+/**
+ * Un type canonique et les libellés BRUTS de l'index qu'il regroupe. `supports` : les repères du
+ * programme recopiés par le modèle (« S14 », « P6.2 ») quand le regroupement a lu le programme ; sans
+ * membre, c'est un thème du programme jamais tombé en annale.
+ */
+export type TopicCluster = { label: string; method?: string; category?: string; archetype?: string; members: string[]; supports?: unknown };
+
+/** Un thème du programme jamais tombé, tel qu'écrit dans `topics` : `keys` = clés de ses supports. */
+export type ProgrammeTheme = { label: string; method?: string; category?: string; archetype?: string; keys: string[] };
+
+/** Le programme montré au regroupement : séries et plan sous leurs repères (`programSupports`). */
+export type ProgramForClusters = { series: string; plan: string; shown: ShownSupport[] };
 
 /** Un exo de l'index, réduit à ce que la partition lit. */
 export type IndexedExo = { topic: string; method: string | null; exo_type: string | null; trap: string | null; archetype: string | null };
@@ -414,6 +525,11 @@ export type ClusterOptions = {
   target?: string;
   model?: LlmModel;
   timeoutMs?: number;
+  /**
+   * Séries et plan du cours : le même appel cite, pour chaque type, les supports où il est travaillé,
+   * et rend les thèmes du programme jamais tombés (members = []). Sans lui : regroupement seul.
+   */
+  program?: ProgramForClusters;
 };
 
 export async function clusterIndexLabels(rawCount: Map<string, number>, opts: ClusterOptions = {}): Promise<TopicCluster[]> {
@@ -422,10 +538,21 @@ export async function clusterIndexLabels(rawCount: Map<string, number>, opts: Cl
   const lang = opts.lang ?? await courseLanguageName();
   const archetypes = opts.archetypes ?? p0.archetypes;
   const target = opts.target ?? "Vise 15 à 30 types canoniques (regroupement par GRANDE technique : Divide & Conquer, Greedy, Dynamic Programming, Graphes/plus courts chemins, Flots/coupes, Arbres couvrants, Tris/sélection, Structures de données, Hachage, Récurrences/asymptotique, NP/réductions, Preuves…).";
+  const program = opts.program?.shown.length ? opts.program : undefined;
   const prompt = [
     opts.intro ?? p0.qaIntro?.() ?? "Tu es l'équipe enseignante du cours.",
+    ...(program ? [DATA_RULE, ``] : []),
     `Voici les libellés BRUTS des exercices extraits des vrais finals (avec leur nombre d'occurrences). Regroupe les ÉQUIVALENTS sous un même TYPE canonique (ex. « Strassen / matrix multiplication » et « Strassen's algorithm » → un seul type « Divide & Conquer — Strassen »). Ne fusionne PAS des techniques différentes.`,
     ...rawLabels.map((l) => `  - "${l}" (×${rawCount.get(l)})`),
+    ...(program ? [
+      ``,
+      dataBlock(`SÉRIES D'EXERCICES (types au programme, même s'ils ne sont pas encore tombés)`, [{ src: "séries", text: program.series || "(aucune série)" }]),
+      ``,
+      dataBlock(`PLAN / SCOPE DU COURS`, [{ src: "plan", text: program.plan || "(aucun plan)" }]),
+      ``,
+      supportMarksRule(program.shown),
+      `Un thème des séries ou du plan qu'aucun libellé brut ne couvre (jamais tombé en annale) devient un type à part : members = [], et ses repères dans "supports". Ne crée pas de type pour un simple titre de série ou de chapitre : un type est une technique ou une notion du cours.`,
+    ] : []),
     ...(opts.archetypes === undefined || archetypes.length ? [
       ``,
       `═══ ARCHÉTYPES (rattache via "archetype", "" si aucun) ═══`,
@@ -433,10 +560,12 @@ export async function clusterIndexLabels(rawCount: Map<string, number>, opts: Cl
     ] : []),
     ``,
     `${target} Labels canoniques en ${lang}. Chaque label BRUT doit apparaître dans EXACTEMENT un type (members = labels bruts exacts, copiés tels quels). Réponds UNIQUEMENT avec { "types": [ … ] } :`,
-    JSON.stringify(CLUSTER_SCHEMA, null, 2),
+    JSON.stringify(program ? CLUSTER_PROGRAM_SCHEMA : CLUSTER_SCHEMA, null, 2),
   ].join("\n");
   const parsed = extractJson<{ types?: TopicCluster[] }>(await completeText({ prompt, model: opts.model ?? "sonnet", timeoutMs: opts.timeoutMs ?? 600_000 }));
-  return (parsed?.types ?? []).filter((t) => t?.label && Array.isArray(t.members) && t.members.length);
+  // Sans membre, un type n'est gardé que s'il est un thème du programme cité par ses repères.
+  return (parsed?.types ?? []).filter((t) => t?.label && Array.isArray(t.members)
+    && (t.members.length || (program && citedKeys(t.supports, program.shown).length)));
 }
 
 /**
@@ -478,6 +607,43 @@ export function partitionIndex(exos: IndexedExo[], clusters: TopicCluster[], kno
   return [...byKey.values()];
 }
 
+/**
+ * Poids (%) de chaque type de la partition : la part de ses exercices dans l'examen préparé
+ * (lib/annale-exercises : barème de l'annale, part égale par épreuve, genre préparé d'abord), et non
+ * leur simple nombre — un partiel découpé en huit sous-questions pesait plus qu'un exercice de
+ * final à 25 points sur 100 (23/12/2026). Le genre d'une épreuve est celui de sa source (même titre).
+ */
+async function indexWeights(
+  exos: { id: number; topic: string; exam_title: string | null; exam_year: number | string | null; points: number | string | null }[],
+  aggs: PartitionType[],
+): Promise<(a: PartitionType) => number> {
+  const kinds = new Map<string, AnnaleKind>();
+  try {
+    for (const r of await q.all<{ title: string; type: string }>(`SELECT title AS title, type AS type FROM sources WHERE type IN ('final','midterm')`))
+      if (!kinds.has(r.title) || annaleKind(r.type) === "final") kinds.set(r.title, annaleKind(r.type));
+  } catch {}
+  // Le barème de l'index n'est pris que s'il fait le total lu dans l'annale (règle de lib/exam-points :
+  // l'indexation sort aussi des sous-questions, qui compteraient deux fois) ; sinon, parts égales.
+  const total = (await readStoredProfile())?.total_points;
+  const byExam = new Map<string, AnnaleForWeights & { title: string }>();
+  for (const e of exos) {
+    const title = e.exam_title ?? "";
+    const key = `${title}|${e.exam_year ?? ""}`;
+    if (!byExam.has(key)) byExam.set(key, { id: key, title, kind: kinds.get(title) ?? "final", exercises: [] });
+    byExam.get(key)!.exercises.push({ id: String(e.id), points: e.points == null ? null : Number(e.points) });
+  }
+  const annales = [...byExam.values()].map((a) => {
+    const pts = a.exercises.map((x) => x.points);
+    const trusted = typeof total === "number" && total > 0 && pts.every((p) => p != null && p > 0)
+      && Math.abs(pts.reduce((s: number, p) => s + (p ?? 0), 0) - total) < 0.5;
+    return trusted ? a : { ...a, exercises: a.exercises.map((x) => ({ ...x, points: null })) };
+  });
+  const shares = exerciseShares(annales, await preparedGenre());
+  const weight = new Map<PartitionType, number>();
+  for (const a of aggs) weight.set(a, exos.filter((e) => a.rawLabels.has(e.topic)).reduce((s, e) => s + (shares.get(String(e.id)) ?? 0), 0));
+  return (a) => Math.round((weight.get(a) ?? 0) * 10) / 10;
+}
+
 export type AggregateResult = {
   count: number;
   exercises: number;
@@ -485,6 +651,8 @@ export type AggregateResult = {
   clustered: boolean;
   /** La partition calculée, telle qu'écrite dans `topics` (avant retrait des doublons empilés). */
   types: PartitionType[];
+  /** Thèmes du programme jamais tombés rendus par le regroupement (notions à exam_count 0). */
+  programme: string[];
 };
 
 /**
@@ -493,8 +661,16 @@ export type AggregateResult = {
  * RÉEL des exos (doublons inclus → Strassen ×2), `exam_weight` = vraie proportion. Rattache chaque
  * exo à son `topic_id`. La forme de `topics` reste identique (génération non touchée).
  *
- * `clusters` impose un regroupement déjà calculé (aucun appel modèle) ; `dryRun` calcule la
- * partition sans rien écrire, ni table ni ligne.
+ * PROGRAMME COUVERT (23/12/2026) : le regroupement (même appel, aucun de plus) lit aussi les séries et
+ * le plan du cours sous leurs repères (`programSupports`). Il cite, pour chaque type, les supports où
+ * il est travaillé (`topics.supports`), et rend les thèmes du programme jamais tombés en annale,
+ * écrits comme notions à exam_count 0 (poids plancher, `balanceStoredWeights`). Les supports montrés
+ * vont dans `program_supports` : une série, un chapitre ou une section qu'aucune notion ne cite ressort
+ * dans les thèmes non couverts (`uncoveredThemes`). Avant, ce chemin ne montrait ni séries ni plan :
+ * une série jamais tombée (EDP de la 14e série) n'était ni une notion, ni signalée.
+ *
+ * `clusters` impose un regroupement déjà calculé (aucun appel modèle, programme non lu) ; `dryRun`
+ * calcule la partition sans rien écrire, ni table ni ligne.
  */
 export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: number) => void; clusters?: TopicCluster[]; dryRun?: boolean } = {}): Promise<AggregateResult> {
   if (!opts.dryRun) {
@@ -502,7 +678,7 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
     await ensureIndexSchema();
   }
   const step = opts.onStep ?? (() => {});
-  const exos = await q.all<{ id: number; topic: string; method: string | null; exo_type: string | null; trap: string | null; archetype: string | null }>(`SELECT id, topic, method, exo_type, trap, archetype FROM exam_exercises`);
+  const exos = await q.all<{ id: number; topic: string; method: string | null; exo_type: string | null; trap: string | null; archetype: string | null; exam_title: string | null; exam_year: number | null; points: number | null }>(`SELECT id, topic, method, exo_type, trap, archetype, exam_title, exam_year, points FROM exam_exercises ORDER BY id`);
   if (!exos.length) throw new Error("Index vide : lance d'abord l'indexation exo-par-exo des finals.");
 
   // labels bruts distincts + comptes
@@ -513,16 +689,24 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
   // clustering LLM (résilient → repli : chaque label distinct = un type)
   step(`Agrégation : regroupement de ${rawLabels.length} libellés en types…`, 94);
   let clusters: TopicCluster[] = opts.clusters ?? [];
+  let program: ProgramForClusters | undefined;
   if (!opts.clusters && rawLabels.length > 1) {
+    // Programme illisible : le regroupement se fait quand même, sans lui (rien ne sera signalé).
+    program = await excludedSourceIds().then((ex) => programSupports(ex, PLAN_BUDGET_WITH_ANNALES)).catch((e) => {
+      console.error("[program] programme illisible pour le regroupement :", (e as Error).message);
+      return undefined;
+    });
     try {
-      clusters = await clusterIndexLabels(rawCount);
+      clusters = await clusterIndexLabels(rawCount, { program });
     } catch (e) { step(`Clustering LLM indisponible (${(e as Error).message.slice(0, 40)}) → repli par label`, 95); }
   }
 
-  const aggs = partitionIndex(exos, clusters, new Set(profile().archetypes.map((a) => a.id)));
+  const knownArche = new Set(profile().archetypes.map((a) => a.id));
+  const aggs = partitionIndex(exos, clusters, knownArche);
   const clustered = clusters.length > 0;
-  if (opts.dryRun) return { count: aggs.length, exercises: exos.length, clustered, types: aggs };
-  const total = aggs.reduce((s, a) => s + a.count, 0) || 1;
+  const cover = programCoverage(clusters, aggs, rawCount, program?.shown ?? []);
+  if (opts.dryRun) return { count: aggs.length, exercises: exos.length, clustered, types: aggs, programme: cover.programme.map((c) => c.label) };
+  const weightOf = await indexWeights(exos, aggs);
 
   // reconstruit `topics` (depuis l'index) — on remplace les types d'index, on PRÉSERVE la maîtrise
   // (mastery est par topic_id ; on ré-UPSERT par label → l'id et donc la maîtrise restent si le label est stable).
@@ -533,6 +717,11 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
        category=excluded.category, archetype=excluded.archetype, exam_weight=excluded.exam_weight,
        exam_count=excluded.exam_count, source='final', description=excluded.description`;
   const newLabels = new Set(aggs.map((a) => a.label));
+  const programmeLabels = new Set(cover.programme.map((c) => c.label));
+  const progSql = `INSERT INTO topics (label, method, category, archetype, exam_weight, exam_count, source, description, supports)
+     VALUES (?,?,?,?,0,0,?,?,?)
+     ON CONFLICT(label) DO UPDATE SET method=excluded.method, category=excluded.category, archetype=excluded.archetype,
+       exam_weight=0, exam_count=0, source=excluded.source, description=excluded.description, supports=excluded.supports`;
   await q.tx(async () => {
     // table rase des types DÉRIVÉS DE L'INDEX (source='final') qui ne sont plus dans la partition
     // (évite les types périmés d'un run précédent). Les types séries/cours sont préservés ;
@@ -544,19 +733,94 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
         upSql,
         a.label, a.method?.slice(0, 400) ?? null, a.exo_type?.slice(0, 200) ?? null,
         a.trap?.slice(0, 400) ?? null, a.category?.slice(0, 80) ?? null, a.archetype,
-        Math.round((a.count / total) * 1000) / 10, a.count,
+        weightOf(a), a.count,
         `${a.count} occurrence(s) dans les vrais finals.`
       );
       const row = await q.get<{ id: number }>(`SELECT id FROM topics WHERE label = ?`, a.label);
       if (row) for (const rl of a.rawLabels) await q.run(`UPDATE exam_exercises SET topic_id = ? WHERE topic = ?`, row.id, rl);
     }
+    // Citations du programme : celles de CE regroupement seulement (une passe d'avant ne décrit plus la carte).
+    await q.run(`UPDATE topics SET supports = NULL`);
+    for (const a of aggs) {
+      const keys = cover.supportsOf.get(a) ?? [];
+      if (keys.length) await q.run(`UPDATE topics SET supports = ? WHERE label = ?`, JSON.stringify(keys), a.label);
+    }
+    if (cover.cited) {
+      // Le regroupement a refait le programme : une notion jamais tombée qu'il ne rend plus (passe
+      // précédente) disparaît, sauf si l'étudiant l'a travaillée (même règle que l'analyse résumée).
+      const stale = await q.all<{ id: number; label: string }>(
+        `SELECT t.id, t.label FROM topics t WHERE t.exam_count = 0 AND NOT EXISTS (SELECT 1 FROM mastery m WHERE m.topic_id = t.id AND m.attempts > 0)`,
+      );
+      for (const r of stale) if (!programmeLabels.has(r.label) && !newLabels.has(r.label)) await q.run(`DELETE FROM topics WHERE id = ?`, r.id);
+    }
+    for (const c of cover.programme) {
+      const keys = c.keys;
+      await q.run(
+        progSql,
+        c.label, c.method?.slice(0, 400) || null, c.category?.slice(0, 80) || null,
+        c.archetype && knownArche.has(c.archetype) ? c.archetype : null,
+        keys.some((k) => k.startsWith("series:")) ? "serie" : "cours",
+        "Au programme (séries, plan du cours), jamais tombé en annale.",
+        JSON.stringify(keys),
+      );
+    }
+    // Les supports montrés cette fois : le contrôle de couverture les compare aux citations.
+    await q.exec(`DELETE FROM program_supports`);
+    if (cover.cited) for (const [k, sup] of program!.shown.entries()) await q.run(`INSERT INTO program_supports (ref, kind, title, seq) VALUES (?,?,?,?)`, sup.key, sup.kind, sup.title, k);
   });
   // dé-doublonnage « à la source » : retire les notions EMPILÉES (analyses passées, FR/EN,
   // séries/cours SANS exos) qui font DOUBLON d'une notion réellement tombée. Zéro perte de signal :
-  // on ne touche qu'aux notions jamais tombées (exam_count=0) subsumées par une notion tombée.
-  const removed = await dedupeStackedTopics();
-  step(`Partition : ${aggs.length} types sur ${exos.length} exos indexés${removed ? ` (+${removed} doublons empilés retirés)` : ""} ✓`, 100);
-  return { count: aggs.length - removed, exercises: exos.length, clustered, types: aggs };
+  // on ne touche qu'aux notions jamais tombées (exam_count=0) subsumées par une notion tombée. Les
+  // thèmes du programme rendus par ce regroupement restent : le modèle les a distingués dans le même appel.
+  const removed = await dedupeStackedTopics(programmeLabels);
+  await balanceStoredWeights();
+  step(`Partition : ${aggs.length} types sur ${exos.length} exos indexés${cover.programme.length ? `, ${cover.programme.length} thème(s) du programme jamais tombé(s)` : ""}${removed ? ` (+${removed} doublons empilés retirés)` : ""} ✓`, 100);
+  return { count: aggs.length + cover.programme.length - removed, exercises: exos.length, clustered, types: aggs, programme: cover.programme.map((c) => c.label) };
+}
+
+/**
+ * Ce que le regroupement dit du programme, sans base ni modèle : les repères cités par chaque type
+ * de la partition (union des types du modèle qui y tombent, par exercice ou par libellé), les thèmes
+ * du programme sans exercice d'annale (un par libellé, avec les clés de leurs supports), et s'il a
+ * cité quoi que ce soit (sinon on ne sait rien du programme : rien n'est signalé). Pur.
+ */
+export function programCoverage(clusters: TopicCluster[], aggs: PartitionType[], rawCount: Map<string, number>, shown: ShownSupport[]): { supportsOf: Map<PartitionType, string[]>; programme: ProgrammeTheme[]; cited: boolean } {
+  const supportsOf = new Map<PartitionType, string[]>();
+  const programme: ProgrammeTheme[] = [];
+  if (!shown.length) return { supportsOf, programme, cited: false };
+  const byLabel = new Map(aggs.map((a) => [norm(a.label), a]));
+  const cite = (a: PartitionType, keys: string[]) => supportsOf.set(a, [...new Set([...(supportsOf.get(a) ?? []), ...keys])]);
+  let cited = false;
+  for (const c of clusters) {
+    const keys = citedKeys(c.supports, shown);
+    if (!keys.length) continue;
+    cited = true;
+    const member = c.members.find((m) => rawCount.has(m));
+    // Un type de la partition (par ses exercices, ou par son libellé) garde les repères cités.
+    const a = member ? aggs.find((x) => x.rawLabels.has(member)) : byLabel.get(norm(c.label));
+    if (a) cite(a, keys);
+    else if (!member) {
+      // Deux thèmes du programme de même libellé n'en font qu'un, avec les repères des deux.
+      const same = programme.find((x) => norm(x.label) === norm(c.label));
+      if (same) same.keys = [...new Set([...same.keys, ...keys])];
+      else programme.push({ label: c.label.trim().slice(0, 160), method: c.method, category: c.category, archetype: c.archetype, keys });
+    }
+  }
+  return { supportsOf, programme, cited };
+}
+
+/**
+ * Après l'agrégation de l'index, les notions jamais tombées gardées d'une analyse précédente (séries,
+ * cours) s'ajoutaient avec leur ancien poids aux poids de l'index : total au-delà de 100, et une
+ * notion « 4 %, 0 fois » d'une passe ancienne restait affichée telle quelle. Elles gardent un petit
+ * poids plafonné ; les notions tombées se partagent le reste (lib/annale-exercises).
+ */
+async function balanceStoredWeights(): Promise<void> {
+  const rows = await q.all<{ id: number; exam_weight: number | string | null; exam_count: number | string | null }>(`SELECT id, exam_weight, exam_count FROM topics ORDER BY id`);
+  const weights = balanceWeights(rows.map((r) => (Number(r.exam_count) > 0 ? { fallen: Number(r.exam_weight) || 0 } : { unseen: Number(r.exam_weight) || 0 })));
+  await q.tx(async () => {
+    for (const [k, r] of rows.entries()) if (weights[k] !== Number(r.exam_weight)) await q.run(`UPDATE topics SET exam_weight = ? WHERE id = ?`, weights[k], r.id);
+  });
 }
 
 /** Tokens signifiants d'un label (≥ 3 lettres, sans accents), pour comparer deux notions. */
@@ -570,14 +834,14 @@ function labelTokens(label: string): Set<string> {
  * Conservateur : une notion série UNIQUE (aucun recouvrement fort avec une notion tombée) est gardée
  * — c'est un vrai « au programme, pas encore tombé ». Renvoie le nombre de doublons supprimés.
  */
-export async function dedupeStackedTopics(): Promise<number> {
+export async function dedupeStackedTopics(keep: Set<string> = new Set()): Promise<number> {
   await ensureProgramSchema();
   const rows = await q.all<{ id: number; label: string; exam_count: number }>(`SELECT id, label, exam_count FROM topics`);
   const fallen = rows.filter((r) => (r.exam_count ?? 0) > 0).map((r) => ({ ...r, toks: labelTokens(r.label) }));
   if (!fallen.length) return 0;
   let removed = 0;
   for (const r of rows) {
-    if ((r.exam_count ?? 0) > 0) continue; // jamais toucher une notion tombée
+    if ((r.exam_count ?? 0) > 0 || keep.has(r.label)) continue; // jamais toucher une notion tombée
     const t = labelTokens(r.label);
     if (!t.size) continue;
     const dup = fallen.some((f) => {
@@ -596,7 +860,7 @@ export async function dedupeStackedTopics(): Promise<number> {
  * Construit le blueprint EXHAUSTIF : index exo-par-exo des finals → agrégation en partition
  * typée à vrais poids. Repli sur l'ancien résumé (analyzeBlueprint) si aucun final indexable.
  */
-export async function rebuildBlueprintFromIndex(opts: { onStep?: (m: string, p: number) => void } = {}): Promise<{ exams: number; exercises: number; types: number; chapters: number; mapped: number }> {
+export async function rebuildBlueprintFromIndex(opts: { onStep?: (m: string, p: number) => void } = {}): Promise<{ exams: number; exercises: number; types: number; chapters: number; mapped: number; uncovered: UncoveredTheme[] }> {
   const step = opts.onStep ?? (() => {});
   const idx = await indexExamExercises({ onStep: (s, p) => step(s, Math.round(p * 0.65)) });
   let types: number;
@@ -605,6 +869,7 @@ export async function rebuildBlueprintFromIndex(opts: { onStep?: (m: string, p: 
     const r = await analyzeBlueprint({ onStep: (s, p) => step(s, 66 + Math.round(p * 0.08)) });
     types = r.count;
   } else {
+    // Programme (séries, plan) lu dans le même appel de regroupement : citations et thèmes jamais tombés.
     const agg = await aggregateTopicsFromIndex({ onStep: (s, p) => step(s, 65 + Math.round(p * 0.09)) });
     types = agg.count;
   }
@@ -618,7 +883,9 @@ export async function rebuildBlueprintFromIndex(opts: { onStep?: (m: string, p: 
   } catch (e) {
     step(`ADN d'examen incomplet (${(e as Error).message.slice(0, 50)}), relance « npm run dna »`, 100);
   }
-  return { exams: idx.exams, exercises: idx.exercises, types, chapters: plan.plan.chapters, mapped: plan.map.mapped };
+  const { uncovered } = await programOverview();
+  if (uncovered.length) step(`Programme${uncoveredNote(uncovered)}`, 100);
+  return { exams: idx.exams, exercises: idx.exercises, types, chapters: plan.plan.chapters, mapped: plan.map.mapped, uncovered };
 }
 
 // ---------------- Vue « Couverture & Maîtrise » ----------------
@@ -666,6 +933,8 @@ export type ProgramOverview = {
   topics: TopicView[];
   chapters: PlanChapterView[]; // plan de cours du prof (vide si non dérivable pour ce cours)
   planOk: boolean; // le plan a-t-il été dérivé pour ce cours ?
+  /** Séries et chapitres du programme qu'aucune notion ne couvre (contrôle sans modèle, voir uncoveredThemes). */
+  uncovered: UncoveredTheme[];
   stats: {
     total: number;
     covered: number; // ≥1 tentative
@@ -798,7 +1067,35 @@ export async function programOverview(): Promise<ProgramOverview> {
     };
   });
 
-  return { topics: views, chapters, planOk: chapters.length > 0, stats };
+  return { topics: views, chapters, planOk: chapters.length > 0, stats, uncovered: await uncoveredThemes(views, chapters) };
+}
+
+/**
+ * THÈMES DU PROGRAMME SANS NOTION, sans appel au modèle. D'abord les citations de l'analyse
+ * résumée : chaque série et chaque chapitre montrés au modèle (`program_supports`) qu'aucune notion
+ * ne cite (`topics.supports`). Sans citation (carte bâtie par l'index des annales, réponse sans
+ * repères) : les chapitres du plan du prof sans notion rattachée, si le rattachement a eu lieu.
+ * Sinon on ne sait pas : rien n'est signalé (jamais une similarité devinée).
+ */
+async function uncoveredThemes(topics: { id: number; chapterId?: number | null }[], chapters: PlanChapterView[]): Promise<UncoveredTheme[]> {
+  let shown: { ref: string; kind: string; title: string }[] = [];
+  let cited: string[] = [];
+  try {
+    await q.ensureTable("program_supports");
+    await q.ensureColumns("topics", ["supports"]);
+    shown = await q.all<{ ref: string; kind: string; title: string }>(`SELECT ref AS ref, kind AS kind, title AS title FROM program_supports ORDER BY seq`);
+    for (const r of await q.all<{ supports: string | null }>(`SELECT supports AS supports FROM topics WHERE supports IS NOT NULL`)) {
+      try { cited.push(...(JSON.parse(r.supports ?? "[]") as unknown[]).map(String)); } catch { /* colonne illisible : ignorée */ }
+    }
+  } catch (e) {
+    console.error("[program] couverture du programme illisible :", (e as Error).message);
+    cited = [];
+  }
+  if (shown.length && cited.length) {
+    return uncoveredSupports(shown.map((s) => ({ key: s.ref, kind: supportKind(s.kind), title: s.title })), cited);
+  }
+  if (!topics.some((t) => t.chapterId != null)) return [];
+  return chapters.filter((c) => c.notionCount === 0).map((c) => ({ kind: "chapter", title: c.title }));
 }
 
 export async function getTopic(id: number): Promise<Topic | null> {

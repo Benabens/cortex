@@ -5,9 +5,11 @@
  * annales : un cours sans annale n'avait pas de format, retombait sur le
  * générateur d'exercices STEM, et le « focus » servait à forcer la forme. Ici :
  *
- *  - `resolveExamFormat()` dit ce qu'on sait du format, et d'où on le sait, par
- *    ordre de confiance : annales > format déclaré > questions d'exemple
- *    officielles > infos de cours (syllabus, Moodle) > inconnu ;
+ *  - `resolveExamFormat()` dit ce qu'on sait du format, et d'où on le sait : ce que
+ *    l'étudiant a déclaré (type, nombre, durée) l'emporte, les annales du même genre
+ *    (final ou partiel) complètent ce qu'il n'a pas dit (barème, forme, mode de
+ *    réponse) ; sans déclaration, annales > questions d'exemple officielles > infos
+ *    de cours (syllabus, Moodle) > inconnu ;
  *  - `planMockExam()` choisit le générateur. Tout examen blanc (app, connecteur
  *    MCP, programme) passe par lui ; le focus reste un accent THÉMATIQUE ;
  *  - un format inconnu n'est jamais inventé : la génération est refusée avec
@@ -23,6 +25,7 @@ import { DEFAULT_COURSE, getCourse, reloadCourses } from "@/lib/courses";
 import { sanitizeCorpus } from "@/lib/prompt-safety";
 import { excludedSourceIds, materialLabel } from "@/lib/source-scope";
 import { EXAM_HAS_TEXT } from "@/lib/sources";
+import { readPrintedScale, saysScale } from "@/lib/exam-scale";
 import { languageName } from "@/lib/profiles/generic-directives";
 import type { FormatProfile } from "@/lib/format";
 import { UserFacingError, userError, type UserError } from "@/lib/i18n/user-error";
@@ -58,6 +61,8 @@ export type DeclaredFormat = {
   answerMode?: AnswerMode;
   /** Absent = rien de déclaré : la garde de l'examen n'en dit rien. */
   documents?: DocumentRule;
+  /** Examen préparé : final ou partiel. Absent = rien de déclaré : les annales décident (`examGenreOf`). */
+  genre?: AnnalesGenre;
 };
 
 export class InvalidFormatError extends UserFacingError {
@@ -73,8 +78,14 @@ export type Discipline = "stem" | "humanities";
 /** D'où vient ce qu'on sait du format, du plus sûr au moins sûr. */
 export type FormatBasis = "annales" | "declared" | "sample_questions" | "course_info" | "unknown";
 
+/** Genre d'une épreuve : examen final ou partiel (mi-semestre, quiz). */
+export const ANNALES_GENRES = ["final", "midterm"] as const;
+export type AnnalesGenre = (typeof ANNALES_GENRES)[number];
+
 export type ExamFormat = {
   basis: FormatBasis;
+  /** Format déclaré complété par un profil d'annales du même genre (barème, forme, mode de réponse). */
+  withAnnales?: true;
   /** « midterm » quand les annales du cours ne sont que des partiels ; absent sinon (un final). */
   genre?: "midterm";
   /** null ⇔ format inconnu (basis « unknown »). */
@@ -237,7 +248,14 @@ export function parseDeclaredFormat(input: unknown): DeclaredFormat | null {
     if (!(DOCUMENT_RULES as readonly string[]).includes(d)) throw new InvalidFormatError(userError("exam_format_documents_unknown", { documents: String(rawDocs) }));
     documents = d as DocumentRule;
   }
-  return { kind: kind as ExamKind, questionCount, durationMin, language, ...(answerMode ? { answerMode } : {}), ...(documents ? { documents } : {}) };
+  const rawGenre = o.genre ?? o.exam_genre;
+  let genre: AnnalesGenre | null = null;
+  if (rawGenre !== undefined && rawGenre !== null && rawGenre !== "") {
+    const g = String(rawGenre).trim().toLowerCase();
+    if (!(ANNALES_GENRES as readonly string[]).includes(g)) throw new InvalidFormatError(userError("exam_format_genre_unknown", { genre: String(rawGenre) }));
+    genre = g as AnnalesGenre;
+  }
+  return { kind: kind as ExamKind, questionCount, durationMin, language, ...(answerMode ? { answerMode } : {}), ...(documents ? { documents } : {}), ...(genre ? { genre } : {}) };
 }
 
 /** Réponse unique quand rien ne dit le contraire (sans annale, sans déclaration, sources muettes). */
@@ -419,18 +437,80 @@ export type StoredProfile = FormatProfile & {
   answer_mode?: AnswerMode | null;
   /** Mise en page relevée dans l'annale à la préparation (lib/exam-layout-survey) ; absent = défaut neutre. */
   layout?: SurveyedLayout;
+  /**
+   * Genre des annales lues par la détection (lib/format : les finals seuls quand il y en a).
+   * Absent : profil détecté avant le 23/12/2026, sur des finals et des partiels mêlés.
+   */
+  annales_genre?: AnnalesGenre;
 };
 
-/** Dernier profil détecté (lu ici plutôt que via lib/format, qui dépend de ce module). */
+/**
+ * Genre de l'examen préparé, LA règle (format, barème, poids des notions de lib/program) : celui
+ * que l'étudiant a DÉCLARÉ ; sinon d'après les annales du cours, un final dès qu'il y a une annale
+ * finale, un partiel quand elles le sont toutes ; null sans déclaration ni annale. Un partiel
+ * déclaré, avec un final et deux partiels en annales, se prépare comme un partiel.
+ */
+export function examGenreOf(past: { count: number; finals: number }, declared: Pick<DeclaredFormat, "genre"> | null | undefined): AnnalesGenre | null {
+  if (declared?.genre) return declared.genre;
+  return past.count > 0 ? (past.finals > 0 ? "final" : "midterm") : null;
+}
+
+/**
+ * Un profil d'annales vaut pour l'examen préparé s'il a été lu dans des annales du même genre :
+ * le barème ou la forme d'un partiel ne s'applique jamais à un final (ni l'inverse) ; rien plutôt
+ * que ça. Un profil hors annales (exemples, infos du cours) ou d'avant ce marqueur reste valable.
+ */
+function profileFitsExam(p: StoredProfile, genre: AnnalesGenre | null): boolean {
+  if ((p.basis ?? "annales") !== "annales" || !p.annales_genre) return true;
+  return p.annales_genre === genre;
+}
+
+/**
+ * Dernier profil détecté (lu ici plutôt que via lib/format, qui dépend de ce module), s'il vaut pour
+ * l'examen préparé (`profileFitsExam`) : tous les lecteurs du barème et de la forme passent par ici.
+ */
 export async function readStoredProfile(): Promise<StoredProfile | null> {
   try {
     await q.ensureTable("format_profile");
     const r = await q.get<{ json: string }>(`SELECT json FROM format_profile ORDER BY id DESC LIMIT 1`);
-    return r ? cleanProfile(JSON.parse(r.json) as StoredProfile) : null;
+    if (!r) return null;
+    const p = cleanProfile(JSON.parse(r.json) as StoredProfile);
+    const genre = await currentExamGenre();
+    if (!profileFitsExam(p, genre)) return null;
+    // Le total d'un profil d'annales est celui que l'annale écrit, lu par le code ; jamais l'addition du modèle.
+    return (p.basis ?? "annales") === "annales" ? { ...p, total_points: (await printedAnnaleTotal(p.annales_genre ?? genre)) ?? 0 } : p;
   } catch (e) {
     reportFormatFailure("format_profile", e);
     return null;
   }
+}
+
+/**
+ * Total de points que l'annale la plus récente du genre préparé ÉCRIT (lib/exam-scale : barème par
+ * question, total imprimé), lu par le code. MATH-203 (23/12/2026) : le modèle de la détection
+ * additionnait 64 points pour un final de 62. La plus récente annale qui dit quelque chose de son
+ * barème décide : un désaccord ou des points illisibles y donnent null, jamais une annale plus
+ * ancienne ni le total du modèle (un total faux est pire qu'aucun). Sans annale lisible : null.
+ */
+async function printedAnnaleTotal(genre: AnnalesGenre | null): Promise<number | null> {
+  await q.ensureTable("sources");
+  await q.ensureTable("items");
+  const types = genre ? [genre] : ["final", "midterm"];
+  const rows = await q.all<{ sid: number | string; text: string | null }>(
+    `SELECT s.id sid, i.text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type IN (${types.map(() => "?").join(",")})
+     ORDER BY (s.year IS NULL), s.year DESC, s.id DESC, i.id`, ...types,
+  );
+  const annales = new Map<string, string[]>();
+  for (const r of rows) {
+    const key = String(r.sid);
+    if (!annales.has(key)) annales.set(key, []);
+    annales.get(key)!.push(r.text ?? "");
+  }
+  for (const pages of annales.values()) {
+    const text = pages.join("\n");
+    if (saysScale(text)) return readPrintedScale(text).total;
+  }
+  return null;
 }
 
 /** Nombre lu tel quel, ou écrit en texte (« 90 », « 90 min »). */
@@ -481,13 +561,21 @@ export function cleanProfile<P extends FormatProfile>(p: P): P {
   };
 }
 
-/** Annales ingérées (finals, partiels) : leur nombre, et un échantillon de leur texte pour la langue. */
+/** Genre de l'examen préparé du cours courant (`examGenreOf`) ; null sans annale. Une seule règle pour la détection et la lecture du profil. */
+export async function currentExamGenre(): Promise<AnnalesGenre | null> {
+  const courseId = currentCourse();
+  return examGenreOf(await annales(0), courseId === DEFAULT_COURSE ? null : getCourse(courseId).examFormat);
+}
+
+/** Annales ingérées (finals, partiels) : leur nombre, et un échantillon de leur texte pour la langue (`cap` 0 : sans texte). */
 async function annales(cap = 8000): Promise<{ count: number; finals: number; text: string }> {
   try {
+    await q.ensureTable("sources");
+    await q.ensureTable("items");
     const n = await q.get<{ n: number; finals: number }>(`SELECT count(*) n, SUM(CASE WHEN type = 'final' THEN 1 ELSE 0 END) finals FROM sources WHERE type IN ('final','midterm') AND ${EXAM_HAS_TEXT}`);
     const count = Number(n?.n ?? 0);
     const finals = Number(n?.finals ?? 0);
-    if (!count) return { count, finals, text: "" };
+    if (!count || cap <= 0) return { count, finals, text: "" };
     const rows = await q.all<{ text: string }>(
       `SELECT i.text FROM items i JOIN sources s ON s.id = i.source_id WHERE s.type IN ('final','midterm') ORDER BY ${await corpusOrderBy({ sources: "s", items: "i" })} LIMIT 40`,
     );
@@ -552,11 +640,13 @@ function fromAnnalesProfile(p: FormatProfile, language: string, discipline: Disc
   const qcmShare = types.filter((t) => t.type === "scq" || t.type === "mcq").reduce((s, t) => s + (t.approx_count || 0), 0);
   const documents = (DOCUMENT_RULES as readonly string[]).includes(p.documents ?? "") ? (p.documents as DocumentRule) : null;
   // Durée déclarée (l'épreuve de cette année), sinon celle de l'annale ; illisible (0) = inconnue (audit 3, P1-3).
-  const base = { basis: "annales" as const, durationMin: declared?.durationMin || p.duration_min || null, language, discipline, summary: p.format_summary || "", evidence: [], documents, ...(positive(p.total_points) ? { totalPoints: p.total_points } : {}) };
+  // Résumé écrit par le code (describe) : celui du modèle additionnait lui-même le barème (64 points
+  // pour un final de 62, MATH-203) et ne comptait que les QCM d'une épreuve mixte.
+  const base = { basis: "annales" as const, durationMin: declared?.durationMin || p.duration_min || null, language, discipline, evidence: [], documents, ...(positive(p.total_points) ? { totalPoints: p.total_points } : {}) };
   const composite = blocksOf(p);
   if (composite) {
     const { count, ...blocks } = composite;
-    return { ...base, kind: "composite", questionCount: count, openCount: null, blocks };
+    return make({ ...base, kind: "composite", questionCount: count, openCount: null, blocks });
   }
   if (!p.has_mcq) {
     // Le nombre de questions de l'annale, et sa forme : 1 à 3 sujets tout ouverts dans un cours de
@@ -565,7 +655,7 @@ function fromAnnalesProfile(p: FormatProfile, language: string, discipline: Disc
     const written = types.filter((t) => t.type !== "scq" && t.type !== "mcq");
     const count = written.reduce((s, t) => s + (t.approx_count || 0), 0);
     const essay = count > 0 && count <= 3 && discipline === "humanities" && written.every((t) => t.type === "open");
-    return { ...base, kind: essay ? "essay" : "exercises", questionCount: count > 0 ? clamp(count, 1, EXERCISES_MAX) : null, openCount: null };
+    return make({ ...base, kind: essay ? "essay" : "exercises", questionCount: count > 0 ? clamp(count, 1, EXERCISES_MAX) : null, openCount: null });
   }
   // Le nombre de l'annale, borné à QCM_MAX seulement (audit 3, P0-4 : une annale de 40 QCM
   // sortait en 20, un quiz de 5 en 8) ; inconnu → le défaut du plan.
@@ -576,26 +666,79 @@ function fromAnnalesProfile(p: FormatProfile, language: string, discipline: Disc
   const openCount = Math.min(3, Math.max(0, written));
   const kind = openCount > 0 ? "mixed" : "qcm";
   const answerMode = annalesAnswerMode(p) ?? declared?.answerMode ?? "mixed";
-  return { ...base, kind, questionCount, openCount, answerMode, optionsPerQuestion: optionsOf(p), summary: withAnswerMode(base.summary, answerMode) };
+  return make({ ...base, kind, questionCount, openCount, answerMode, optionsPerQuestion: optionsOf(p) });
 }
+
+/** Le format vient des annales ou elles le complètent : leur profil (barème, style) s'applique. */
+export function usesAnnales(f: Pick<ExamFormat, "basis" | "withAnnales"> | null | undefined): boolean {
+  return f?.basis === "annales" || !!f?.withAnnales;
+}
+
+/** Même famille d'épreuve : les nombres et la forme de l'une valent pour l'autre (QCM et mixte sont des QCM). */
+const sameFamily = (a: ExamKind | null, b: ExamKind | null) => a === b || (hasChoices(a) && hasChoices(b));
+
+/**
+ * Format DÉCLARÉ, complété par le profil d'annales du même genre quand il y en a un. Ce que
+ * l'étudiant a dit (type, nombre, durée, mode de réponse) l'emporte toujours ; les annales ne
+ * donnent que ce qu'il n'a pas dit, et seulement pour une épreuve de la même famille : le nombre,
+ * le barème, la forme des questions composées, les ouvertes d'un mixte, les options d'un QCM, le
+ * mode de réponse. La durée et les documents permis, qui ne dépendent pas de la forme, viennent de
+ * l'annale quelle que soit la famille. `withAnnales` n'est posé que si un champ en vient vraiment.
+ * PHYS-114 (23/12/2026) : 4 exercices en 180 min déclarés, l'annale en disait 3 sur 75 points, et
+ * c'est elle que Cortex annonçait.
+ */
+function fromDeclared(declared: DeclaredFormat, annalesProfile: FormatProfile | null, language: string, discipline: Discipline, sourcesMode: AnswerMode | null | undefined): ExamFormat {
+  const a = annalesProfile ? fromAnnalesProfile(annalesProfile, language, discipline, declared) : null;
+  const same = !!a && sameFamily(declared.kind, a.kind);
+  const choices = hasChoices(declared.kind);
+  const fromAnnales = annalesProfile && same ? annalesAnswerMode(annalesProfile) : null;
+  const blocks = declared.kind === "composite" ? (same && a?.blocks ? { ...a.blocks, totalPoints: sameCountOf(declared, a) ? a.blocks.totalPoints : null } : { sections: [], ...PARTS_DEFAULT, totalPoints: null }) : undefined;
+  const borrowed = same || (!declared.durationMin && !!a?.durationMin) || !!a?.documents;
+  // Le barème de l'annale ne vaut que pour autant de questions qu'elle en a : 4 exercices déclarés
+  // ne font pas les 75 points d'une annale à 3 (note de revue de #102). Rien plutôt qu'un total faux.
+  const sameCount = same && sameCountOf(declared, a!);
+  return make({
+    basis: "declared", ...(borrowed ? { withAnnales: true as const } : {}),
+    kind: declared.kind,
+    questionCount: declared.questionCount ?? (same ? a!.questionCount : null),
+    openCount: declared.kind === "mixed" && a?.kind === "mixed" ? a.openCount : null,
+    durationMin: declared.durationMin ?? a?.durationMin ?? null,
+    language, discipline, evidence: [],
+    ...(blocks ? { blocks } : {}),
+    answerMode: choices ? declared.answerMode ?? fromAnnales ?? sourcesMode ?? DEFAULT_ANSWER_MODE : null,
+    ...(choices && same && a?.optionsPerQuestion ? { optionsPerQuestion: a.optionsPerQuestion } : {}),
+    ...(a?.documents ? { documents: a.documents } : {}),
+    ...(sameCount && a?.totalPoints ? { totalPoints: a.totalPoints } : {}),
+  });
+}
+
+/**
+ * La déclaration annonce la même épreuve que l'annale : même type (un QCM déclaré n'a pas les
+ * ouvertes d'une annale mixte, que son total compte) et même nombre de questions, ou aucun.
+ */
+const sameCountOf = (declared: DeclaredFormat, a: ExamFormat) => declared.kind === a.kind && (declared.questionCount === null || declared.questionCount === a.questionCount);
 
 const ANSWER_LABEL: Record<AnswerMode, string> = { single: "à réponse unique", multiple: "à réponses multiples", mixed: "à réponse unique ou multiple" };
-
-/** Le résumé d'un format à choix dit son mode de réponse (sauf s'il le dit déjà). */
-function withAnswerMode(summary: string, mode: AnswerMode | null | undefined): string {
-  if (!mode || !summary || /réponses? (?:unique|multiples?)/i.test(summary)) return summary;
-  return `${summary}, ${ANSWER_LABEL[mode]}`;
-}
 
 function describe(f: Omit<ExamFormat, "summary">): string {
   if (!f.kind) return "Format inconnu";
   const choices = f.answerMode && hasChoices(f.kind) ? `QCM ${ANSWER_LABEL[f.answerMode]}` : null;
   const parts = [choices ? (f.kind === "mixed" ? `${choices} + questions ouvertes` : choices) : KIND_LABEL[f.kind]];
   if (f.kind === "composite") parts[0] = `${f.questionCount ? `${f.questionCount} ` : ""}questions composées (scénario + ${f.blocks ? `${f.blocks.partsMin} à ${f.blocks.partsMax}` : "plusieurs"} sous-questions)`;
+  else if (f.kind === "mixed" && f.questionCount) parts.push(mixedCountLabel(f.questionCount, f.openCount));
   else if (f.questionCount) parts.push(`${f.questionCount} ${f.kind === "exercises" || f.kind === "essay" || f.kind === "oral" ? "sujet(s)" : "questions"}`);
   if (f.durationMin) parts.push(`${f.durationMin} min`);
-  const from = { annales: "d'après les annales", declared: "déclaré", sample_questions: "d'après les questions d'exemple officielles", course_info: "d'après les infos du cours", unknown: "" }[f.basis];
+  if (f.totalPoints) parts.push(`${f.totalPoints} points`);
+  const from = { annales: "d'après les annales", declared: f.withAnnales ? "déclaré, complété par les annales" : "déclaré", sample_questions: "d'après les questions d'exemple officielles", course_info: "d'après les infos du cours", unknown: "" }[f.basis];
   return `${parts.join(", ")} (${from}, en ${f.language})`;
+}
+
+/**
+ * Composition d'une épreuve mixte : « 12 QCM + 3 questions ouvertes », jamais « 12 questions »
+ * (MATH-203 : 15 questions dont 12 QCM s'affichaient « 12 questions »). Ouvertes inconnues : « 12 QCM ».
+ */
+export function mixedCountLabel(qcm: number, open: number | null | undefined): string {
+  return positive(open) ? `${qcm} QCM + ${open} question${open > 1 ? "s" : ""} ouverte${open > 1 ? "s" : ""}` : `${qcm} QCM`;
 }
 
 function make(f: Omit<ExamFormat, "summary">, summary?: string): ExamFormat {
@@ -612,10 +755,11 @@ const MEMO_MAX = 500;
 
 /**
  * Ce qu'on sait du format d'examen du cours COURANT, et d'où on le sait.
- * Ordre de confiance : annales (format détecté) > format déclaré > annales au
- * format pas encore détecté (comportement historique : exercices) > questions
- * d'exemple officielles > infos de cours > inconnu. La langue est celle du
- * cours, sauf langue déclarée, ou annales (à défaut, supports) écrits dans une autre langue.
+ * Ordre : format déclaré, complété par les annales du même genre (`fromDeclared`) > annales
+ * (format détecté) > annales au format pas encore détecté (comportement historique : exercices)
+ * > questions d'exemple officielles > infos de cours > inconnu. Un profil lu dans des annales
+ * d'un autre genre (partiels pour un final) ne sert pas (`readStoredProfile`). La langue est celle
+ * du cours, sauf langue déclarée, ou annales (à défaut, supports) écrits dans une autre langue.
  */
 export async function resolveExamFormat(): Promise<ExamFormat> {
   const courseId = currentCourse();
@@ -642,17 +786,12 @@ export async function resolveExamFormat(): Promise<ExamFormat> {
   if (courseId === DEFAULT_COURSE) {
     // Format historique figé (calcul / trace / figures) : jamais re-détecté.
     format = make({ basis: "annales", kind: "exercises", questionCount: null, openCount: null, durationMin: course.durationMin, language, discipline: "stem", evidence: [] });
-  } else if (hasAnnales && stored && basisOf(stored) === "annales") {
-    format = fromAnnalesProfile(stored, language, discipline, declared);
   } else if (declared) {
-    // Mode non déclaré : celui que disent les sources (détection sans annale), sinon réponse unique.
+    // Mode non déclaré : celui des annales du même genre, sinon celui que disent les sources (détection sans annale), sinon réponse unique.
     const fromSources = stored && basisOf(stored) !== "annales" ? stored.answer_mode : null;
-    format = make({
-      basis: "declared", kind: declared.kind, questionCount: declared.questionCount, openCount: null,
-      durationMin: declared.durationMin, language, discipline, evidence: [],
-      ...(declared.kind === "composite" ? { blocks: { sections: [], ...PARTS_DEFAULT, totalPoints: null } } : {}),
-      answerMode: hasChoices(declared.kind) ? declared.answerMode ?? fromSources ?? DEFAULT_ANSWER_MODE : null,
-    });
+    format = fromDeclared(declared, hasAnnales && stored && basisOf(stored) === "annales" ? stored : null, language, discipline, fromSources);
+  } else if (hasAnnales && stored && basisOf(stored) === "annales") {
+    format = fromAnnalesProfile(stored, language, discipline, null);
   } else if (hasAnnales) {
     format = make({ basis: "annales", kind: "exercises", questionCount: null, openCount: null, durationMin: null, language, discipline, evidence: [] });
   } else if (stored && (basisOf(stored) === "sample_questions" || basisOf(stored) === "course_info") && stored.exam_kind) {
@@ -667,8 +806,8 @@ export async function resolveExamFormat(): Promise<ExamFormat> {
     format = make({ basis: "unknown", kind: null, questionCount: null, openCount: null, durationMin: null, language, discipline, evidence: [] }, "Format inconnu");
   }
   memo.delete(courseId);
-  // Annales toutes partielles : l'examen blanc est un partiel (« Midterm exam »), pas un final (audit 1, P1-8).
-  if (courseId !== DEFAULT_COURSE && hasAnnales && past.finals === 0) format = { ...format, genre: "midterm" };
+  // Partiel préparé (déclaré, ou annales toutes partielles) : l'examen blanc est un partiel (« Midterm exam »), pas un final (audit 1, P1-8).
+  if (courseId !== DEFAULT_COURSE && examGenreOf(past, declared) === "midterm") format = { ...format, genre: "midterm" };
   memo.set(courseId, format);
   if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value!);
   return format;
@@ -722,7 +861,8 @@ export function formatContextFor(courseId: string): { kind: ExamKind | null; lan
   // Documents permis : la déclaration, sinon ce que l'annale écrit ; jamais deviné.
   const documents = c.examFormat?.documents ?? known?.documents ?? null;
   if (known) return { kind: known.kind, language: known.language, discipline: known.discipline, durationMin: known.durationMin, documents, totalPoints: known.totalPoints ?? known.blocks?.totalPoints ?? null, ...(known.genre ? { genre: known.genre } : {}) };
-  return { kind: c.examFormat?.kind ?? null, language: c.examFormat?.language || c.language || FALLBACK_LANGUAGE, discipline: inferDiscipline({ code: c.examCode, name: c.examName }), durationMin: c.examFormat?.durationMin ?? null, documents, totalPoints: null };
+  // Pas encore résolu dans ce process : le genre déclaré vaut déjà (les annales, elles, attendent la résolution).
+  return { kind: c.examFormat?.kind ?? null, language: c.examFormat?.language || c.language || FALLBACK_LANGUAGE, discipline: inferDiscipline({ code: c.examCode, name: c.examName }), durationMin: c.examFormat?.durationMin ?? null, documents, totalPoints: null, ...(c.examFormat?.genre === "midterm" ? { genre: "midterm" as const } : {}) };
 }
 
 /**

@@ -38,7 +38,7 @@ export default defineTool({
   title: "Generate a mock exam",
   description:
     "Generates a full mock exam in the course's real exam format: multiple choice, exercises, mixed, composite questions (scenario + sub-questions), essay or oral. " +
-    "The format comes from the course's past exams, else from the format declared with set_exam_format, else from official sample questions or exam instructions found in its materials; " +
+    "The format declared with set_exam_format wins (past exams of the same kind, final or midterm, only fill in what it leaves out); else the course's past exams, finals before midterms; else official sample questions or exam instructions found in its materials; " +
     "when none of these says what the exam looks like, the call fails with format_required and spends nothing. " +
     "format sets the type for THIS exam only (mcq = multiple-choice questions only) and takes precedence over the course's format, which is only the default. " +
     "chapter (from the course plan, e.g. \"3\") or focus adds an emphasis on a THEME, never a format (\"20 MCQ\" in focus does not make a multiple-choice exam): " +
@@ -59,7 +59,7 @@ export default defineTool({
     focus: z.string().min(1).max(FIELD_LIMITS.focus).optional().describe("Free THEMATIC emphasis, e.g. \"eigenvalues and diagonalisation\" (a topic, not a format)."),
     target: z.enum(TARGET_SOURCES).optional().describe("Emphasis taken from the student's notes: error_log (top 3 rules of the error log) or what_comes_up (top 3 traps of what comes up). Combined with chapter and focus."),
     format: z.enum(["written", "mcq", "composite"]).optional()
-      .describe("Explicit format for THIS exam when the student asks for it: written (exercises), mcq (multiple-choice questions ONLY, no open question) or composite (each question = a short scenario or code excerpt followed by 3-6 sub-questions mixing single choice, code reading and short answers). Wins over the course's exam format, past exams included, which is only the default."),
+      .describe("Explicit format for THIS exam when the student asks for it: written (exercises), mcq (multiple-choice questions ONLY, no open question) or composite (each question = a short scenario or code excerpt followed by 3-6 sub-questions mixing single choice, code reading and short answers). Wins over the course's exam format (declared or from past exams), which is only the default."),
     exercise_count: z.number().int().min(1).max(MCQ_MAX).optional()
       .describe(`Exercises (written, 1-${WRITTEN_MAX}), questions (mcq, 1-${MCQ_MAX}) or composite questions (1-${BLOCKS_MAX}). Default: as in the course's exam format.`),
     confirmation_token: confirmationTokenArg,
@@ -82,7 +82,7 @@ export default defineTool({
       if (focus && focus.length > FIELD_LIMITS.focus) {
         throw new ToolError("invalid_input", `The requested focus exceeds ${FIELD_LIMITS.focus} characters. Shorten “focus”.`);
       }
-      // Format du cours (annales > déclaré > exemples officiels > infos de cours), jamais déduit du focus.
+      // Format du cours (déclaré, complété par les annales du même genre > annales > exemples officiels > infos de cours), jamais déduit du focus.
       // Un format demandé pour CET examen l'emporte, annales comprises : le format du cours n'est qu'un défaut.
       let course = await resolveExamFormat();
       const asked = args.format === "mcq" ? "qcm" as const : args.format === "written" ? "exercises" as const : args.format === "composite" ? "composite" as const : null;
@@ -109,7 +109,9 @@ export default defineTool({
       }
       const qcm = jobType === "qcm";
       const formatSummary = examFormatOf(format).summary;
-      const note = course.basis === "annales"
+      const note = course.withAnnales
+        ? `Declared format, completed from past exams of the same kind: ${formatSummary}.`
+        : course.basis === "annales"
         // « format » vaut written pour des questions composées (schéma de sortie figé, clients en cache) : la note le précise.
         ? (asked ? `Format requested for this exam: ${formatSummary}; the course’s past-exam format remains the default.` : plan.generator === "blocks" ? `Past-exam format: ${formatSummary}.` : null)
         : `This course has no past exams. Format: ${formatSummary}.`;

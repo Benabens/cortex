@@ -166,3 +166,73 @@ test("masquer les premiers pas : pour toujours, sur le compte", async () => {
 test("compte d'avant la mise en ligne : pas de liste de premiers pas", async () => {
   assert.equal((await firstSteps("u-old")).show, false);
 });
+
+// ── Textes de l'intro (fond du 17/12/2026) ─────────────────────────────────────
+// Positionnement : les cours en simples fichiers texte que l'assistant suit ; l'examen blanc arrive en
+// dernier. Démo = une vraie question de révision. Après le branchement : un premier message à copier,
+// qui passe le relais à la présentation `first_contact` (lib/method/first-contact.ts).
+
+type IntroMessages = Record<string, string>;
+async function introMessages(): Promise<{ fr: IntroMessages; en: IntroMessages }> {
+  const fr = (await import("../messages/fr.json")).default.intro as IntroMessages;
+  const en = (await import("../messages/en.json")).default.intro as IntroMessages;
+  return { fr, en };
+}
+
+test("textes de l'intro : mêmes clés et mêmes variables en français et en anglais", async () => {
+  const { fr, en } = await introMessages();
+  assert.deepEqual(Object.keys(fr).sort(), Object.keys(en).sort());
+  const vars = (s: string) => [...s.matchAll(/\{(\w+)\}|<(\w+)>/g)].map((m) => m[1] ?? m[2]).sort();
+  for (const k of Object.keys(fr)) assert.deepEqual(vars(fr[k]), vars(en[k]), k);
+});
+
+test("écran 1 : l'accroche parle des fichiers que l'assistant suit, plus des annales ni des examens blancs", async () => {
+  const { fr, en } = await introMessages();
+  assert.equal(fr.hello, "Salut {name}.");
+  assert.equal(en.hello, "Hi {name}.");
+  assert.match(fr.lead, /fichiers texte/);
+  assert.match(fr.lead, /Claude ou ChatGPT/);
+  assert.match(en.lead, /plain text files/);
+  assert.match(en.lead, /Claude or ChatGPT/);
+  for (const s of [fr.lead, fr.welcome]) assert.doesNotMatch(s, /annales|examens? blancs?/i);
+  for (const s of [en.lead, en.welcome]) assert.doesNotMatch(s, /past exams|mock exams?|practice exams?/i);
+});
+
+test("écran 2 : une vraie question de révision, et la boucle faiblesses → série → examen blanc en dernier", async () => {
+  const { fr, en } = await introMessages();
+  // Espaces insécables : « III » et le « ? » ne se retrouvent jamais seuls en début de ligne.
+  assert.equal(fr.demoPrompt, "Qu’est-ce que je dois revoir avant le midterm d’Analyse\u00a0III\u00a0?");
+  assert.equal(en.demoPrompt, "What should I review before my Calc\u00a0III midterm?");
+  assert.match(fr.demoWeak, /2 faiblesses/);
+  assert.match(en.demoWeak, /2 weak spots/);
+  assert.match(fr.demoNext, /série/);
+  assert.match(en.demoNext, /problem set/i);
+  assert.match(fr.demoLast, /examen blanc/);
+  assert.match(en.demoLast, /mock exam/);
+  // Le lecteur d'écran lit la même boucle, dans le même ordre.
+  for (const [m, words] of [[fr, ["faiblesses", "série", "examen blanc"]], [en, ["weak spots", "problem set", "mock exam"]]] as const) {
+    const at = words.map((w) => m.demoSr.indexOf(w));
+    assert.ok(at.every((i) => i >= 0), m.demoSr);
+    assert.deepEqual([...at].sort((a, b) => a - b), at, "ordre de la boucle");
+  }
+});
+
+test("écran 3 : on gère ses cours dans l'assistant ; puis un premier message à copier qui passe le relais", async () => {
+  const { fr, en } = await introMessages();
+  assert.match(fr.connectSub, /gères tes cours directement dans Claude ou ChatGPT/);
+  assert.match(en.connectSub, /manage your courses right in Claude or ChatGPT/);
+  assert.doesNotMatch(fr.connectSub, /examens? blancs?/);
+  assert.doesNotMatch(en.connectSub, /mock exams?/);
+  assert.equal(fr.firstMessage, "Salut Cortex, on met en place mes cours.");
+  assert.equal(en.firstMessage, "Hi Cortex, let’s set up my courses.");
+  // Cortex se présente lui-même dans la conversation (first_contact, Pro comme gratuit) : l'intro l'annonce sans le répéter.
+  assert.match(fr.firstNext, /se présentera/);
+  assert.match(en.firstNext, /introduce itself/);
+  for (const m of [fr, en]) for (const k of ["firstTitle", "firstSub", "firstChatgpt", "enterApp", "firstMessageLabel"]) assert.ok(m[k]?.length > 0, k);
+});
+
+test("rien dans l'intro ne vend « la méthode » ni un prix", async () => {
+  const { fr, en } = await introMessages();
+  for (const s of Object.values(fr)) assert.doesNotMatch(s, /méthode|\bPro\b|€|crédits?/i, s);
+  for (const s of Object.values(en)) assert.doesNotMatch(s, /\bmethod\b|\bPro\b|€|\$|credits?/i, s);
+});

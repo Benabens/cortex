@@ -159,7 +159,7 @@ test("barème et durée : ceux des annales quand elles les donnent (60 points, 5
   await runWithCourse(id, async () => {
     for (const t of ["sources", "items", "format_profile"]) await q.ensureTable(t);
     const sid = await q.insert(`INSERT INTO sources (type, title, path, year, recency_weight) VALUES (?,?,?,?,?)`, "midterm", "Midterm fictif", "midterm/fictif", 2025, 1);
-    await q.insert(`INSERT INTO items (source_id, type, title, text) VALUES (?,?,?,?)`, sid, "midterm", "Midterm fictif", "Exercise 1. Insert the keys 7, 3, 9 into an empty binary search tree.");
+    await q.insert(`INSERT INTO items (source_id, type, title, text) VALUES (?,?,?,?)`, sid, "midterm", "Midterm fictif", "Exercise 1. Insert the keys 7, 3, 9 into an empty binary search tree. Total: 60 points");
     await q.run(`INSERT INTO format_profile (json) VALUES (?)`, JSON.stringify({ basis: "annales", format_summary: "2 exercices", duration_min: 50, total_points: 60, has_mcq: false, question_types: [], sections: [] }));
   });
   const { intro, slots } = await profileOf(id);

@@ -160,16 +160,102 @@ test("un format déclaré invalide est refusé avec un message clair", async () 
   assert.throws(() => buildCourseRow({ name: "Cours bancal", examFormat: { kind: "qcm", language: "klingon" } }, "owner"), /[Ll]angue/);
 });
 
-test("des annales au format détecté l'emportent sur la déclaration ; leur langue l'emporte sur celle du cours", async () => {
+test("la déclaration l'emporte sur les annales (type, nombre, durée) ; la langue des annales reste quand rien n'en est déclaré", async () => {
+  // Avant le 23/12/2026, les annales passaient devant la déclaration (ce test disait l'inverse).
   const id = await newCourse({ language: "fr", examFormat: { kind: "essay", questionCount: 1 } });
   await addSource(id, "final", "Final 2024", ENGLISH_FINAL);
   await saveProfile(id, ANNALES_PROFILE);
   const f = await resolve(id);
-  assert.equal(f.basis, "annales");
-  assert.equal(f.kind, "mixed");
-  assert.equal(f.questionCount, 16);
-  assert.equal(f.openCount, 3);
+  assert.equal(f.basis, "declared");
+  assert.equal(f.kind, "essay");
+  assert.equal(f.questionCount, 1);
+  assert.equal(f.durationMin, 180, "durée non déclarée : celle de l'annale");
   assert.equal(f.language, "en");
+});
+
+// ─────────── déclaré d'abord, puis annales du même genre (PHYS-114, 23/12/2026) ───────────
+// Cortex annonçait 3 exercices / 75 points (le format d'un mi-semestre) alors que l'étudiant avait
+// déclaré 4 exercices en 180 min pour son final. Les partiels sont nommés « midterm-… ».
+const MIDTERM_PROFILE = {
+  format_summary: "3 exercices de calcul, 75 points", duration_min: 105, total_points: 75, has_mcq: false, scq_vs_mcq_convention: "",
+  question_types: [{ type: "calc", approx_count: 3, share_pct: 100, points_each: 25 }], sections: [], topics_emphasis: [],
+};
+const FINAL_PROFILE = {
+  format_summary: "4 exercices de calcul, 100 points", duration_min: 180, total_points: 100, has_mcq: false, scq_vs_mcq_convention: "",
+  question_types: [{ type: "calc", approx_count: 4, share_pct: 100, points_each: 25 }], sections: [], topics_emphasis: [],
+};
+
+async function finalAndTwoMidterms(over: Record<string, unknown> = {}): Promise<string> {
+  const id = await newCourse({ language: "fr", ...over });
+  // Barèmes écrits dans les énoncés : le code les lit (lib/exam-scale), le profil du modèle ne les donne plus.
+  await addSource(id, "final", "final-2025", "Examen final. Total : 100 points. Exercice 1 : on considère un champ électrique et on calcule son flux.");
+  await addSource(id, "midterm", "midterm-octobre-2024", "Examen de mi-parcours. Total : 75 points. Exercice 1 : on calcule le potentiel d'une sphère chargée.");
+  await addSource(id, "midterm", "midterm-octobre-2025", "Examen de mi-parcours. Total : 75 points. Exercice 1 : on calcule le champ d'un fil infini.");
+  return id;
+}
+
+test("déclaré 4 exercices / 180 min + 1 final + 2 partiels : 4 exercices, 180 min, genre final, barème du final", async () => {
+  const id = await finalAndTwoMidterms({ examFormat: { kind: "exercises", questionCount: 4, durationMin: 180 } });
+  await saveProfile(id, { ...FINAL_PROFILE, duration_min: 150, annales_genre: "final" });
+  const f = await resolve(id);
+  assert.deepEqual({ kind: f.kind, n: f.questionCount, min: f.durationMin, genre: f.genre }, { kind: "exercises", n: 4, min: 180, genre: undefined });
+  assert.equal(f.totalPoints, 100, "le barème vient du final, qui a autant d'exercices que la déclaration");
+  assert.deepEqual(planMockExam(f, {}), { generator: "exercises", style: "problems", exerciseCount: 4 });
+  assert.match(f.summary, /4/);
+  assert.match(f.summary, /180 min/);
+  assert.doesNotMatch(f.summary, /\b3 exercices|75/);
+});
+
+test("déclaré 4 exercices, annale finale à 3 sur 100 points : aucun total (note de revue de #102)", async () => {
+  // Décision du 23/12/2026 : le barème d'une annale ne vaut que pour son nombre de questions. Un
+  // barème fixe (100 quel que soit le nombre) reste possible, mais rien dans l'annale ne le dit :
+  // annoncer 100 points pour 4 exercices serait un total qui ne correspond pas aux questions.
+  const id = await finalAndTwoMidterms({ examFormat: { kind: "exercises", questionCount: 4, durationMin: 180 } });
+  await saveProfile(id, { ...FINAL_PROFILE, question_types: [{ type: "calc", approx_count: 3, share_pct: 100 }], annales_genre: "final" });
+  const f = await resolve(id);
+  assert.deepEqual({ n: f.questionCount, pts: f.totalPoints, with: f.withAnnales }, { n: 4, pts: undefined, with: true });
+  assert.doesNotMatch(f.summary, /100/);
+  // Un QCM déclaré face à une annale mixte du même nombre de QCM : le total compte ses ouvertes, il ne vaut pas.
+  const qcm = await newCourse({ language: "en", examFormat: { kind: "qcm", questionCount: 16 } });
+  await addSource(qcm, "final", "Final 2024", `${ENGLISH_FINAL} Total: 116 points`);
+  await saveProfile(qcm, ANNALES_PROFILE);
+  assert.equal((await resolve(qcm)).totalPoints, undefined);
+  const mixed = await newCourse({ language: "en", examFormat: { kind: "mixed", questionCount: 16 } });
+  await addSource(mixed, "final", "Final 2024", `${ENGLISH_FINAL} Total: 116 points`);
+  await saveProfile(mixed, ANNALES_PROFILE);
+  assert.equal((await resolve(mixed)).totalPoints, 116, "même épreuve (mixte, 16 QCM) : le total de l'annale vaut");
+});
+
+test("un profil lu dans des partiels ne donne ni barème ni forme à un final : rien plutôt que le barème d'un partiel", async () => {
+  const declared = await finalAndTwoMidterms({ examFormat: { kind: "exercises", questionCount: 4, durationMin: 180 } });
+  await saveProfile(declared, { ...MIDTERM_PROFILE, annales_genre: "midterm" });
+  const f = await resolve(declared);
+  assert.deepEqual({ kind: f.kind, n: f.questionCount, min: f.durationMin, genre: f.genre, pts: f.totalPoints }, { kind: "exercises", n: 4, min: 180, genre: undefined, pts: undefined });
+  assert.doesNotMatch(f.summary, /75/);
+  // Sans déclaration : pas le format du partiel non plus.
+  const bare = await finalAndTwoMidterms();
+  await saveProfile(bare, { ...MIDTERM_PROFILE, annales_genre: "midterm" });
+  const g = await resolve(bare);
+  assert.deepEqual({ n: g.questionCount, min: g.durationMin, pts: g.totalPoints, genre: g.genre }, { n: null, min: null, pts: undefined, genre: undefined });
+  const { runWithCourse } = await import("../db/client");
+  const { readStoredProfile } = await import("../lib/exam-format");
+  assert.equal(await runWithCourse(bare, () => readStoredProfile()), null, "aucun consommateur ne lit le barème du partiel");
+});
+
+test("une déclaration d'une autre famille que l'annale n'en prend ni nombre ni barème, et ne se dit pas complétée par elle", async () => {
+  const id = await finalAndTwoMidterms({ examFormat: { kind: "qcm", questionCount: 20, durationMin: 60 } });
+  await saveProfile(id, { ...FINAL_PROFILE, annales_genre: "final" });
+  const f = await resolve(id);
+  assert.deepEqual({ kind: f.kind, n: f.questionCount, min: f.durationMin, pts: f.totalPoints, with: f.withAnnales }, { kind: "qcm", n: 20, min: 60, pts: undefined, with: undefined });
+  assert.doesNotMatch(f.summary, /annales/);
+});
+
+test("des annales toutes partielles gardent leur profil de partiel (genre midterm)", async () => {
+  const id = await newCourse({ language: "fr" });
+  await addSource(id, "midterm", "midterm-octobre-2025", "Examen de mi-parcours. Total : 75 points. Exercice 1 : on calcule le champ d'un fil infini.");
+  await saveProfile(id, { ...MIDTERM_PROFILE, annales_genre: "midterm" });
+  const f = await resolve(id);
+  assert.deepEqual({ n: f.questionCount, pts: f.totalPoints, genre: f.genre }, { n: 3, pts: 75, genre: "midterm" });
 });
 
 test("des annales dont le format n'est pas encore détecté gardent le comportement historique (exercices)", async () => {
@@ -280,7 +366,8 @@ const COMPOSITE_PROFILE = {
 
 test("C — annale modèle à questions composées : format composite, une question par section, 3 à 6 sous-questions", async () => {
   const id = await newCourse({ language: "en" });
-  await addSource(id, "final", "Mid-term format reference", ENGLISH_FINAL);
+  // Le total vient du texte de l'annale (lib/exam-scale), pas du profil du modèle.
+  await addSource(id, "final", "Mid-term format reference", `${ENGLISH_FINAL} Total: 50 points`);
   await saveProfile(id, COMPOSITE_PROFILE);
   const f = await resolve(id);
   assert.equal(f.kind, "composite");

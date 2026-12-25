@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import type { CourseConfig } from "@/lib/courses";
 import { courseLabel } from "./courses";
 import { QUOTA_LABEL, type DeclinedView, type QuoteView } from "./tool";
-import { ANSWER_MODES, DOCUMENT_RULES, EXAM_KINDS, LANGUAGES, type ExamFormat } from "@/lib/exam-format";
+import { ANNALES_GENRES, ANSWER_MODES, DOCUMENT_RULES, EXAM_KINDS, LANGUAGES, type ExamFormat } from "@/lib/exam-format";
 
 /** Pièces de schéma partagées par les outils (entrées et sorties). */
 
@@ -71,9 +71,11 @@ export function quoteSummary(q: QuoteView): string {
 export const examFormatSchema = z.object({
   kind: z.enum(EXAM_KINDS).nullable().describe("qcm, exercises, mixed (QCM + open questions), essay, oral — null when unknown."),
   basis: z.enum(["annales", "declared", "sample_questions", "course_info", "unknown"])
-    .describe("Where the format comes from, most reliable first: past exams, declared by the student, official sample questions, course information, or unknown."),
-  question_count: z.number().nullable(),
+    .describe("Where the format comes from: declared by the student (past exams of the same kind fill in what is not declared), past exams, official sample questions, course information, or unknown."),
+  question_count: z.number().nullable().describe("Questions or exercises; for a mixed exam, the multiple-choice questions only (open_count gives the others)."),
+  open_count: z.number().nullable().describe("Open questions of a mixed exam; null otherwise or when unknown."),
   duration_min: z.number().nullable(),
+  total_points: z.number().nullable().describe("Total points written in the past exam (read from its text) or implied by the declaration; null when unknown."),
   language: z.string().describe("Language of the generated exam."),
   summary: z.string(),
 });
@@ -87,13 +89,20 @@ export function examFormatOf(f: ExamFormat): z.infer<typeof examFormatSchema> {
     : f.kind === "oral" ? "oral exam"
     : "unknown format";
   const basis = f.basis === "annales" ? "from past exams"
-    : f.basis === "declared" ? "declared by the student"
+    : f.basis === "declared" ? (f.withAnnales ? "declared by the student, completed from past exams" : "declared by the student")
     : f.basis === "sample_questions" ? "from official sample questions"
     : f.basis === "course_info" ? "from course information"
     : "source unknown";
+  const open = f.kind === "mixed" && f.openCount ? f.openCount : null;
+  const points = f.totalPoints ?? f.blocks?.totalPoints ?? null;
   const details = [
-    f.questionCount ? `${f.questionCount} question${f.questionCount === 1 ? "" : "s"}` : null,
+    f.genre === "midterm" ? "midterm" : null,
+    // Épreuve mixte : « 12 multiple-choice + 3 open questions », jamais « 12 questions » (MATH-203).
+    f.questionCount ? (f.kind === "mixed"
+      ? `${f.questionCount} multiple-choice${open ? ` + ${open} open question${open === 1 ? "" : "s"}` : ""}`
+      : `${f.questionCount} question${f.questionCount === 1 ? "" : "s"}`) : null,
     f.durationMin ? `${f.durationMin} minutes` : null,
+    points ? `${points} points` : null,
     f.answerMode === "single" ? "one correct answer per question"
       : f.answerMode === "multiple" ? "multiple correct answers"
       : f.answerMode === "mixed" ? "single- and multiple-answer questions" : null,
@@ -102,7 +111,7 @@ export function examFormatOf(f: ExamFormat): z.infer<typeof examFormatSchema> {
       : f.documents === "open" ? "documents allowed" : null,
   ].filter(Boolean);
   const summary = `${kind}${details.length ? `, ${details.join(", ")}` : ""} (${basis}, language: ${f.language})`;
-  return { kind: f.kind, basis: f.basis, question_count: f.questionCount, duration_min: f.durationMin, language: f.language, summary };
+  return { kind: f.kind, basis: f.basis, question_count: f.questionCount, open_count: open, duration_min: f.durationMin, total_points: points, language: f.language, summary };
 }
 
 /** Entrée d'un format déclaré (create_course, set_exam_format). */
@@ -111,8 +120,9 @@ export const examFormatInput = {
   question_count: z.number().int().min(1).max(200).optional().describe("Number of questions (qcm, composite) or of exercises / essay topics."),
   duration_min: z.number().int().min(5).max(600).optional().describe("Exam duration in minutes."),
   language: z.enum(LANGUAGES).optional().describe("Language of the exam, when it differs from the course language."),
-  answer_mode: z.enum(ANSWER_MODES).optional().describe("Multiple-choice exams: single (exactly one correct answer per question, the default when nothing says otherwise), multiple (one or more correct answers), or mixed. Past exams, when present, decide instead."),
+  answer_mode: z.enum(ANSWER_MODES).optional().describe("Multiple-choice exams: single (exactly one correct answer per question, the default when nothing says otherwise), multiple (one or more correct answers), or mixed. When omitted: what past exams of the same kind show, else single."),
   documents: z.enum(DOCUMENT_RULES).optional().describe("Documents allowed during the exam: none, notes (personal notes / cheat sheet) or open (everything). Printed on the cover of the mock exam; omit when unknown."),
+  exam_genre: z.enum(ANNALES_GENRES).optional().describe("The exam being prepared: final or midterm. Past exams of that kind set the topic weights and fill in the format. When omitted: a final as soon as the course has a past final, else a midterm."),
 };
 
 // ── Méthode (B15-B17) : une feuille d'exercices du cours et un exercice de cette feuille ──

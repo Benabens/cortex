@@ -255,6 +255,21 @@ export const TABLES: TableSpec[] = [
       // est réellement traitée (classée sur la liste RÉELLE des lectures, jamais inventée).
       // Plain int (pas de FK) : réécrit à chaque dérivation du plan ; null = non rattaché.
       { name: "plan_chapter_id", type: "int" },
+      // Programme couvert (lib/program-supports) : repères des séries / chapitres où l'analyse résumée
+      // a lu la notion (JSON de clés de program_supports) ; null = non cité.
+      { name: "supports", type: "text" },
+    ],
+  },
+  {
+    // Les séries et chapitres montrés au modèle à la dernière analyse résumée (lib/program-supports).
+    // Un support qu'aucune notion ne cite (topics.supports) est un thème du programme non couvert.
+    // Réécrit à chaque analyse ; vidé quand la carte vient de l'index des annales.
+    name: "program_supports",
+    cols: [
+      { name: "ref", type: "text", pk: true },
+      { name: "kind", type: "text", nn: true },
+      { name: "title", type: "text", nn: true },
+      { name: "seq", type: "int", nn: true, def: 0 },
     ],
   },
   {

@@ -320,9 +320,14 @@ test("le taux d'échec ne compte que les générations : une ingestion ratée n'
   assert.equal((await run(TUESDAY)).status, "quiet");
 });
 
-test("volume presque plein (moins de 20 % libres) → alerte", async () => {
+test("volume presque plein (moins de 20 % libres) → alerte", async (t) => {
   const { setStatfsForTests } = await import("../lib/storage-quota");
   setStatfsForTests(() => ({ free: 12, total: 100 }));
+  // Seuil par défaut (10 % → alerte sous 20 %) : la CI locale abaisse STORAGE_MIN_FREE_PERCENT
+  // quand le disque du Mac est presque plein (scripts/ci-local.sh), ce qui ne doit pas changer ce test.
+  const saved = process.env.STORAGE_MIN_FREE_PERCENT;
+  delete process.env.STORAGE_MIN_FREE_PERCENT;
+  t.after(() => { if (saved !== undefined) process.env.STORAGE_MIN_FREE_PERCENT = saved; });
   await calmDay();
   await run(TUESDAY);
   assert.equal(sent.length, 1);

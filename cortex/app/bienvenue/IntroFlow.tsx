@@ -2,19 +2,68 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useTranslations } from "use-intl/react";
 import { CortexMark, MARK_NODE } from "@/components/shell/CortexMark";
 import { Wordmark } from "@/components/shell/Logo";
 import { Button } from "@/components/ui/Button";
 import { ProgressBar } from "@/components/ui/primitives";
+import { MCP_CHATGPT_PLUGIN_URL, MCP_CLAUDE_DIRECTORY_URL } from "@/lib/mcp/identity";
 import s from "./intro.module.css";
 
-type Screen = "welcome" | "choose" | "connect";
+type Screen = "welcome" | "choose" | "connect" | "start";
 type Assistant = "claude" | "chatgpt";
 type Path = "mcp" | "app";
+type CopyState = "idle" | "done" | "manual";
+
+const ASSISTANT_LABEL: Record<Assistant, string> = {
+  // i18n-allow: noms de marque
+  claude: "Claude",
+  // i18n-allow: noms de marque
+  chatgpt: "ChatGPT",
+};
 
 const RING = "M235.9 158A112 112 0 1 1 128 16L128 58A70 70 0 1 0 191.2 158Z";
+
+/**
+ * Un texte à copier (l'adresse du connecteur, le premier message) : presse-papiers, ou à défaut le texte
+ * est sélectionné pour une copie à la main ; le résultat est annoncé au lecteur d'écran. `copyName` :
+ * nom du bouton tant qu'il n'a pas servi (il contient le mot visible « Copier »).
+ */
+function CopyField({ id, text, label, copyName, className }: {
+  id: string;
+  text: string;
+  label: string;
+  copyName?: string;
+  className?: string;
+}) {
+  const t = useTranslations("intro");
+  const [state, setState] = useState<CopyState>("idle");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("done");
+    } catch {
+      const el = document.getElementById(id);
+      if (el) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+      }
+      setState("manual");
+    }
+  };
+  return (
+    <div className={className ? `${s.url} ${className}` : s.url} role="group" aria-label={label}>
+      <span id={id} className={s.address}>{text}</span>
+      <Button type="button" size="sm" className="min-w-[4.75rem]" onClick={() => void copy()} aria-label={state === "done" ? undefined : copyName}>
+        {state === "done" ? t("copied") : t("copy")}
+      </Button>
+      <span className="sr-only" aria-live="polite">{state === "done" ? t("copied") : state === "manual" ? t("copyManual") : ""}</span>
+    </div>
+  );
+}
 
 /** Un moment de l'intro, enregistré sur le compte (POST /api/account/intro) ; jamais bloquant. */
 async function record(event: "shown" | "completed" | "skipped", path?: Path): Promise<void> {
@@ -45,6 +94,8 @@ export function IntroFlow({ name, mcpUrl, links }: {
   // Sans connecteur (MCP coupé sur l'instance), il n'y a pas de choix à proposer : l'app directement.
   const total = mcpUrl ? 3 : 1;
   const current = screen === "welcome" ? 1 : screen === "choose" ? 2 : 3;
+  // Dernière étape (branché, ou « Continuer quand même ») : partir d'ici, c'est avoir terminé par le connecteur.
+  const afterConnect = screen === "start";
 
   useEffect(() => {
     if (shown.current) return;
@@ -67,7 +118,10 @@ export function IntroFlow({ name, mcpUrl, links }: {
     router.replace(to);
   }, [leaving, router]);
 
-  const skip = useCallback(() => void leave("skipped", undefined, "/"), [leave]);
+  const skip = useCallback(
+    () => void (afterConnect ? leave("completed", "mcp", "/") : leave("skipped", undefined, "/")),
+    [leave, afterConnect],
+  );
   const startInApp = useCallback(() => void leave("completed", "app", "/cours/nouveau"), [leave]);
 
   useEffect(() => {
@@ -88,6 +142,12 @@ export function IntroFlow({ name, mcpUrl, links }: {
   const connectTo = (a: Assistant) => {
     setAssistant(a);
     setScreen("connect");
+  };
+
+  // Après « C'est fait » (ou « Continuer quand même ») : pas de fin sèche, le premier message à envoyer.
+  const connectedTo = (a: Assistant) => {
+    setAssistant(a);
+    setScreen("start");
   };
 
   const top = (
@@ -138,7 +198,7 @@ export function IntroFlow({ name, mcpUrl, links }: {
         leaving={leaving}
       />
     );
-  } else {
+  } else if (screen === "connect") {
     body = (
       <section className={`${s.screen} ${s.e2}`} aria-labelledby="intro-title">
         {top}
@@ -149,9 +209,20 @@ export function IntroFlow({ name, mcpUrl, links }: {
           url={mcpUrl ?? ""}
           links={links}
           leaving={leaving}
-          onConnected={() => void leave("completed", "mcp", "/")}
+          onConnected={connectedTo}
           orApp={orApp("orAppShort")}
         />
+      </section>
+    );
+  } else {
+    body = (
+      <section className={`${s.screen} ${s.e2}`} aria-labelledby="intro-title">
+        {top}
+        <h2 id="intro-title" ref={headingRef} tabIndex={-1} className={`${s.heading} ${s.title}`}>
+          {t("firstTitle", { assistant: ASSISTANT_LABEL[assistant] })}{stepLabel}
+        </h2>
+        <p className={s.sub}>{t("firstSub")}</p>
+        <FirstMessage assistant={assistant} leaving={leaving} onEnter={() => void leave("completed", "mcp", "/")} />
       </section>
     );
   }
@@ -166,8 +237,9 @@ export function IntroFlow({ name, mcpUrl, links }: {
 type DemoPhase = "typing" | "reading" | "ready" | "done";
 
 /**
- * Montre au lieu d'expliquer : la demande se tape, Cortex lit les annales, l'examen est prêt,
- * puis les deux boutons. Vue une fois par compte : un clic ou une touche (sauf Échap, qui
+ * Montre au lieu d'expliquer : une vraie question de révision se tape, Cortex relit les fichiers du
+ * cours, puis la boucle s'affiche ligne à ligne (faiblesses → prochaine série → examen blanc en
+ * dernier), puis les deux boutons. Vue une fois par compte : un clic ou une touche (sauf Échap, qui
  * passe l'intro) la termine d'un coup ; moins de mouvement = état final d'emblée. Les
  * boutons restent inertes (ni focus ni lecteur d'écran) tant qu'ils ne sont pas visibles ;
  * le lecteur d'écran lit la démo d'une traite (texte masqué) au lieu de lettre par lettre.
@@ -209,7 +281,7 @@ function DemoScreen({ top, heading, onPick, orApp, leaving }: {
         setPhase("reading");
         later(() => {
           setPhase("ready");
-          later(() => setPhase("done"), 500);
+          later(() => setPhase("done"), 1300); // le temps que les trois lignes arrivent
         }, 1600);
       }, 350);
     };
@@ -255,7 +327,15 @@ function DemoScreen({ top, heading, onPick, orApp, leaving }: {
         <div className={`${s.res} ${phase !== "typing" ? s.on : ""}`} aria-hidden="true">
           <div className={s.resLine}>
             <CortexMark size={22} spinning={phase === "reading"} className="shrink-0" />
-            <span>{answered ? t.rich("demoReady", { b: (c) => <b>{c}</b> }) : t("demoReading")}</span>
+            {answered ? (
+              <ol className={`${s.loop} ${phase === "ready" ? s.play : ""}`} aria-label={t("demoAnswer")}>
+                {(["demoWeak", "demoNext", "demoLast"] as const).map((k) => (
+                  <li key={k}>{t.rich(k, { b: (c) => <b>{c}</b> })}</li>
+                ))}
+              </ol>
+            ) : (
+              <span>{t("demoReading")}</span>
+            )}
           </div>
           <ProgressBar value={answered ? 1 : phase === "reading" ? 0.7 : 0} />
         </div>
@@ -268,47 +348,45 @@ function DemoScreen({ top, heading, onPick, orApp, leaving }: {
           </Button>
         </div>
         <div className={s.who} inert={!done}>{orApp}</div>
+        {!done && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={s.skipDemo}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onPick("claude")}
+            disabled={leaving}
+          >
+            {t("skipDemo")}
+            <ArrowRight className="size-3.5" strokeWidth={2} aria-hidden="true" />
+          </Button>
+        )}
       </div>
     </section>
   );
 }
 
-/** Écran du connecteur : l'adresse à copier, trois étapes par assistant, et « C'est fait » qui vérifie. */
+/** Fiches publiées (27/11/2026) : Claude, annuaire des connecteurs ; ChatGPT, plugin « Cortex Exam ». */
+const LISTING: Record<Assistant, string> = { claude: MCP_CLAUDE_DIRECTORY_URL, chatgpt: MCP_CHATGPT_PLUGIN_URL };
+
+/**
+ * Écran du connecteur : d'abord la fiche officielle de Cortex (un clic sur « Connecter », puis la connexion
+ * Cortex) ; l'ajout à la main par l'adresse reste replié dessous, en secours. « C'est fait » vérifie.
+ */
 function ConnectCard({ initial, url, links, leaving, onConnected, orApp }: {
   initial: Assistant;
   url: string;
   links: Record<Assistant, string>;
   leaving: boolean;
-  onConnected: () => void;
+  onConnected: (a: Assistant) => void;
   orApp: ReactNode;
 }) {
   const t = useTranslations("intro");
   const [assistant, setAssistant] = useState<Assistant>(initial);
-  const [copyState, setCopyState] = useState<"idle" | "done" | "manual">("idle");
   const [check, setCheck] = useState<"idle" | "checking" | "missing" | "failed">("idle");
   const tabRefs = useRef<Record<Assistant, HTMLButtonElement | null>>({ claude: null, chatgpt: null });
-  const assistants: Array<{ id: Assistant; label: string }> = [
-    // i18n-allow: noms de marque
-    { id: "claude", label: "Claude" },
-    // i18n-allow: noms de marque
-    { id: "chatgpt", label: "ChatGPT" },
-  ];
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopyState("done");
-    } catch {
-      const el = document.getElementById("intro-mcp-url");
-      if (el) {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        window.getSelection()?.removeAllRanges();
-        window.getSelection()?.addRange(range);
-      }
-      setCopyState("manual");
-    }
-  };
+  const assistants = (Object.keys(ASSISTANT_LABEL) as Assistant[]).map((id) => ({ id, label: ASSISTANT_LABEL[id] }));
 
   const verify = async () => {
     setCheck("checking");
@@ -316,7 +394,7 @@ function ConnectCard({ initial, url, links, leaving, onConnected, orApp }: {
       const res = await fetch("/api/account/connected-apps", { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const { apps } = (await res.json()) as { apps: unknown[] };
-      if (apps.length > 0) onConnected();
+      if (apps.length > 0) onConnected(assistant);
       else setCheck("missing");
     } catch {
       setCheck("failed");
@@ -335,7 +413,7 @@ function ConnectCard({ initial, url, links, leaving, onConnected, orApp }: {
   const link = (c: ReactNode) => <a href={links[assistant]} target="_blank" rel="noopener noreferrer" className="lnk">{c}</a>;
 
   return (
-    <div className={s.connect}>
+    <div className={`${s.connect} ${s.rail}`}>
       <div className={s.tabs} role="tablist" aria-label={t("assistantTabs")}>
         {assistants.map((a) => (
           <button
@@ -357,20 +435,24 @@ function ConnectCard({ initial, url, links, leaving, onConnected, orApp }: {
       </div>
       <div id="intro-steps" role="tabpanel" aria-labelledby={`intro-tab-${assistant}`}>
         <ol className={s.steps}>
-          <li>{t.rich(assistant === "claude" ? "claude1" : "chatgpt1", { link })}</li>
-          <li>{t(assistant === "claude" ? "step2" : "chatgpt2")}</li>
-        </ol>
-        <div className={s.url}>
-          <span id="intro-mcp-url" aria-label={t("addressLabel")} className={s.address}>{url}</span>
-          <Button type="button" size="sm" className="min-w-[4.75rem]" onClick={() => void copy()}>
-            {copyState === "done" ? t("copied") : t("copy")}
-          </Button>
-          <span className="sr-only" aria-live="polite">{copyState === "done" ? t("copied") : copyState === "manual" ? t("copyManual") : ""}</span>
-        </div>
-        <ol className={s.steps} start={3}>
+          <li>
+            {t(assistant === "claude" ? "listingClaude" : "listingChatgpt")}
+            <Button href={LISTING[assistant]} target="_blank" rel="noopener noreferrer" className={s.listing}>
+              {t(assistant === "claude" ? "openClaude" : "openChatgpt")}
+              <ArrowUpRight className="size-4" strokeWidth={2} aria-hidden="true" />
+            </Button>
+          </li>
           <li>{t("step3")}</li>
         </ol>
-        {assistant === "chatgpt" && <p className={s.note}>{t("chatgptNote")}</p>}
+        <details className={s.manual}>
+          <summary>{t("manualToggle")}</summary>
+          <p className={s.lede}>
+            {t.rich(assistant === "claude" ? "claude1" : "chatgpt1", { link })}{" "}
+            {t(assistant === "claude" ? "step2" : "chatgpt2")}
+          </p>
+          <CopyField id="intro-mcp-url" text={url} label={t("addressLabel")} />
+          {assistant === "chatgpt" && <p className={s.note}>{t("chatgpt3")} {t("chatgptNote")}</p>}
+        </details>
       </div>
       <div className={s.foot}>
         <Button type="button" variant="primary" size="lg" onClick={() => void verify()} disabled={leaving || check === "checking"}>
@@ -383,8 +465,40 @@ function ConnectCard({ initial, url, links, leaving, onConnected, orApp }: {
         {check === "missing" ? t("notYet") : check === "failed" ? t("checkFailed") : ""}
       </p>
       {(check === "missing" || check === "failed") && (
-        <Button type="button" onClick={onConnected} disabled={leaving}>{t("continueAnyway")}</Button>
+        <Button type="button" onClick={() => onConnected(assistant)} disabled={leaving}>{t("continueAnyway")}</Button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Après le branchement : le premier message à envoyer dans l'assistant. Il ouvre la conversation où
+ * Cortex se présente lui-même (bloc `first_contact`, lib/method/first-contact.ts : installation en Pro,
+ * ce que fait le gratuit sinon) ; l'intro ne fait que l'annoncer, sans le répéter.
+ */
+function FirstMessage({ assistant, leaving, onEnter }: {
+  assistant: Assistant;
+  leaving: boolean;
+  onEnter: () => void;
+}) {
+  const t = useTranslations("intro");
+  return (
+    <div className={`${s.connect} ${s.rail}`}>
+      {assistant === "chatgpt" && <p className={s.lede}>{t("firstChatgpt")}</p>}
+      <CopyField
+        id="intro-first-message"
+        text={t("firstMessage")}
+        label={t("firstMessageLabel")}
+        copyName={t("copyMessage")}
+        className={s.msg}
+      />
+      <p className={s.lede}>{t("firstNext")}</p>
+      <div className={s.foot}>
+        <Button type="button" variant="primary" size="lg" onClick={onEnter} disabled={leaving}>
+          {t("enterApp")}
+          <ArrowRight className="size-4" strokeWidth={2} aria-hidden="true" />
+        </Button>
+      </div>
     </div>
   );
 }

@@ -1,10 +1,11 @@
 import path from "node:path";
 import type { CourseRow } from "@/db/courses-store";
-import type { AnswerMode, DeclaredFormat, DocumentRule } from "@/lib/exam-format";
+import type { AnnalesGenre, AnswerMode, DeclaredFormat, DocumentRule } from "@/lib/exam-format";
 
 /** Modes de réponse reconnus en base (copie de ANSWER_MODES : lib/exam-format importe ce module). */
 const STORED_ANSWER_MODES: readonly unknown[] = ["single", "multiple", "mixed"] satisfies AnswerMode[];
 const STORED_DOCUMENT_RULES: readonly unknown[] = ["none", "notes", "open"] satisfies DocumentRule[];
+const STORED_GENRES: readonly unknown[] = ["final", "midterm"] satisfies AnnalesGenre[];
 
 /**
  * COUCHE D'ACCÈS AUX COURS (« les cours en base »).
@@ -133,6 +134,7 @@ function parseExamFormat(raw: string | null | undefined): DeclaredFormat | null 
       language: typeof v.language === "string" ? v.language : null,
       ...(STORED_ANSWER_MODES.includes(v.answerMode) ? { answerMode: v.answerMode as AnswerMode } : {}),
       ...(STORED_DOCUMENT_RULES.includes(v.documents) ? { documents: v.documents as DocumentRule } : {}),
+      ...(STORED_GENRES.includes(v.genre) ? { genre: v.genre as AnnalesGenre } : {}),
     };
   } catch {
     return null;

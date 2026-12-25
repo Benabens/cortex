@@ -14,7 +14,7 @@ const output = z.object({
   name: z.string(),
   code: z.string().nullable(),
   exam_date: z.string().nullable().describe("Exam date, YYYY-MM-DD; null when unknown."),
-  exam_format: examFormatSchema.describe("The format the generator will now follow (past exams still take precedence when the course has some)."),
+  exam_format: examFormatSchema.describe("The format the generator will now follow: the declaration, with what it leaves out taken from past exams of the same kind."),
   archived: z.boolean().describe("true: hidden from list_courses and from the semester overview; still reachable by its id or code."),
 });
 

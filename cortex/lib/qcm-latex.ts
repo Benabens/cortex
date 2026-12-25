@@ -118,6 +118,30 @@ export async function qcmDurationMin(detected: number | null | undefined): Promi
   return declared && declared > 0 ? declared : null;
 }
 
+/**
+ * Points des QCM d'un examen généré recalés sur le total que l'annale ÉCRIT (lib/exam-scale), quand
+ * l'examen a sa composition (autant de QCM et d'ouvertes) : les QCM se partagent ce total moins les
+ * ouvertes, au prorata des points par type de la détection, en demi-points (plus forts restes).
+ * MATH-203 : 12 × 3,67 + 20 annonçaient 64 points sur la garde d'un examen calqué sur un final de 62.
+ * null (points inchangés) : total inconnu, autre composition, ou ouvertes qui le dépassent déjà. Les
+ * ouvertes gardent leurs points : leur corrigé les détaille par sous-question.
+ */
+export function fitQcmPoints(itemPts: number[], openPts: number, nOpen: number, fmt: { totalPoints?: number | null; questionCount: number | null; openCount: number | null } | null): number[] | null {
+  const total = fmt?.totalPoints;
+  const n = itemPts.length;
+  if (!total || !n || n !== fmt.questionCount || nOpen !== (fmt.openCount ?? 0)) return null;
+  const halves = (total - openPts) * 2;
+  if (!Number.isInteger(halves) || halves < n) return null;
+  const weight = itemPts.reduce((s, p) => s + p, 0);
+  const exact = itemPts.map((p) => (weight > 0 ? (p * halves) / weight : halves / n));
+  const out = exact.map((x) => Math.max(1, Math.floor(x)));
+  let left = halves - out.reduce((s, x) => s + x, 0);
+  const byRest = exact.map((x, i) => ({ i, r: x - Math.floor(x) })).sort((a, b) => b.r - a.r || a.i - b.i);
+  for (let k = 0; left > 0; k = (k + 1) % n, left--) out[byRest[k].i]++;
+  for (let k = n - 1; left < 0; k = (k + n - 1) % n) if (out[byRest[k].i] > 1) { out[byRest[k].i]--; left++; }
+  return out.map((h) => h / 2);
+}
+
 /** Source .tex complet de l'examen QCM (+ ouvert), corrigé optionnel. */
 export async function renderQcmExamTex(data: QcmExamData, dateLabel: string, includeSolutions: boolean, layout?: ExamLayout): Promise<string> {
   const pdf = examPdf(layout ?? (await examLayout()));
@@ -132,9 +156,12 @@ export async function renderQcmExamTex(data: QcmExamData, dateLabel: string, inc
     return q && q.points_each > 0 ? q.points_each : 2;
   };
   const openDefault = (fmt?.question_types ?? []).find((x) => x.type === "open")?.points_each || 15;
-  const itemPts = data.items.map((q) => ptsOf(q.type === "mcq" ? "mcq" : "scq"));
-  const qcmTotal = itemPts.reduce((s, p) => s + p, 0);
   const openPts = data.open.reduce((s, q) => s + (q.points ?? openDefault), 0);
+  const modelPts = data.items.map((q) => ptsOf(q.type === "mcq" ? "mcq" : "scq"));
+  // Composition de l'annale : le total qu'elle écrit, pas l'addition des points par type du modèle.
+  const fitted = data.qcmPoints ? null : fitQcmPoints(modelPts, openPts, data.open.length, await resolveExamFormat().catch(() => null));
+  const itemPts = fitted ?? modelPts;
+  const qcmTotal = itemPts.reduce((s, p) => s + p, 0);
   const totalPts = qcmTotal + openPts;
 
   // drill ciblé « 0 QCM + N ouvertes » : pas de partie QCM vide. Si les deux parties existent on

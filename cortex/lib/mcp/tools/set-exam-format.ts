@@ -10,16 +10,18 @@ import { errorText } from "@/lib/i18n/user-error";
 const output = z.object({
   status: z.enum(["updated"]),
   course: courseRef,
-  exam_format: examFormatSchema.describe("The format the generator will now follow (past exams still take precedence when the course has some)."),
+  exam_format: examFormatSchema.describe("The format the generator will now follow: this declaration, with what it leaves out taken from past exams of the same kind."),
 });
 
 export default defineTool({
   name: "set_exam_format",
   title: "Declare the exam format of a course",
   description:
-    "Declares (or clears) the real exam format of a course: type (qcm, exercises, mixed, composite, essay, oral), number of questions, duration, language, documents allowed, " +
+    "Declares (or clears) the real exam format of a course: type (qcm, exercises, mixed, composite, essay, oral), number of questions, duration, language, documents allowed, final or midterm (exam_genre), " +
     "and for multiple-choice exams whether each question has a single correct answer or several (answer_mode). " +
-    "Free. Past exams of the course, when present and analysed, still take precedence; otherwise mock exams follow this format (e.g. \"a 20-question MCQ midterm, 45 min\"). " +
+    "Free. Mock exams follow this declaration (e.g. \"4 exercises, 180 min\"), even when the course has past exams: those only fill in what it leaves out (points, question shape, answer mode), " +
+    "and only past exams of the same kind (a midterm's grading never applies to a final). " +
+    "Changing exam_genre on a course already prepared updates the format at once; its topic weights follow at the next course preparation. " +
     "clear=true removes the declaration.",
   kind: "write",
   // Remplace (ou efface, clear) le format déclaré : destructif ; même appel, même état : idempotent.
@@ -33,6 +35,7 @@ export default defineTool({
     language: examFormatInput.language,
     answer_mode: examFormatInput.answer_mode,
     documents: examFormatInput.documents,
+    exam_genre: examFormatInput.exam_genre,
     clear: z.boolean().optional().describe("true = remove the declared format."),
   }),
   output,
@@ -42,7 +45,7 @@ export default defineTool({
       let column: string | null = null;
       if (!args.clear) {
         try {
-          column = declaredFormatColumn({ kind: args.kind, questionCount: args.question_count, durationMin: args.duration_min, language: args.language, answerMode: args.answer_mode, documents: args.documents });
+          column = declaredFormatColumn({ kind: args.kind, questionCount: args.question_count, durationMin: args.duration_min, language: args.language, answerMode: args.answer_mode, documents: args.documents, genre: args.exam_genre });
         } catch (e) {
           if (e instanceof InvalidCourseError) throw new ToolError("invalid_input", errorText("en", e), undefined, e.code);
           throw e;

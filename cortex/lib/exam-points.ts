@@ -26,17 +26,22 @@ import { splitPoints } from "@/lib/profiles/generic";
 
 /**
  * Les points de chaque exercice de l'annale la plus récente qui les donne tous (au moins deux, aucun
- * nul), quand leur somme est le total de l'annale ; null sinon (cf. en-tête).
+ * nul), quand leur somme est le total de l'annale ; null sinon (cf. en-tête). Seulement les annales
+ * du genre de l'examen préparé (finals pour un final), quand le profil le dit.
  */
 export async function annaleExercisePoints(): Promise<number[] | null> {
-  const total = (await readStoredProfile())?.total_points;
+  const profile = await readStoredProfile();
+  const total = profile?.total_points;
   if (!(typeof total === "number" && total > 0)) return null;
+  // Les annales du genre lu par la détection (finals pour un final) : jamais le barème d'un partiel.
+  const genre = profile?.annales_genre;
   type Row = { exam_title: string; exam_year: number | null; points: number | null };
   let rows: Row[] = [];
   try {
     rows = await q.all<Row>(
       `SELECT exam_title, exam_year, points FROM exam_exercises WHERE exam_title IS NOT NULL
-       ORDER BY (exam_year IS NULL), exam_year DESC, exam_title, exam_page, id`
+       ${genre ? "AND exam_title IN (SELECT title FROM sources WHERE type = ?)" : ""}
+       ORDER BY (exam_year IS NULL), exam_year DESC, exam_title, exam_page, id`, ...(genre ? [genre] : []),
     );
   } catch {
     return null;
