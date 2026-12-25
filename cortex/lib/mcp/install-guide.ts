@@ -8,7 +8,10 @@ import type { Locale } from "@/lib/i18n/locale";
  * les afficher. Vérifié dans la documentation de chaque éditeur le 16/11/2026 :
  *
  *  - Claude : support.claude.com (connecteurs personnalisés distants) ;
- *  - ChatGPT : developers.openai.com/apps-sdk/deploy/connect-chatgpt ;
+ *  - ChatGPT (revérifié le 17/12/2026) : help.openai.com/en/articles/12584461 (« Connecting custom
+ *    MCP servers in ChatGPT ») et developers.openai.com/plugins/deploy/connect-chatgpt : page Plugins,
+ *    bouton +, « Add custom MCP server », OAuth, « Create as a plugin », puis installer le plugin ; plus
+ *    besoin du mode développeur ; web seulement, l'aide ne cite que Business et Enterprise/Edu ;
  *  - Claude Code : claude mcp add --transport http (docs Claude Code) ;
  *  - Cursor : cursor.com/docs/mcp/install-links (config en base64, { url }) ;
  *  - VS Code : lien https://insiders.vscode.dev/redirect/mcp/install (celui que publie
@@ -30,7 +33,10 @@ export type ClientGuide = {
 
 const json = (v: unknown) => JSON.stringify(v);
 
-/** Pages où l'on ajoute un connecteur (vérifiées le 16/11/2026), reprises par l'intro (/bienvenue). */
+/**
+ * Pages où l'on ajoute un connecteur, reprises par l'intro (/bienvenue). Claude vérifié le 16/11/2026 ;
+ * ChatGPT revérifié le 17/12/2026 (aide OpenAI 12584461 : « Plugins », URL chatgpt.com/plugins).
+ */
 export const CLAUDE_CONNECTORS_URL = "https://claude.ai/settings/connectors";
 export const CHATGPT_PLUGINS_URL = "https://chatgpt.com/plugins";
 

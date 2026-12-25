@@ -2,7 +2,7 @@ import { currentCourse } from "@/db/client";
 import { reportDegraded } from "@/lib/failure-report";
 import { q, nowStr } from "@/db/q";
 import { HARD_STOP_CODES, hardTaskEffort, LONG_OUTPUT_MAX_TOKENS, LlmError, completeJson, llmErrorCode, llmFailureReason } from "@/lib/llm";
-import { DEFAULT_ANSWER_MODE, OPTIONS_MIN, QCM_DEFAULT, courseMaterialTitles, examLanguageFor, planMockExam, readStoredProfile, requestedFormat, resolveExamFormat, type AnswerMode } from "@/lib/exam-format";
+import { DEFAULT_ANSWER_MODE, OPTIONS_MIN, QCM_DEFAULT, courseMaterialTitles, examLanguageFor, planMockExam, readStoredProfile, requestedFormat, resolveExamFormat, usesAnnales, type AnswerMode } from "@/lib/exam-format";
 import { languageName } from "@/lib/profiles/generic-directives";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { FORMULA_RULE } from "@/lib/tex-rich";
@@ -968,6 +968,9 @@ export async function generateQcmBatch(
   const resolved = opts.answerMode && opts.optionsPerQuestion !== undefined ? null : await resolveExamFormat().catch(() => null);
   const mode = opts.answerMode ?? resolved?.answerMode ?? DEFAULT_ANSWER_MODE;
   const options = opts.optionsPerQuestion !== undefined ? opts.optionsPerQuestion : resolved?.optionsPerQuestion ?? null;
+  // Comme l'examen (runQcmExam) : le résumé du format résolu seulement s'il est à choix ; un QCM de
+  // révision d'un cours d'exercices ne lit pas « Format du cours : exercices ».
+  const courseFormatSummary = opts.formatSummary ?? (resolved?.answerMode ? resolved.summary : undefined);
   const imgs = courseRefImages().slice(0, 4);
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { profile } = require("@/lib/course-profile") as typeof import("@/lib/course-profile");
@@ -1021,7 +1024,9 @@ export async function generateQcmBatch(
     `Tu rédiges des QCM INÉDITS de niveau examen pour ce cours, au FORMAT réel détecté.`,
     // La convention SCQ/MCQ des sources ne sert qu'en mode mixte : sinon le mode de l'examen la
     // remplace (un mode déclaré peut contredire une source qui dit « une seule réponse correcte »).
-    fmt || opts.formatSummary ? `Format du cours : ${opts.formatSummary ?? fmt?.format_summary}${mode === "mixed" && fmt ? ` — convention SCQ/MCQ : ${fmt.scq_vs_mcq_convention}` : ""}.` : ``,
+    // Le résumé recomposé par le code (lib/exam-format), jamais le `format_summary` du modèle : il
+    // porte son addition des points (« 64 points au total » pour un final de 62, MATH-203).
+    courseFormatSummary ? `Format du cours : ${courseFormatSummary}${mode === "mixed" && fmt ? ` — convention SCQ/MCQ : ${fmt.scq_vs_mcq_convention}` : ""}.` : ``,
     imgs.length ? `Pages d'examens réelles à imiter (outil Read) :\n${imgs.map((p) => `  - ${p}`).join("\n")}` : ``,
     ``,
     ...ARCHITECT_QCM_RULES,
@@ -2118,7 +2123,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   // Ouvertes : la suite de la répartition (les chapitres que les QCM n'ont pas pris d'abord).
   const openTopic = (i: number) => (plan.spread ? cov[(needed + i) % cov.length] : cov[(count + i) % cov.length]);
   const used = new Set(qcmTopics.map((t) => t.label));
-  const withAnnales = format?.basis === "annales";
+  const withAnnales = usesAnnales(format);
   const shared = {
     dna,
     language: format?.language,

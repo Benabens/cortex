@@ -32,7 +32,7 @@ function topic(over: Partial<TopicView> & { id: number }): TopicView {
 }
 
 const overview = (topics: TopicView[], chapters: ProgramOverview["chapters"] = []): ProgramOverview => ({
-  topics, chapters, planOk: chapters.length > 0,
+  topics, chapters, planOk: chapters.length > 0, uncovered: [],
   stats: { total: topics.length, covered: 0, mastered: 0, due: 0, coveragePct: 0, masteryPct: 0 },
 });
 

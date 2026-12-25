@@ -68,3 +68,23 @@ test("annuaires : les liens « ajout en un clic » pointent sur les fiches publi
   const addressIndex = pageSource.indexOf("address-title");
   assert.ok(directoriesIndex >= 0 && addressIndex >= 0 && directoriesIndex < addressIndex, "les liens d'annuaire doivent précéder l'adresse manuelle du connecteur");
 });
+
+test("ChatGPT : la page Plugins (vérifiée le 17/12/2026 dans l'aide OpenAI), « Create as a plugin » puis installation", async () => {
+  const { CHATGPT_PLUGINS_URL, clientGuides } = await import("../lib/mcp/install-guide");
+  assert.equal(CHATGPT_PLUGINS_URL, "https://chatgpt.com/plugins");
+  for (const locale of ["fr", "en"] as const) {
+    const gpt = clientGuides(URL_MCP, locale).find((g) => g.id === "chatgpt")!;
+    assert.equal(gpt.steps[0].link?.href, CHATGPT_PLUGINS_URL);
+    const all = gpt.steps.map((s) => s.text).join(" ");
+    assert.match(all, /Add custom MCP server/);
+    assert.match(all, /Create as a plugin/);
+    assert.match(all, locale === "fr" ? /[Ii]nstalle/ : /[Ii]nstall/);
+    assert.match(gpt.note ?? "", locale === "fr" ? /web/ : /web/);
+  }
+  const fr = (await import("../messages/fr.json")).default.intro;
+  const en = (await import("../messages/en.json")).default.intro;
+  assert.match(fr.chatgpt3, /Create as a plugin/);
+  assert.match(fr.chatgpt3, /installe/);
+  assert.match(en.chatgpt3, /Create as a plugin/);
+  assert.match(en.chatgpt3, /install/);
+});

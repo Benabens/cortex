@@ -94,13 +94,20 @@ test("un mode de réponse inconnu est refusé ; un format sans choix n'a pas de 
   assert.equal((await resolve(essay)).answerMode, null);
 });
 
-test("avec des annales, leur forme fait foi : QCM à réponse unique, à réponses multiples, ou les deux", async () => {
-  const single = await newCourse({ examFormat: { kind: "qcm", answerMode: "multiple" } });
+test("avec des annales, leur forme fait foi sauf mode déclaré : QCM à réponse unique, à réponses multiples, ou les deux", async () => {
+  // Avant le 23/12/2026, l'annale passait devant le mode déclaré (« single » ici) : la déclaration l'emporte désormais.
+  const declared = await newCourse({ examFormat: { kind: "qcm", answerMode: "multiple" } });
+  await addSource(declared, "final", "Final 2024", "Examen final. Pour chaque question, une seule réponse est correcte.");
+  await saveProfile(declared, profile([{ type: "scq", approx_count: 20 }]));
+  const d = await resolve(declared);
+  assert.equal(d.basis, "declared");
+  assert.equal(d.answerMode, "multiple", "le mode déclaré l'emporte sur l'annale");
+  assert.equal(d.questionCount, 20, "le nombre non déclaré vient de l'annale");
+
+  const single = await newCourse({ examFormat: { kind: "qcm" } });
   await addSource(single, "final", "Final 2024", "Examen final. Pour chaque question, une seule réponse est correcte.");
-  await saveProfile(single, profile([{ type: "scq", approx_count: 20 }]));
-  const s = await resolve(single);
-  assert.equal(s.basis, "annales");
-  assert.equal(s.answerMode, "single", "la déclaration ne contredit pas les annales");
+  await saveProfile(single, profile([{ type: "mcq", approx_count: 20 }]));
+  assert.equal((await resolve(single)).answerMode, "multiple", "mode non déclaré : celui de l'annale");
 
   const multi = await newCourse();
   await addSource(multi, "final", "Final 2023", "Examen final. Cochez toutes les réponses correctes.");

@@ -7,7 +7,8 @@
  */
 
 /** Minuscules sans accents, « _ » comme séparateur : « Prüfung_WS23 » → « prufung-ws23 ». */
-const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/_/g, "-");
+const norm = (s: string) =>
+  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[\u2010-\u2015\u2212]/g, "-").replace(/_/g, "-");
 
 /** Un mot entier, mais collé à un chiffre accepté (« exam1 », « Final2023 »). */
 const word = (alternatives: string) => new RegExp(`(?<![a-z])(?:${alternatives})(?![a-z])`);
@@ -20,11 +21,30 @@ const word = (alternatives: string) => new RegExp(`(?<![a-z])(?:${alternatives})
 // « intra » n'est un partiel qu'en fin de nom, collé à une année ou suivi d'un mot de saison / de corrigé : « intranet »,
 // « intra-day », « intra-cellulaire » n'en sont pas.
 const INTRA = "intras?(?=$|[.\\d]|[- ](?:\\d|ete|hiver|automne|[aeh]\\d{2}|solutions?|corrig|enonce|exam|sujet))";
-const MIDSEMESTER_WORDS = `mi[- ]?semestres?|mi[- ]?parcours|controles?[- ]continus?|examens?[- ]intermediaires?|${INTRA}|mid-?sem(?:esters?)?|zwischenklausur(?:en)?|esoner[oi]|prov[ae][- ]intermedi[ae]|compitin[oi]|tussentoets(?:en)?`;
-const MIDTERM_WORDS = `mid-?terms?|partiels?|parcial(?:es)?|zwischenpr(?:u|ue)fung|quiz+e?s?|prelims?|${MIDSEMESTER_WORDS}`;
-const MIDTERM = word(MIDTERM_WORDS);
-/** Dossier de partiels : un mot entier (« nonprelims-archive » n'en est pas un). */
-const MIDTERM_FOLDER = word(`mid-?terms?|partiels?|prelims?|${MIDSEMESTER_WORDS}`);
+// Mots qui disent « partiel » à eux seuls.
+const MIDTERM_PLAIN = "mid[- ]?terms?|partiels?|parcial(?:es)?|quiz+e?s?|prelims?";
+const MIDTERM_PLAIN_FOLDER = "mid[- ]?terms?|partiels?|prelims?";
+const MIDSEM_STRONG = "mi[- ]?semestres?|examens?[- ]intermediaires?|zwischenklausur(?:en)?|zwischenpr(?:u|ue)fung(?:en)?|esoner[oi]|prov[ae][- ]intermedi[ae]|compitin[oi]|tussentoets(?:en)?";
+// Mots ambigus (un rapport « de mi-parcours », le « contrôle continu » d'un règlement, « intra » dans un titre,
+// « mid-sem-break ») : un partiel seulement avec une année ou un mot d'épreuve dans le nom.
+const MIDSEM_WEAK = `mi[- ]?parcours|mi[- ]?sessions?|controles?[- ]continus?|${INTRA}|mid[- ]?sem(?:esters?)?`;
+const MIDTERM_WORDS = `${MIDTERM_PLAIN}|${MIDSEM_STRONG}|${MIDSEM_WEAK}`;
+const MIDTERM_PLAIN_RE = word(MIDTERM_PLAIN);
+const MIDTERM_PLAIN_FOLDER_RE = word(MIDTERM_PLAIN_FOLDER);
+const MIDSEM_STRONG_RE = word(MIDSEM_STRONG);
+const MIDSEM_WEAK_RE = word(MIDSEM_WEAK);
+/** Mot d'épreuve qui confirme un mot ambigu : « Mid Semester Exam », « examen-mi-session », « intra solutions ». */
+const EXAM_WORD = word("exams?|examens?|examinations?|tests?|epreuves?|pr(?:u|ue)fung(?:en)?|klausur(?:en)?|enonces?|sujets?|corrige?s?|solutions?");
+/** Document sur le semestre, pas une épreuve : « Rapport de mi-parcours 2024 », « Planning mi-semestre », « Règlement contrôle continu ». */
+const MIDSEM_DOCUMENT = word("rapports?|reports?|bilans?|plannings?|modalites?|reglements?|calendriers?|horaires?|schedules?");
+
+/** Le nom (ou le dossier) dit-il « partiel » ? Dans un dossier, un mot ambigu suffit (« annales/Intra/2024.pdf »). */
+function hasMidterm(name: string, folder = false): boolean {
+  if ((folder ? MIDTERM_PLAIN_FOLDER_RE : MIDTERM_PLAIN_RE).test(name)) return true;
+  if (MIDSEM_DOCUMENT.test(name)) return false;
+  if (MIDSEM_STRONG_RE.test(name)) return true;
+  return MIDSEM_WEAK_RE.test(name) && (folder || examYear(name) != null || EXAM_WORD.test(name));
+}
 const FINAL = word("finals?");
 /** Une annale sans année reste reconnue sur ces mots (« exam1 ») ; « final » seul exige une année. */
 const STRONG = word("exams?|examens?|examinations?|klausur(?:en)?|pr(?:u|ue)fung(?:en)?|esam[ei]|tentamens?|past-?papers?");
@@ -47,8 +67,8 @@ export function examKind(rel: string): "final" | "midterm" | null {
   const base = f.split("/").at(-1) ?? f;
   const folders = f.split("/").slice(0, -1);
   if (NOT_AN_EXAM.test(base)) return null;
-  const midterm = MIDTERM.test(base) || folders.some((d) => MIDTERM_FOLDER.test(d));
-  const named = STRONG.test(base) || MIDTERM.test(base) || (FINAL.test(base) && examYear(base) != null);
+  const midterm = hasMidterm(base) || folders.some((d) => hasMidterm(d, true));
+  const named = STRONG.test(base) || hasMidterm(base) || (FINAL.test(base) && examYear(base) != null);
   if (named || folders.some((d) => EXAM_FOLDER.test(d))) return midterm ? "midterm" : "final";
   return null;
 }
@@ -61,6 +81,9 @@ const SERIES_MARKER = word([
   "series?", "exercic(?:e|es)", "exercises?", "exos?", "problem-?sets?", "psets?", "worksheets?", "assignments?", "homeworks?",
   "feuilles?", "sheets?", "tutorials?", "esercitazion[ei]", "td", "tp", "uebung(?:en|sblatt)?", "ubung(?:en|sblatt)?", "aufgaben?", "hausaufgaben?", "blatt", "ejercicios?", "esercizi", "opgaven?",
 ].join("|"));
+
+/** Le nom porte un mot de série (série, exercices, TD, Übung, problem set…) : voir `SERIES_MARKER`. */
+export const hasSeriesWord = (name: string): boolean => SERIES_MARKER.test(norm(name.replace(/\//g, " ")));
 
 /**
  * Une ÉPREUVE reconnue par son nom seul (« phys-114-final-2014.pdf », « Midterm 2019 », « Mi-semestre 2024 »), même

@@ -67,11 +67,18 @@ test("barème de l'annale : le plus gros exercice va au slot le plus lourd, éti
   assert.deepEqual(exercisePoints([35, 35, 30], 100, null), [35, 35, 30], "sans annale : les poids des slots");
 });
 
-/** Un format détecté dans l'annale, avec son total. */
+/**
+ * Un format détecté dans l'annale, avec son total — écrit dans le texte de l'annale : le total d'un
+ * profil d'annales est celui que le code y lit (lib/exam-scale), jamais l'addition du modèle.
+ */
 async function annaleTotal(course: string, total: number) {
   const { runWithCourse } = await import("../db/client");
   const { q } = await import("../db/q");
   await runWithCourse(course, async () => {
+    await q.ensureTable("sources");
+    await q.ensureTable("items");
+    const sid = await q.insert(`INSERT INTO sources (type, title, path, year, recency_weight) VALUES (?,?,?,?,?)`, "final", `Final noté sur ${total}`, `final/total-${total}.pdf`, null, 1);
+    await q.insert(`INSERT INTO items (source_id, type, title, text) VALUES (?,?,?,?)`, sid, "exercise", "Garde", `Examen final. Total : ${total} points`);
     await q.ensureTable("format_profile");
     await q.run(`INSERT INTO format_profile (json) VALUES (?)`, JSON.stringify({
       format_summary: "Six problems", duration_min: 180, total_points: total, has_mcq: false, scq_vs_mcq_convention: "",
@@ -117,4 +124,33 @@ test("un barème qui ne fait pas le total de l'annale (sous-questions, sujets au
   const { runWithCourse } = await import("../db/client");
   const { annaleExercisePoints } = await import("../lib/exam-points");
   assert.equal(await runWithCourse(row.id, () => annaleExercisePoints()), null);
+});
+
+test("examen final : le barème par exercice vient d'une annale finale, jamais d'un partiel plus récent (PHYS-114, 23/12/2026)", async () => {
+  const { buildCourseRow } = await import("../lib/course-create");
+  const { insertCourse } = await import("../db/courses-store");
+  const { reloadCourses } = await import("../lib/courses");
+  const row = buildCourseRow({ name: "Électromagnétisme fictif", code: "PHYS 914", language: "fr" }, "owner");
+  await insertCourse(row);
+  await reloadCourses();
+  const { runWithCourse } = await import("../db/client");
+  const { q } = await import("../db/q");
+  await runWithCourse(row.id, async () => {
+    await q.ensureTable("sources");
+    await q.ensureTable("items");
+    for (const [type, title] of [["final", "final-2024"], ["midterm", "midterm-octobre-2025"]] as const) {
+      const sid = await q.insert(`INSERT INTO sources (type, title, path, year, recency_weight) VALUES (?,?,?,?,?)`, type, title, `${type}/${title}.pdf`, null, 1);
+      await q.insert(`INSERT INTO items (source_id, type, title, text) VALUES (?,?,?,?)`, sid, "exercise", title, `Énoncé fictif. Total : 100 points`);
+    }
+    await q.ensureTable("format_profile");
+    await q.run(`INSERT INTO format_profile (json) VALUES (?)`, JSON.stringify({
+      format_summary: "4 exercices", duration_min: 180, total_points: 100, has_mcq: false, scq_vs_mcq_convention: "",
+      question_types: [{ type: "calc", approx_count: 4, share_pct: 100 }], sections: [], topics_emphasis: [], basis: "annales", annales_genre: "final",
+    }));
+  });
+  // Le partiel, plus récent, fait aussi 100 points : il ne donne pas son barème au final.
+  await addAnnale(row.id, "midterm-octobre-2025", 2025, [50, 30, 20]);
+  await addAnnale(row.id, "final-2024", 2024, [25, 25, 25, 25]);
+  const { annaleExercisePoints } = await import("../lib/exam-points");
+  assert.deepEqual(await runWithCourse(row.id, () => annaleExercisePoints()), [25, 25, 25, 25]);
 });

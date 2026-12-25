@@ -74,7 +74,7 @@ test("annale sans durée lisible (0) : la durée déclarée du cours l'emporte s
     await q.run(`INSERT INTO format_profile (json) VALUES (?)`, JSON.stringify({ format_summary: "10 single-answer questions", duration_min: 0, total_points: 10, has_mcq: true, scq_vs_mcq_convention: "", question_types: [{ type: "scq", approx_count: 10, share_pct: 100 }], sections: [], topics_emphasis: [] }));
   });
   const f = await runWithCourse(id, () => resolveExamFormat());
-  assert.equal(f.basis, "annales");
+  assert.equal(f.basis, "declared", "la déclaration l'emporte, l'annale la complète (23/12/2026)");
   assert.equal(f.durationMin, 50);
   const tex = await qcmTex(id);
   assert.match(tex, /\\textbf\{Duration:\} 50 minutes/);

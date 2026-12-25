@@ -1,10 +1,12 @@
 import * as z from "zod/v4";
+import { resolveExamFormat } from "@/lib/exam-format";
+import { reportFormatFailure } from "@/lib/failure-report";
 import { rankTopics, toNextUp, upNext } from "@/lib/next-up";
 import { topicsSeenBefore } from "@/lib/method/exercises";
 import { programOverview, type ProgramOverview } from "@/lib/program";
 import { scheduleStats } from "@/lib/schedule";
 import { clip, daysUntil } from "../content";
-import { courseArg, courseRef, courseRefOf } from "../schemas";
+import { courseArg, courseRef, courseRefOf, examFormatOf } from "../schemas";
 import { defineTool, READ_ONLY_HINTS } from "../tool";
 
 const topicOut = z.object({
@@ -20,7 +22,10 @@ const topicOut = z.object({
 const output = z.object({
   course: courseRef,
   analyzed: z.boolean().describe("false = the course material has not been analysed yet (no programme)."),
-  exam: z.object({ date: z.string().nullable(), days_left: z.number().nullable() }),
+  exam: z.object({
+    date: z.string().nullable(), days_left: z.number().nullable(),
+    format: z.string().nullable().describe("The exam's composition as Cortex knows it (e.g. 12 multiple-choice + 3 open questions, 62 points) and where it comes from; null when unknown."),
+  }),
   stats: z.object({
     topics: z.number(), practised: z.number(), mastered: z.number(), due_now: z.number(),
     coverage_pct: z.number().describe("% of exam weight practised at least once."),
@@ -31,6 +36,9 @@ const output = z.object({
   then: z.array(topicOut).describe("The next topics by priority."),
   chapters: z.array(z.object({ seq: z.number(), lecture: z.number().nullable(), title: z.string(), topics: z.number(), topics_seen_in_exams: z.number() })),
   topics: z.array(topicOut).describe("Topics ranked by priority (exam weight × gap × review due)."),
+  uncovered_themes: z.array(z.object({ kind: z.enum(["series", "chapter", "section"]), title: z.string() })).describe(
+    "Exercise series, course chapters and chapter sections that no topic covers: themes of the syllabus missing from the exam map. Empty when everything is covered or when it cannot be checked.",
+  ),
   truncated: z.boolean(),
   app_link: z.string(),
 });
@@ -66,7 +74,7 @@ export default defineTool({
   output,
   async run({ course }, ctx) {
     return ctx.inCourse(course, async (c) => {
-      let ov: ProgramOverview = { topics: [], chapters: [], planOk: false, stats: { total: 0, covered: 0, mastered: 0, due: 0, coveragePct: 0, masteryPct: 0 } };
+      let ov: ProgramOverview = { topics: [], chapters: [], planOk: false, stats: { total: 0, covered: 0, mastered: 0, due: 0, coveragePct: 0, masteryPct: 0 }, uncovered: [] };
       try { ov = await programOverview(); } catch { /* cours pas encore analysé : programme vide */ }
       let seen: ReadonlySet<number> = new Set();
       try { seen = await topicsSeenBefore(ov.topics); } catch { /* rien de déclaré */ }
@@ -77,10 +85,12 @@ export default defineTool({
       const next = ranked[0] ?? null;
       const nu = next ? toNextUp(next, ov.chapters) : null;
       const byId = new Map(ov.topics.map((t) => [t.id, t]));
+      // Même format que l'examen blanc (lib/exam-format) : composition et barème écrits par le code.
+      const format = await resolveExamFormat().catch((e) => { reportFormatFailure("format_resolve", e); return null; });
       return {
         course: courseRefOf(c),
         analyzed: ov.stats.total > 0,
-        exam: { date: c.examDate ?? null, days_left: daysUntil(c.examDate) },
+        exam: { date: c.examDate ?? null, days_left: daysUntil(c.examDate), format: format?.kind ? examFormatOf(format).summary : null },
         stats: {
           topics: ov.stats.total, practised: ov.stats.covered, mastered: ov.stats.mastered, due_now: ov.stats.due,
           coverage_pct: ov.stats.coveragePct, mastery_pct: ov.stats.masteryPct,
@@ -92,6 +102,7 @@ export default defineTool({
           seq: ch.seq, lecture: ch.lectureNo, title: clip(ch.title, 160), topics: ch.notionCount, topics_seen_in_exams: ch.fallenCount,
         })),
         topics: ranked.slice(0, MAX_TOPICS).map((t) => topicOf(t, ov.chapters, seen)),
+        uncovered_themes: ov.uncovered.slice(0, 40).map((u) => ({ kind: u.kind, title: clip(u.title, 160) })),
         truncated: ranked.length > MAX_TOPICS,
         app_link: `${ctx.appOrigin}/programme?course=${encodeURIComponent(c.id)}`,
       };
@@ -99,8 +110,9 @@ export default defineTool({
   },
   summarize: (o) => {
     if (!o.analyzed) return `${o.course.label}: the syllabus has not been analysed yet. Add the course materials (add_course_source, past exams first), then run prepare_course.`;
-    const countdown = o.exam.days_left !== null ? ` The exam is in ${o.exam.days_left} day(s).` : "";
+    const countdown = (o.exam.days_left !== null ? ` The exam is in ${o.exam.days_left} day(s).` : "") + (o.exam.format ? ` Exam format: ${o.exam.format}.` : "");
     // Aucun libellé de notion ici : ils viennent des documents du cours et restent dans le bloc de données.
-    return `${o.course.label}: ${o.stats.coverage_pct}% coverage, ${o.stats.mastery_pct}% mastery, ${o.stats.due_now} of ${o.stats.topics} topic(s) due for review.${countdown}`;
+    const gaps = o.uncovered_themes.length ? ` ${o.uncovered_themes.length} series, chapter(s) or section(s) of the syllabus have no topic yet (uncovered_themes).` : "";
+    return `${o.course.label}: ${o.stats.coverage_pct}% coverage, ${o.stats.mastery_pct}% mastery, ${o.stats.due_now} of ${o.stats.topics} topic(s) due for review.${countdown}${gaps}`;
   },
 });

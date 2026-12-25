@@ -27,9 +27,22 @@ Propriétés du cours, jamais de la fiche : la fiche d'un cours relié les montr
 _À éviter_ : date de la fiche, copie de la date
 
 **Format déclaré** / **Format libre** :
-Le format déclaré est structuré (genre, nombre de questions, durée…) et c'est lui que suit le générateur. Le format
+Le format déclaré est structuré (type, nombre de questions, durée…) et c'est lui que suit le générateur. Le format
 libre est le texte qu'une fiche écrit pour un cours relié : sans format déclaré, il est converti une fois en format
-structuré (et gardé comme trace) ; un format déclaré l'emporte toujours.
+structuré (et gardé comme trace) ; un format déclaré l'emporte toujours, annales comprises : celles-ci ne complètent que
+ce qu'il ne dit pas, et seulement si elles sont du même **genre** que l'examen préparé (final ou partiel).
+
+**Genre d'examen** :
+Final ou partiel (mi-semestre, quiz). L'examen préparé est celui que l'étudiant a déclaré (fiche du cours, `exam_genre`) ;
+sans déclaration, un final dès que le cours a une annale finale, un partiel quand toutes ses annales le sont. Une seule
+règle (`examGenreOf`, lib/exam-format) pour le format, le barème et les poids des notions. Le barème ou la forme d'un partiel ne s'appliquent jamais à un final.
+_À éviter_ : type d'examen (réservé à QCM, exercices, essai…)
+
+**Barème d'une annale** :
+Les points que l'énoncé écrit (par question, total imprimé), lus par le code. C'est le seul total que Cortex annonce :
+s'il est illisible, incomplet ou contredit par l'énoncé, aucun total. Une **épreuve mixte** se compte « 12 QCM + 3
+questions ouvertes », jamais « 12 questions ».
+_À éviter_ : le total « détecté » par le modèle (son addition n'est pas recoupée)
 
 **Statut d'un cours de la fiche** :
 inscrit (`enrolled`), auditeur sans examen (`audit`), abandonné (`dropped`) ou terminé (`completed`, l'examen est

@@ -1,0 +1,263 @@
+/**
+ * SÉRIES ET CHAPITRES LUS EN ENTIER pour la carte d'examen (lib/program, analyse résumée), puis
+ * CONTRÔLE DE COUVERTURE sans modèle.
+ *
+ * Avant (23/12/2026) : chaque support recevait max(300, budget / n) caractères, lus dans l'ordre,
+ * puis la lecture s'arrêtait au budget. Avec 14 séries et leurs 14 corrigés (sources à part
+ * entière), les séries 11 à 14 n'étaient jamais lues : le thème de la dernière série et du dernier
+ * chapitre (équations aux dérivées partielles) n'entrait dans aucune notion, sans que rien ne le dise.
+ *
+ * Désormais : aucun support n'est abandonné. Chaque énoncé (série) ou chapitre (support du cours,
+ * découpé à ses en-têtes « Chapitre n ») a sa part égale du budget, son titre et son repère
+ * (`[S14]`, `[P7]`) toujours présents, ses exercices ou sa table des matières d'abord ; les corrigés
+ * n'ont que ce qui reste. Le modèle cite, pour chaque notion, les repères où il l'a lue ; un repère
+ * qu'aucune notion ne cite est un thème du programme non couvert, signalé tel quel.
+ * Module pur : aucune base, aucun modèle.
+ */
+import { fairBudgets, fairSamples, spreadSample, splitExercises } from "@/lib/annale-exercises";
+
+export type SupportKind = "series" | "chapter" | "section";
+/** Ce que `readSupports` lit comme unité : une série ou un chapitre (une section est citée, jamais lue seule). */
+export type ReadKind = Exclude<SupportKind, "section">;
+
+/**
+ * Un support tel que montré au modèle : clé stable (rangée en base), repère du prompt, titre lisible.
+ * Une section a pour clé `<clé du chapitre>#<n>` et pour repère `<repère du chapitre>.<n>` (« P6.2 »).
+ */
+export type ShownSupport = { key: string; mark: string; kind: SupportKind; title: string };
+
+export type SupportDoc = { sid: number; title: string; text: string; solution: boolean };
+
+/** En-têtes de chapitre en début de ligne : « Chapitre 3 », « Chapter III », « Lecture 7 », « Partie 2 ». */
+const CHAPTER_HEAD = /^[\s#*>•\-–—|]*(?:chapitre|chapter|chap\.|kapitel|capitolo|cap[ií]tulo|partie|part|lecture|le[çc]on|lesson|cours)\s*(\d{1,2}|[IVX]{1,5})(?![\p{L}\d])/iu;
+
+const ROMAN: Record<string, number> = { I: 1, V: 5, X: 10 };
+const numberOf = (s: string) => {
+  if (/^\d+$/.test(s)) return Number(s);
+  const r = s.toUpperCase();
+  let n = 0;
+  for (let k = 0; k < r.length; k++) {
+    const v = ROMAN[r[k]] ?? 0;
+    n += v < (ROMAN[r[k + 1]] ?? 0) ? -v : v;
+  }
+  return n;
+};
+
+/**
+ * Les chapitres d'un support (polycopié), d'après ses en-têtes numérotés à la suite (1, 2, 3… : un
+ * « voir le chapitre 2 » plus loin ou un pied de page répété ne coupe rien). Moins de deux : [] (le
+ * support est un seul chapitre). Le texte avant le premier chapitre (page de titre, table des
+ * matières, avant-propos) va au premier.
+ *
+ * TABLE DES MATIÈRES : « Chapitre 1 … Chapitre 7 », une ligne chacun, puis le corps qui repart à
+ * « Chapitre 1 ». Quand la numérotation repart à 1 et que la suite en cours ne porte que des blocs
+ * trivialement courts (ligne de table : titre, points de conduite, numéro de page), cette suite était
+ * la table : on la laisse dans le premier chapitre et on repart du corps, dont les en-têtes donnent
+ * les titres. Une suite qui porte du texte n'est jamais abandonnée (un « Chapitre 1 » en pied de
+ * page, plus loin, ne la coupe pas).
+ */
+const TOC_BLOCK_MAX = 800;
+
+export function splitChapters(text: string): { title: string; text: string }[] {
+  const lines = text.split("\n");
+  // Longueur cumulée : le texte entre deux lignes se lit sans reparcourir le tableau.
+  const at: number[] = [0];
+  for (const l of lines) at.push(at[at.length - 1] + l.length + 1);
+  let heads: { line: number; n: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = CHAPTER_HEAD.exec(lines[i]);
+    if (!m || lines[i].trim().length > 120) continue;
+    const n = numberOf(m[1]);
+    const last = heads[heads.length - 1]?.n;
+    if (last === undefined ? n === 1 : n === last + 1) heads.push({ line: i, n });
+    else if (n === 1 && heads.length >= 2 && (at[i] - at[heads[0].line]) / heads.length < TOC_BLOCK_MAX) heads = [{ line: i, n }];
+  }
+  if (heads.length < 2) return [];
+  return heads.map((h, k) => ({
+    title: lines[h.line].replace(/^[\s#*>•\-–—|]+/, "").trim().slice(0, 120),
+    text: lines.slice(k === 0 ? 0 : h.line, heads[k + 1]?.line ?? lines.length).join("\n").trim(),
+  }));
+}
+
+/** Une ligne de titre (table des matières) : « 3.2 Séries de Fourier », « Section 4 », court. */
+const OUTLINE_LINE = /^\s*(?:\d{1,2}(?:\.\d{1,2}){0,2}\.?\s+\p{Lu}|(?:chapitre|chapter|section|partie|part|lecture|le[çc]on|kapitel)\s+\d)/iu;
+
+/** Les lignes de titre d'un texte, dans l'ordre, sans doublon, en `max` caractères au plus. */
+export function outline(text: string, max: number): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  let used = 0;
+  for (const raw of text.split("\n")) {
+    const l = raw.trim();
+    if (l.length > 90 || !OUTLINE_LINE.test(l) || seen.has(l)) continue;
+    if (used + l.length + 3 > max) break;
+    seen.add(l);
+    out.push(l);
+    used += l.length + 3;
+  }
+  return out.join(" · ");
+}
+
+/** Une section numérotée sur deux niveaux, seule sur sa ligne : « 6.2 Équations aux dérivées partielles ». */
+const SECTION_LINE = /^\s*(\d{1,2})\.(\d{1,2})\.?\s+(\p{Lu}.*)$/u;
+/** Au-delà, la liste des sections ne tient plus dans l'en-tête d'un chapitre : le chapitre seul porte le repère. */
+const MAX_SECTIONS = 12;
+
+/**
+ * Les sections d'un chapitre, d'après ses titres numérotés « n.m Titre », dans l'ordre de leur numéro
+ * à leur première apparition, chacune sous sa DERNIÈRE ligne (l'en-tête du corps, pas la ligne de la
+ * table des matières qui porte points de conduite et numéro de page). Seul le numéro de chapitre le
+ * plus fréquent compte : un « 2.1 » cité dans le chapitre 6 n'en est pas une section. Moins de deux,
+ * ou plus de MAX_SECTIONS : [] (le chapitre est l'unité citée).
+ */
+export function chapterSections(text: string): string[] {
+  const found: { major: string; num: string; line: string }[] = [];
+  for (const raw of text.split("\n")) {
+    const l = raw.trim();
+    const m = l.length <= 90 ? SECTION_LINE.exec(l) : null;
+    if (!m) continue;
+    const num = `${m[1]}.${m[2]}`;
+    const prev = found.find((x) => x.num === num);
+    if (prev) prev.line = l;
+    else found.push({ major: m[1], num, line: l });
+  }
+  const freq = new Map<string, number>();
+  for (const x of found) freq.set(x.major, (freq.get(x.major) ?? 0) + 1);
+  const major = [...freq.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const out = found.filter((x) => x.major === major).map((x) => x.line);
+  return out.length >= 2 && out.length <= MAX_SECTIONS ? out : [];
+}
+
+/**
+ * Le texte d'un chapitre coupé à ses sections : l'introduction, puis chaque section depuis son titre.
+ * Le titre d'une section est cherché seul sur sa ligne, à sa DERNIÈRE occurrence (une table des
+ * matières le répète avant le corps) ; titres introuvables ou dans le désordre : null (pas de coupe).
+ */
+function splitAtSections(text: string, sections: string[]): { intro: string; parts: string[] } | null {
+  const lines = text.split("\n").map((l) => l.trim());
+  const at = sections.map((t) => lines.lastIndexOf(t));
+  if (at.some((i, k) => i < 0 || (k > 0 && i <= at[k - 1]))) return null;
+  const raw = text.split("\n");
+  return { intro: raw.slice(0, at[0]).join("\n").trim(), parts: at.map((i, k) => raw.slice(i, at[k + 1] ?? raw.length).join("\n").trim()) };
+}
+
+/** Corps d'un chapitre en `n` caractères : sa table des matières (un tiers au plus), puis tout son texte échantillonné. */
+function chapterBody(text: string, n: number, sections: { mark: string; line: string }[] = []): string {
+  // Chapitre à sections : chacune à part égale, sous son repère (comme les exercices d'une série).
+  const split = sections.length ? splitAtSections(text, sections.map((x) => x.line)) : null;
+  if (split) {
+    const texts = [split.intro, ...split.parts];
+    const marks = ["", ...sections.map((x) => `[${x.mark}] `)];
+    const shares = fairBudgets(texts.map((t) => t.length), Math.max(0, n - marks.reduce((m, x) => m + x.length + 1, 0)));
+    return texts.map((t, k) => (t ? `${marks[k]}${sample(t, shares[k])}` : "")).filter(Boolean).join("\n");
+  }
+  if (text.length <= n) return text;
+  const toc = outline(text, Math.floor(n / 3));
+  return toc ? `${toc}\n${sample(text, Math.max(0, n - toc.length - 1))}` : sample(text, n);
+}
+
+/**
+ * `n` caractères d'un texte : son début quand la part est petite (le titre et la première phrase
+ * disent le thème ; quatre fenêtres de vingt caractères ne disent rien), réparti sur tout le texte sinon.
+ */
+const SPREAD_MIN = 600;
+const sample = (text: string, n: number) => (n < SPREAD_MIN ? text.slice(0, Math.max(0, n)).trim() : spreadSample(text, n));
+
+/** Corps d'une série en `n` caractères : chaque exercice à part égale, son en-tête et son début d'abord. */
+function seriesBody(text: string, n: number): string {
+  const exos = splitExercises(text);
+  if (exos.length < 2 || text.length <= n) return sample(text, n);
+  const parts = fairBudgets(exos.map((e) => e.text.length), Math.max(0, n - exos.length));
+  return exos.map((e, k) => sample(e.text, parts[k])).join("\n");
+}
+
+/**
+ * Le texte des supports d'un `kind` pour le prompt, et la liste des supports montrés. Énoncés (ou
+ * chapitres) d'abord, chacun à part égale de `budget` (un court rend le reste aux autres), sous son
+ * titre et son repère ; jamais abandonné : au pire, titre et repère seuls. Les corrigés se partagent
+ * ensuite ce qui reste du budget, sans repère (ils redisent les exercices déjà lus).
+ */
+export function readSupports(docs: SupportDoc[], kind: ReadKind, budget: number): { text: string; shown: ShownSupport[] } {
+  const prefix = kind === "series" ? "S" : "P";
+  const units: { key: string; title: string; text: string }[] = [];
+  for (const d of docs.filter((x) => !x.solution)) {
+    const parts = kind === "chapter" ? splitChapters(d.text) : [];
+    if (parts.length) parts.forEach((p, k) => units.push({ key: `chapter:${d.sid}:${k + 1}`, title: `${d.title} — ${p.title}`, text: p.text }));
+    else units.push({ key: `${kind}:${d.sid}`, title: d.title, text: d.text });
+  }
+  const chapters = units.map((u, k) => ({ key: u.key, mark: `${prefix}${k + 1}`, kind, title: u.title.slice(0, 200) }));
+  // Sections d'un chapitre : citables à part (« [P6.2] »), listées sous son titre, jamais lues à part.
+  const sections = units.map((u, k) => (kind === "chapter" ? chapterSections(u.text) : []).map((t, j) => ({
+    key: `${chapters[k].key}#${j + 1}`, mark: `${chapters[k].mark}.${j + 1}`, kind: "section" as const, title: `${u.title} — ${t}`.slice(0, 200), line: t,
+  })));
+  const shown: ShownSupport[] = chapters.flatMap((c, k) => [c, ...sections[k].map((x) => ({ key: x.key, mark: x.mark, kind: x.kind, title: x.title }))]);
+  // Beaucoup de supports : jusqu'au double du budget, pour qu'il reste ~300 caractères à chacun.
+  const total = Math.max(budget, Math.min(2 * budget, 300 * units.length));
+  const heads = chapters.map((s, k) => `— [${s.mark}] ${s.title} —${sections[k].length ? `\nSections : ${sections[k].map((x) => `[${x.mark}] ${x.line}`).join(" · ")}` : ""}`);
+  const overhead = heads.reduce((n, h) => n + h.length + 2, 0);
+  const parts = fairBudgets(units.map((u) => u.text.length), total - overhead);
+  const body = (k: number, n: number) => (kind === "series" ? seriesBody(units[k].text, n) : chapterBody(units[k].text, n, sections[k]));
+  let out = units.map((_, k) => `${heads[k]}\n${body(k, parts[k])}`.trim()).join("\n\n");
+  const solutions = docs.filter((x) => x.solution);
+  const left = total - out.length;
+  if (solutions.length && left >= 600) {
+    const solHeads = solutions.map((x) => `— (${x.title} · corrigé) —`);
+    const bodies = fairSamples(solutions.map((x) => x.text), left - solHeads.reduce((n, h) => n + h.length + 3, 0));
+    out += solutions.map((_, k) => `\n\n${solHeads[k]}\n${bodies[k]}`).join("");
+  }
+  return { text: out.trim(), shown };
+}
+
+/**
+ * Les repères recopiés par le modèle (« [S14] », « P7 », « P6.2 ») ramenés aux clés des supports
+ * montrés. Un repère de section inconnu compte pour son chapitre (« P6.9 » → P6).
+ */
+export function citedKeys(raw: unknown, shown: ShownSupport[]): string[] {
+  const byMark = new Map(shown.map((s) => [s.mark, s.key]));
+  const out = new Set<string>();
+  for (const x of Array.isArray(raw) ? raw : []) {
+    for (const m of String(x ?? "").matchAll(/\b([SP]\d{1,4})(?:\.(\d{1,2}))?\b/g)) {
+      const key = (m[2] ? byMark.get(`${m[1]}.${m[2]}`) : undefined) ?? byMark.get(m[1]);
+      if (key) out.add(key);
+    }
+  }
+  return [...out];
+}
+
+/** La consigne des repères, la même pour l'analyse résumée et le regroupement de l'index. */
+export function supportMarksRule(shown: ShownSupport[]): string {
+  const sections = shown.some((s) => s.kind === "section");
+  return `Dans les séries et le plan, chaque support commence par son repère entre crochets : [S3] = 3e série, [P2] = 2e chapitre ou support du cours${sections ? `, [P6.2] = 2e section du chapitre P6` : ""}. Dans "supports", liste les repères des séries, des chapitres${sections ? " et des sections" : ""} où ce type est travaillé : chaque repère va dans au moins un type, y compris la dernière série et le dernier chapitre (un thème du programme sans type est une lacune de la carte).`;
+}
+
+export type UncoveredTheme = { kind: SupportKind; title: string };
+
+/** Le genre d'un support tel que rangé en base (`program_supports.kind`). */
+export const supportKind = (x: string): SupportKind => (x === "series" ? "series" : x === "section" ? "section" : "chapter");
+
+/** Le chapitre d'une section, d'après sa clé (`<clé du chapitre>#<n>`) ; la clé elle-même sinon. */
+const parentKey = (key: string) => key.split("#")[0];
+
+/**
+ * Les supports qu'aucune notion ne cite, dans l'ordre où ils ont été montrés. Un chapitre dont une
+ * section est citée est couvert ; un chapitre jamais cité est signalé seul (pas section par section).
+ * Une section non citée n'est signalée que si le modèle a cité une AUTRE section du même chapitre :
+ * un chapitre cité en bloc (« P6 ») dit qu'il est couvert, pas que ses sections ne le sont pas.
+ * Aucune citation du tout (réponse sans repères, carte bâtie autrement) : on ne sait pas, rien n'est signalé.
+ */
+export function uncoveredSupports(shown: { key: string; kind: SupportKind; title: string }[], cited: Iterable<string>): UncoveredTheme[] {
+  const set = new Set(cited);
+  if (!set.size) return [];
+  const covered = new Set([...set].map(parentKey));
+  const bySection = new Set([...set].filter((k) => k.includes("#")).map(parentKey));
+  return shown
+    .filter((s) => (s.kind === "section" ? bySection.has(parentKey(s.key)) && !set.has(s.key) : !covered.has(s.key)))
+    .map((s) => ({ kind: s.kind, title: s.title }));
+}
+
+/** Ce qu'on ajoute au résultat d'une préparation : « · 2 thème(s) du programme sans notion : Série 14, … » ; "" sinon. */
+export function uncoveredNote(list: UncoveredTheme[]): string {
+  if (!list.length) return "";
+  const names = list.slice(0, 4).map((u) => (u.title.length > 60 ? `${u.title.slice(0, 59)}…` : u.title));
+  return ` · ${list.length} thème(s) du programme sans notion : ${names.join(", ")}${list.length > 4 ? ", …" : ""}`;
+}

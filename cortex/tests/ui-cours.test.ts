@@ -102,7 +102,7 @@ test("Créer un cours : deux groupes de champs titrés, chaque champ relié à s
   assert.match(html, new RegExp(`<label[^>]*for="${nameId}"[^>]*>Nom du cours`));
   // Tous les champs ont un libellé visible relié par for / id.
   const controls = [...html.matchAll(/<(?:input|select)[^>]*id="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(controls.length, 11, "6 champs de la matière et 5 du format (sans QCM déclaré)");
+  assert.equal(controls.length, 12, "6 champs de la matière et 6 du format, genre des annales compris (sans QCM déclaré)");
   for (const id of controls) assert.match(html, new RegExp(`<label[^>]*for="${id}"`), id);
   // Sans nom, le bouton d'envoi existe et reste inactif (l'ordre des attributs ne compte pas).
   const submit = html.match(/<button[^>]*>Créer le cours<\/button>/)?.[0] ?? "";

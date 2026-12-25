@@ -31,6 +31,10 @@ const EXAMS = new Map<string, number>();
 
 const sheetText = (a: number) => `Exercice ${a} : premier énoncé.\nExercice ${a + 1} : second énoncé.`;
 const examText = "Exercice 1 : énoncé d'examen.\nExercice 2 : autre énoncé.";
+// Annales nommées « code de cours + année » (prod 24/12 : PHYS-114 affichait 20 séries ; le plan proposait « phys-201a-2016 »).
+const CODE_YEAR = [2016, 2017, 2018, 2019, 2020, 2021, 2022].map((y) => `phys-201a-${y}`);
+const CODE_YEAR_IDS: number[] = [];
+const codeYearText = (y: number) => `EPFL – Examen de physique générale (${y})\nDurée : 3 heures. Nom / Prénom / SCIPER :\nExercice 1 (10 points) : énoncé.\nExercice 2 (10 points) : autre énoncé.`;
 
 before(async () => {
   delete process.env.CORTEX_USER;
@@ -59,6 +63,7 @@ before(async () => {
     REAL.push(await add("serie", "Série 7 (type examen)", "series/serie-7-type-examen.pdf", sheetText(25)));
     // Les annales rangées en série : finals 2014→2025, partiels, un vieux QCM ; un énoncé et son corrigé.
     for (let y = 2014; y <= 2025; y++) EXAMS.set(`final-${y}`, await add(y % 2 ? "serie" : "exercise", `${REF} final ${y}`, `series/${REF.toLowerCase()}-final-${y}.pdf`, examText));
+    for (const [i, name] of CODE_YEAR.entries()) CODE_YEAR_IDS.push(await add(i % 2 ? "exercise" : "serie", name, `series/${name}.pdf`, codeYearText(2016 + i)));
     await add("serie", `${REF} final 2025 solution`, `series/${REF.toLowerCase()}-final-2025-solution.pdf`, "Solution 1 : réponse.\nSolution 2 : réponse.");
     EXAMS.set("mid-2024", await add("serie", `${REF} mi-semestre 2024`, `series/${REF.toLowerCase()}-mi-semestre-2024.pdf`, examText));
     EXAMS.set("mid-2019", await add("serie", `${REF} midterm 2019`, `series/${REF.toLowerCase()}-midterm-2019.pdf`, examText));
@@ -103,6 +108,15 @@ test("13 vraies séries : les annales rangées en série ne comptent ni dans le 
   assert.equal(o.rules.hours_per_sheet, HOURS_PER_SHEET);
   assert.ok(REAL.includes(c.sheets!.next_sheet!.id));
   assert.match(o.today.join("\n"), /Série 1/);
+});
+
+test("7 annales « code de cours + année » dans series/ : toujours 13 séries, la série suivante est une vraie série", async () => {
+  const p = await progress();
+  assert.equal(p.total, 13);
+  assert.ok(REAL.includes(p.next!.id));
+  for (const id of CODE_YEAR_IDS) assert.ok(!REAL.includes(id));
+  const { c } = await overviewOf();
+  assert.equal(c.sheets?.total, 13, "le total de l'aperçu");
 });
 
 test("une annale se travaille quand même : get_exercise, record_attempt, et la tentative compte dans les stats", async () => {

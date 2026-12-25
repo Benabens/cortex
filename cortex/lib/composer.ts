@@ -1,7 +1,7 @@
 import { currentCourse } from "@/db/client";
 import { getCourse } from "@/lib/courses";
 import { getFormatProfile } from "@/lib/format";
-import { durationOf, planMockExam, resolveExamFormat } from "@/lib/exam-format";
+import { durationOf, planMockExam, resolveExamFormat, usesAnnales } from "@/lib/exam-format";
 import { profile } from "@/lib/course-profile";
 import { examKindLabel } from "@/lib/exam-template";
 
@@ -47,7 +47,8 @@ export async function getComposition(): Promise<CompositionPlan> {
     return { course, kind: "unknown", summary: plan.reason, durationMin: null, totalPoints: null };
   }
 
-  const fmt = format.basis === "annales" ? await getFormatProfile() : null;
+  // Profil d'annales : le format en vient, ou complète la déclaration (même genre, lib/exam-format).
+  const fmt = usesAnnales(format) ? await getFormatProfile() : null;
   if (plan.generator === "qcm" && !fmt) {
     // Format déclaré ou lu dans les sources (pas d'annale) : la composition vient de lui.
     return {
@@ -73,9 +74,11 @@ export async function getComposition(): Promise<CompositionPlan> {
     return {
       course,
       kind: "qcm",
-      summary: fmt.format_summary || `${c.examCode} : ~${plan.qcmCount} QCM (SCQ+MCQ)${plan.openCount ? ` + ~${plan.openCount} ouvertes` : ""}`,
+      // Le résumé et le total du format résolu, écrits par le code (lib/exam-format) : ni le résumé
+      // du modèle qui lit l'annale, ni son addition des points (64 pour un final de 62, MATH-203).
+      summary: format.summary,
       durationMin: durationOf(format),
-      totalPoints: fmt.total_points ?? null,
+      totalPoints: format.totalPoints ?? null,
       qcm: plan.qcmCount,
       open: plan.openCount,
       scq,

@@ -21,7 +21,7 @@ export default defineTool({
   title: "Create a course",
   description:
     "Creates a new course in the student's Cortex account, like \"New course\" in the app. Free. Fields: name, optional exam code (e.g. \"COMP 201\"), " +
-    "university, course language, exam date and, optionally, exam_format (type, number of questions, duration), used when the course has no past exams: " +
+    "university, course language, exam date and, optionally, exam_format (type, number of questions, duration), which mock exams follow even when the course has past exams (they only fill in what it leaves out): " +
     "Cortex never invents a format. A second course with the same exam code is refused. " +
     "The course starts empty: materials are added with add_course_source and the course is built by prepare_course.",
   kind: "write",

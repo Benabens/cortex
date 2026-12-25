@@ -4,7 +4,7 @@ import { completeText, extractJson } from "@/lib/llm";
 import { courseRefImages, courseRefPdfs } from "@/lib/course-vision";
 import { surveyAnnalePdfs } from "@/lib/exam-layout-survey";
 import { DATA_RULE, dataBlock } from "@/lib/prompt-safety";
-import { ANSWER_MODES, EXAM_KINDS, cleanProfile, type AnswerMode, type ExamKind, type StoredProfile } from "@/lib/exam-format";
+import { ANSWER_MODES, EXAM_KINDS, cleanProfile, currentExamGenre, readStoredProfile, type AnnalesGenre, type AnswerMode, type ExamKind, type StoredProfile } from "@/lib/exam-format";
 import { corpusOrderBy } from "@/lib/corpus-order";
 
 /**
@@ -94,11 +94,17 @@ async function ensureFormatSchema(): Promise<void> {
   await q.ensureTable("format_profile");
 }
 
-/** Texte des examens de référence du cours (récents pondérés plus fort). */
-async function gatherExamsText(cap = 18000): Promise<string> {
+/**
+ * Texte des examens de référence du cours (récents d'abord), et leur genre : les finals SEULS dès
+ * qu'il y en a un (l'examen préparé est alors un final, et le barème ou la forme d'un partiel ne
+ * s'y applique pas), sinon les partiels. PHYS-114 (23/12/2026) : un final et deux mi-semestres
+ * mêlés donnaient « 3 exercices, 75 points », le format des partiels.
+ */
+async function gatherExamsText(cap = 18000): Promise<{ text: string; genre: AnnalesGenre }> {
+  const genre: AnnalesGenre = (await currentExamGenre()) ?? "midterm";
   const rows = await q.all<{ title: string; year: number | null; text: string }>(
     `SELECT s.title, s.year, i.text FROM items i JOIN sources s ON s.id = i.source_id
-       WHERE s.type IN ('final','midterm') ORDER BY (s.year IS NULL), s.year DESC, ${await corpusOrderBy({ sources: "s" })}`
+       WHERE s.type = ? ORDER BY (s.year IS NULL), s.year DESC, ${await corpusOrderBy({ sources: "s", items: "i" })}`, genre,
   );
   let out = "";
   for (const r of rows) {
@@ -106,7 +112,7 @@ async function gatherExamsText(cap = 18000): Promise<string> {
     if (out.length + chunk.length > cap) { out += chunk.slice(0, cap - out.length); break; }
     out += chunk;
   }
-  return out.trim();
+  return { text: out.trim(), genre };
 }
 
 /**
@@ -120,7 +126,7 @@ export async function detectFormat(opts: { onStep?: (m: string, p: number) => vo
   await ensureFormatSchema();
   const step = opts.onStep ?? (() => {});
   step("Lecture des examens passés du cours…", 10);
-  const text = await gatherExamsText();
+  const { text, genre } = await gatherExamsText();
   if (!text) return detectWithoutAnnales(step);
   const imgs = courseRefImages().slice(0, 8);
   step("Détection du format (types · proportions · barème · SCQ/MCQ) via le LLM…", 40);
@@ -143,7 +149,7 @@ export async function detectFormat(opts: { onStep?: (m: string, p: number) => vo
   step("Relevé de la mise en page de l'annale…", 85);
   const layout = surveyLayout();
   step("Enregistrement du profil de format…", 90);
-  await saveProfile({ ...profile, basis: "annales", ...(layout ? { layout } : {}) });
+  await saveProfile({ ...profile, basis: "annales", annales_genre: genre, ...(layout ? { layout } : {}) });
   step("Format détecté ✓", 100);
   return profile;
 }
@@ -340,10 +346,10 @@ async function detectWithoutAnnales(step: (m: string, p: number) => void): Promi
   return profile;
 }
 
-/** Profil de format du cours courant (null si pas encore détecté). */
+/**
+ * Profil de format du cours courant (null si pas encore détecté, ou lu dans des annales d'un autre
+ * genre que l'examen préparé : la même règle que `readStoredProfile`, dont il est l'alias).
+ */
 export async function getFormatProfile(): Promise<FormatProfile | null> {
-  await ensureFormatSchema();
-  const r = await q.get<{ json: string }>(`SELECT json FROM format_profile ORDER BY id DESC LIMIT 1`);
-  if (!r) return null;
-  try { return cleanProfile(JSON.parse(r.json) as FormatProfile); } catch { return null; }
+  return readStoredProfile();
 }

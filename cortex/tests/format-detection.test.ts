@@ -152,3 +152,42 @@ test("le mode de réponse que disent les sources est gardé ; un mode inventé o
   await inCourse(odd, () => detectFormat());
   assert.equal((await inCourse(odd, () => resolveExamFormat())).answerMode, "single");
 });
+
+// ─────────── annales : le format d'un final se lit dans les finals (PHYS-114, 23/12/2026) ───────────
+// Les partiels sont nommés « midterm-… » : le classement par nom (lib/exam-names) n'est pas l'objet ici.
+const FINAL_TEXT = "Examen final. Exercice 4 (25 points) : une onde plane se propage dans le vide ; calculer son vecteur de Poynting.";
+const MIDTERM_A = "Examen de mi-parcours. Exercice 3 (25 points) : potentiel d'une sphère chargée uniformément.";
+const MIDTERM_B = "Examen de mi-parcours. Exercice 2 (25 points) : champ d'un fil infini par le théorème de Gauss.";
+const DETECTED = { format_summary: "4 exercices", duration_min: 180, total_points: 100, has_mcq: false, scq_vs_mcq_convention: "", question_types: [{ type: "calc", approx_count: 4, share_pct: 100 }], sections: [], topics_emphasis: [] };
+
+test("un final et des partiels : le format se lit dans le final seul, et le profil dit qu'il vient d'un final", async () => {
+  const id = await newCourse();
+  await addSource(id, "midterm", "midterm-octobre-2025", MIDTERM_A);
+  await addSource(id, "final", "final-2025", FINAL_TEXT);
+  await addSource(id, "midterm", "midterm-octobre-2024", MIDTERM_B);
+  reply = DETECTED;
+  const { detectFormat } = await import("../lib/format");
+  const { readStoredProfile } = await import("../lib/exam-format");
+  await inCourse(id, () => detectFormat());
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /Poynting/, "le final est lu");
+  assert.doesNotMatch(prompts[0], /sphère chargée|fil infini/, "aucun partiel ne donne son barème à un final");
+  assert.equal((await inCourse(id, () => readStoredProfile()))?.annales_genre, "final");
+});
+
+test("des partiels seuls : leur format est lu, marqué « partiel »", async () => {
+  const id = await newCourse();
+  await addSource(id, "midterm", "midterm-octobre-2025", MIDTERM_A);
+  await addSource(id, "midterm", "midterm-octobre-2024", MIDTERM_B);
+  reply = { ...DETECTED, total_points: 75 };
+  const { detectFormat } = await import("../lib/format");
+  const { readStoredProfile, resolveExamFormat } = await import("../lib/exam-format");
+  await inCourse(id, () => detectFormat());
+  assert.match(prompts[0], /sphère chargée/);
+  assert.match(prompts[0], /fil infini/);
+  assert.equal((await inCourse(id, () => readStoredProfile()))?.annales_genre, "midterm");
+  // Un final ajouté ensuite : le profil du partiel ne vaut plus, jusqu'à la prochaine préparation.
+  await addSource(id, "final", "final-2025", FINAL_TEXT);
+  assert.equal(await inCourse(id, () => readStoredProfile()), null);
+  assert.equal((await inCourse(id, () => resolveExamFormat())).totalPoints, undefined);
+});
