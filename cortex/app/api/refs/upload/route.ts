@@ -53,6 +53,7 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
   const locale = requestLocale(req);
   const skip = (file: string, error: UserError) => skipped.push({ file, reason: errorText(locale, error), userError: error });
   let local = false;
+  const read: { path: string; readFrom: number }[] = [];
   for (const f of files) {
     const safe = storedFileName(path.basename(f.name));
     if (f.size > REF_MAX_BYTES) { skip(f.name, userError("reference_file_too_large", { maxMb: 30 })); continue; }
@@ -66,9 +67,11 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
     if (!stored) { skip(f.name, userError("reference_duplicate_name")); continue; }
     if (stored.home === "local") local = true;
     try {
+      const readFrom = Date.now() + 1;
       const { items } = await ingestRefFile(`refs/${stored.name}`);
       saved.push(stored.name);
       outcomes.push({ path: `refs/${stored.name}`, status: readStatus(items), items });
+      read.push({ path: `refs/${stored.name}`, readFrom });
     } catch (e) {
       // Rangé mais illisible pour l'ingestion : retiré, sinon il resterait dans les annales sans y figurer.
       if (!stored.duplicate) await discardOriginal(course, path.join(refsDir, stored.name)).catch(() => {});
@@ -80,7 +83,7 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
   // préparation du cours (lecture des pages en image), FREE_TRANSIT_HOURS au plus. Le relevé de
   // l'index suit l'envoi : le quota d'un gratuit se juge sur son texte indexé à jour.
   if (local) {
-    await settleOriginals({ after: "ingest", paths: outcomes.map((o) => o.path) });
+    for (const f of read) await settleOriginals({ after: "ingest", paths: [f.path], readFrom: f.readFrom });
     await refreshIndexUsage(currentUser(), course).catch(() => {});
   }
   // Rangée mais sans texte (scan) : gardée, et signalée comme le fait le rapport d'ingestion.

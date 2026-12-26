@@ -78,6 +78,15 @@ export function ocrAvailable(): boolean {
 }
 
 /**
+ * Ce qui, côté OCR, change le texte lu d'un PDF : les modèles tesseract utilisés pour cette langue
+ * de cours, ou « off » sans moteur. Entre dans la clé du cache d'extraction (lib/extraction-cache).
+ */
+export function ocrSignature(courseLanguage: string): string {
+  const eng = loadEngine();
+  return (eng && ocrLanguages(courseLanguage, eng.languages)) || "off";
+}
+
+/**
  * Les modèles tesseract pour la langue du cours, parmi ceux installés : la langue du cours, à
  * défaut anglais + français. null si aucun n'est installé.
  */
@@ -116,13 +125,13 @@ export async function withOcr(
   data: Uint8Array,
   texts: string[],
   opts: { language: string; label: string },
-): Promise<{ texts: string[]; ocr: boolean[] }> {
+): Promise<{ texts: string[]; ocr: boolean[]; complete: boolean }> {
   const ocr = texts.map(() => false);
   const poor = texts.flatMap((t, i) => (visibleChars(t) < MIN_TEXT_CHARS ? [i] : []));
   const eng = poor.length ? loadEngine() : null;
-  if (!eng) return { texts, ocr };
+  if (!eng) return { texts, ocr, complete: true };
   const languages = ocrLanguages(opts.language, eng.languages);
-  if (!languages) return { texts, ocr };
+  if (!languages) return { texts, ocr, complete: true };
 
   const out = [...texts];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-ocr-"));
@@ -151,22 +160,15 @@ export async function withOcr(
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   console.log(`  🔎 ${opts.label} : OCR (${languages}) de ${read} page(s) en ${seconds} s, ${ocr.filter(Boolean).length} lue(s)`);
   if (stopped) console.log(`  ⚠ ${opts.label} : OCR arrêté après ${read} page(s) (${stopped}) ; ${poor.length - read} page(s) restent sans texte`);
-  return { texts: out, ocr };
+  // Lecture arrêtée par une borne : le résultat dépend du temps de cette passe, il ne vaut pas d'être gardé.
+  return { texts: out, ocr, complete: !stopped };
 }
 
 /**
- * Les pages d'un PDF ouvert, prêtes à indexer : texte de chaque page, complété par OCR quand `ocr`
- * est donné (processus d'ingestion seulement), nettoyé par `clean`, sans les pages vides (3
- * caractères au plus). `ocr` de chaque page : lue par OCR.
+ * Les pages lues d'un PDF, prêtes à indexer : texte de chaque page nettoyé par `clean`, sans les
+ * pages vides (3 caractères au plus). `ocr` de chaque page : lue par OCR.
  */
-export async function readablePages(
-  pdf: PdfLike,
-  data: Uint8Array,
-  texts: string[],
-  clean: (s: string) => string,
-  ocr: { language: string; label: string } | null,
-): Promise<{ text: string; ocr: boolean }[]> {
-  const read = ocr ? await withOcr(pdf, data, texts, ocr) : { texts, ocr: texts.map(() => false) };
+export function cleanPages(read: { texts: string[]; ocr: boolean[] }, clean: (s: string) => string): { text: string; ocr: boolean }[] {
   return read.texts.map((t, i) => ({ text: clean(t), ocr: read.ocr[i] })).filter((p) => p.text.length > 3);
 }
 

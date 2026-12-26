@@ -203,15 +203,19 @@ export async function checkStorage(
     }
     warnVolumeLow(disk);
   }
+  return (await accountRoom(userId))(incomingBytes);
+}
+
+/**
+ * Le quota du compte, mesuré UNE fois, pour juger plusieurs tailles d'affilée (plan d'un envoi de
+ * dossier, lib/push/plan). Ne dit rien de l'espace du volume, que checkStorage contrôle à l'envoi.
+ */
+export async function accountRoom(userId: string): Promise<(incomingBytes: number) => StorageRefusal | null> {
   const quota = await storageQuotaBytesFor(userId);
-  if (quota !== null) {
-    const used = await userStorageBytes(userId);
-    if (used + Math.max(0, incomingBytes) > quota) {
-      const mb = (n: number) => Math.round(n / MiB);
-      return refusal(413, "storage_quota_reached", { usedMb: mb(used), quotaMb: mb(quota) });
-    }
-  }
-  return null;
+  if (quota === null) return () => null;
+  const used = await userStorageBytes(userId);
+  const mb = (n: number) => Math.round(n / MiB);
+  return (incomingBytes) => (used + Math.max(0, incomingBytes) > quota ? refusal(413, "storage_quota_reached", { usedMb: mb(used), quotaMb: mb(quota) }) : null);
 }
 
 /** Taille annoncée d'une requête (Content-Length), 0 si absente. */

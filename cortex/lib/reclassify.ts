@@ -105,6 +105,9 @@ async function recordClassification(
     await q.ensureTable("exam_labels");
     await q.ensureTable("exam_refs");
     if (target !== srcPath) {
+      // Rangé par `cortex push` (lib/push/store) : sa prochaine version le remplacera à sa nouvelle place.
+      await q.ensureTable("push_files");
+      await q.run(`UPDATE push_files SET path = ? WHERE path = ?`, target, srcPath);
       if (hasOriginal) await q.run(`UPDATE local_originals SET path = ? WHERE path = ?`, target, srcPath);
       await q.run(`DELETE FROM exam_labels WHERE path = ?`, srcPath);
       await q.run(`DELETE FROM exam_refs WHERE path = ?`, srcPath);

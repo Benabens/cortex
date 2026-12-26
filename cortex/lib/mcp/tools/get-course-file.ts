@@ -6,7 +6,7 @@ import { defineTool, READ_ONLY_HINTS } from "../tool";
 import { methodToolError } from "./method-errors";
 
 const meta = z.object({
-  path: z.string(), type: z.enum(NOTE_TYPES), semaine: z.number().nullable(), maj: z.string(),
+  path: z.string(), type: z.enum(NOTE_TYPES), semaine: z.number().nullable(), partie: z.string().nullable(), maj: z.string(),
   bytes: z.number(), hash: z.string(), copied_at: z.string(), origin: z.enum(["local", "cortex"]),
 });
 
@@ -31,7 +31,7 @@ const output = z.object({
     total_chars: z.number(),
     next_offset: z.number().nullable().describe("Not null: the file continues, call again with this offset and append. Check the sha256 of the whole file against hash."),
   }).nullable().describe("With path: that file and its content (null if Cortex has no copy)."),
-  format: z.string().describe("The course folder format and the mandatory YAML header."),
+  format: z.string().describe("The course folder format and the YAML header (optional: deduced from the path when absent)."),
 });
 
 /** Jamais au milieu d'une paire de substitution (un émoji coupé en deux corromprait le fichier). */
@@ -59,7 +59,7 @@ export default defineTool({
   async run(args, ctx) {
     return ctx.inCourse(args.course, async (c) => {
       const view = (n: Awaited<ReturnType<typeof listNotes>>[number]) => ({
-        path: n.path, type: n.type, semaine: n.semaine, maj: n.maj, bytes: n.bytes, hash: n.hash, copied_at: n.updated_at, origin: n.origin,
+        path: n.path, type: n.type, semaine: n.semaine, partie: n.partie, maj: n.maj, bytes: n.bytes, hash: n.hash, copied_at: n.updated_at, origin: n.origin,
       });
       try {
         if (!args.path) {

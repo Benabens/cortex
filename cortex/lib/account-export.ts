@@ -41,7 +41,7 @@ import { UserFacingError } from "@/lib/i18n/user-error";
 
 const PAGE = 500;
 /** Tables techniques sans valeur pour la personne : exclues. */
-const SKIP_TABLES = new Set(["llm_cache"]);
+const SKIP_TABLES = new Set(["llm_cache", "source_digests"]);
 
 export class ExportTooLarge extends UserFacingError {
   constructor(code: "export_limit_exceeded" | "export_files_too_large", params: Record<string, string | number>) { super({ code, params }, 413); }

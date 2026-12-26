@@ -17,6 +17,7 @@ export type DirHandle = {
   values(): AsyncIterable<DirHandle | FileHandle>;
   queryPermission?(o: { mode: "read" }): Promise<PermissionState>;
   requestPermission?(o: { mode: "read" }): Promise<PermissionState>;
+  isSameEntry?(other: DirHandle | FileHandle): Promise<boolean>;
 };
 export type FileHandle = { kind: "file"; name: string; getFile(): Promise<File> };
 
@@ -27,7 +28,10 @@ export type Found =
 
 const MAX_DEPTH = 8;
 const MAX_ENTRIES = 20_000;
-const SKIP = new Set(["node_modules", ".git", "Library", "$RECYCLE.BIN"]);
+const SKIP = new Set(["node_modules", ".git", "Library", "$RECYCLE.BIN", "__pycache__", "venv"]);
+
+/** Un dossier qui n'est pas du cours : caché, dépendances, produit d'un compilateur (`exo.dSYM`). Jamais parcouru. */
+export const skippedFolder = (name: string) => name.startsWith(".") || SKIP.has(name) || /\.dSYM$/i.test(name);
 
 export function localFilesSupported(): boolean {
   return typeof window !== "undefined" && typeof (window as { showDirectoryPicker?: unknown }).showDirectoryPicker === "function";
@@ -57,7 +61,7 @@ export async function findLocalFile(root: DirHandle, wanted: WantedFile): Promis
     for await (const h of dir.values()) {
       if (++seen > MAX_ENTRIES) return null;
       if (h.kind === "directory") {
-        if (depth >= MAX_DEPTH || h.name.startsWith(".") || SKIP.has(h.name)) continue;
+        if (depth >= MAX_DEPTH || skippedFolder(h.name)) continue;
         const hit = await walk(h, `${prefix}${h.name}/`, depth + 1);
         if (hit) return hit;
         continue;

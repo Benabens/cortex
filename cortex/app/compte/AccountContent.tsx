@@ -10,6 +10,7 @@ import { WithdrawalForm } from "./WithdrawalForm";
 import { DeleteAccount } from "./DeleteAccount";
 import { ExportData } from "./ExportData";
 import { ConnectedApps } from "./ConnectedApps";
+import { PushTokens } from "./PushTokens";
 import { AppearanceSetting } from "./AppearanceSetting";
 import { LocaleSetting } from "./LocaleSetting";
 import { figure, note, section, sectionTitle } from "./section";
@@ -24,10 +25,11 @@ const sideCol = "min-w-0 lg:col-start-2 lg:row-start-1 lg:border-l lg:border-lin
 // est longue, le sommaire et la déconnexion restent sous la main.
 const rail = "grid content-start gap-7 lg:[@media(min-height:46rem)]:sticky lg:[@media(min-height:46rem)]:top-[calc(var(--shell-bar)+1.25rem)]";
 
-export async function AccountContent({ email, enabled, connectedAppsEnabled }: {
+export async function AccountContent({ email, enabled, connectedAppsEnabled, push }: {
   email: string | null;
   enabled: boolean;
   connectedAppsEnabled: boolean;
+  push: { install: string | null } | null;
 }) {
   const t = await getT("account");
   // Le sommaire ne cite que les sections présentes sur la page (mêmes conditions que plus bas).
@@ -36,6 +38,7 @@ export async function AccountContent({ email, enabled, connectedAppsEnabled }: {
     ["#usage", t("usage.title")],
   ];
   if (connectedAppsEnabled) toc.push(["#apps-title", t("connectedApps.title")]);
+  if (push) toc.push(["#push-title", t("push.title")]);
   if (enabled) toc.push(["#export-title", t("export.title")]);
 
   return (
@@ -109,6 +112,7 @@ export async function AccountContent({ email, enabled, connectedAppsEnabled }: {
           <WithdrawalForm />
 
           {connectedAppsEnabled && <ConnectedApps />}
+          {push && <PushTokens install={push.install} />}
 
           {enabled ? (
             <>

@@ -12,11 +12,13 @@ import { EmptyState, Row, Skeleton } from "@/components/ui/primitives";
 import { TwoPane, useTwoPaneWide } from "@/components/ui/TwoPane";
 import { useFmt } from "@/lib/i18n/use-fmt";
 import type { FolderEntry, FolderFile, NoteFolder } from "@/lib/method/folder-view";
+import { KEY_NOTES } from "@/lib/method/note-format";
 
 type KeyNote = "readme" | "avancement" | "a-revoir" | "journal-erreurs" | "ce-qui-tombe" | "infos-cours";
 type Group = "key" | NoteFolder | "other";
 
-const nameOf = (path: string) => path.split("/").pop()!.replace(/\.md$/i, "");
+/** Le nom d'une note, sans extension ; un README dit de quel sous-dossier il est. */
+const nameOf = (p: string) => p.split("/").slice(/(^|\/)readme\.md$/i.test(p) ? -2 : -1).join("/").replace(/\.md$/i, "");
 const groupOf = (n: FolderEntry): Group => (n.key ? "key" : n.folder || "other");
 
 /** Les notes arrivent triées (notes clés, puis par dossier) : on coupe à chaque changement de groupe. */
@@ -95,7 +97,8 @@ export function FolderExplorer({
   const wide = useTwoPaneWide();
   const current = picked ?? (wide ? file?.path ?? notes[0]?.path ?? null : null);
   const shown = file && file.path === current ? file : null;
-  const labelOf = (n: Pick<FolderEntry, "path" | "type" | "key">) => (n.key ? t(`key.${n.type as KeyNote}`) : nameOf(n.path));
+  // Une note clé que l'étudiant garde sous son nom (faiblesses.md) se montre sous ce nom.
+  const labelOf = (n: Pick<FolderEntry, "path" | "type">) => (n.path in KEY_NOTES ? t(`key.${n.type as KeyNote}`) : nameOf(n.path));
   const currentNote = notes.find((n) => n.path === current);
 
   return (
@@ -133,9 +136,9 @@ export function FolderExplorer({
                       <Row as="button" variant="item" selected={n.path === current} onClick={() => onPick(n.path)}>
                         <span className="flex w-full items-baseline justify-between gap-3">
                           {n.key ? (
-                            <span className="min-w-0 font-medium leading-[1.35] text-ink-1 [overflow-wrap:anywhere]">{labelOf(n)}</span>
+                            <span className="min-w-0 font-medium leading-[1.35] text-ink-1 [overflow-wrap:anywhere]" title={n.path}>{labelOf(n)}</span>
                           ) : (
-                            <span className="min-w-0 font-data text-[0.8rem] leading-[1.5] text-ink-1 [overflow-wrap:anywhere]">{labelOf(n)}</span>
+                            <span className="min-w-0 font-data text-[0.8rem] leading-[1.5] text-ink-1 [overflow-wrap:anywhere]" title={n.path}>{labelOf(n)}</span>
                           )}
                           <span className="shrink-0 font-data text-[0.8rem] text-ink-3">
                             {n.semaine != null ? t("week", { n: n.semaine }) : f.date(n.updated_at, "short")}

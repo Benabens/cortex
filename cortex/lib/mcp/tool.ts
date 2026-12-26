@@ -217,6 +217,19 @@ export type ToolDef<I extends z.ZodObject = z.ZodObject, O extends z.ZodObject =
   run(args: z.infer<I>, ctx: ToolCtx): Promise<z.infer<O> | InputRequiredResult>;
   /** Résumé lisible (anglais) placé avant le bloc de données. */
   summarize(out: z.infer<O>): string;
+  /**
+   * Champs texte que `summarize` recopie déjà en entier (la méthode de start_session) : dans le
+   * texte du résultat, le bloc de données les remplace par un renvoi au texte du dessus au lieu de
+   * les donner deux fois (le plafond MAX_RESULT_CHARS les comptait double). structuredContent les
+   * garde tels quels.
+   */
+  inSummary?: readonly string[];
+  /**
+   * Résultat au-dessus de MAX_RESULT_CHARS : une version plus courte (rappelée tant qu'elle dépasse), ou null quand
+   * il n'y a plus rien à retirer. Sans elle, un résultat trop grand est refusé (`too_large`). À réserver à un outil
+   * dont l'appelant ne peut pas réduire la demande, et dont la sortie dit ce qui manque (un total).
+   */
+  shrink?(out: z.infer<O>): z.infer<O> | null;
 };
 
 /** Libellé anglais d'un compteur du jour (devis, refus). */

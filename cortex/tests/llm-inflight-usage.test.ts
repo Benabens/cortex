@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,9 +25,23 @@ delete process.env.SPEND_CAP_USD;
 let server: http.Server;
 let mode: "hang" | "ok" | "error" | "cut" = "ok";
 const pending: http.ServerResponse[] = [];
+let received = 0; // requêtes arrivées au serveur factice (tous modes)
+
+/**
+ * Attend que le serveur factice ait reçu la requête n° `n` de ce test (l'appel est alors vraiment en vol),
+ * avec une borne large : sous charge, le départ de l'appel prend le temps qu'il lui faut, sans durée fixe à deviner.
+ */
+async function waitForRequests(n: number, limitMs = 30_000) {
+  const start = Date.now();
+  while (received < n) {
+    if (Date.now() - start > limitMs) throw new Error(`le serveur factice n'a pas reçu ${n} requête(s) en ${limitMs} ms (reçues : ${received})`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
 
 before(async () => {
   server = http.createServer((req, res) => {
+    received++;
     if (mode === "hang") { pending.push(res); return; }
     if (mode === "error") { res.statusCode = 500; res.end("boom"); return; }
     if (mode === "cut") {
@@ -55,11 +69,19 @@ after(async () => {
 type Row = { estimated: number; tokens_in: number | null; tokens_out: number | null; cost_usd: number };
 const rows = async () => (await import("../db/auth-store")).authAll<Row>(`SELECT estimated, tokens_in, tokens_out, cost_usd FROM llm_usage ORDER BY id`);
 
+// Chaque test part d'un journal d'usage vide : il ne dépend ni de l'ordre ni du nombre de lignes laissées par le précédent.
+beforeEach(async () => {
+  await (await import("../db/auth-store")).authRun(`DELETE FROM llm_usage`);
+  pending.length = 0;
+  received = 0;
+  mode = "ok";
+});
+
 test("pendant l'appel : une ligne estimée existe déjà ; au retour : finalisée en place (pas de doublon)", async () => {
   const { complete } = await import("../lib/llm");
   mode = "hang";
   const p = complete({ prompt: "y".repeat(400), model: "opus", timeoutMs: 5_000, maxTokens: 256 });
-  await new Promise((r) => setTimeout(r, 200)); // l'appel est en vol
+  await waitForRequests(1); // l'appel est en vol : le serveur a reçu la requête
   const during = await rows();
   assert.equal(during.length, 1, "l'appel en vol doit déjà être compté");
   assert.equal(Number(during[0].estimated), 1);
@@ -80,7 +102,7 @@ test("refus avant traitement (HTTP 500) : la ligne provisoire est retirée — r
   const { complete } = await import("../lib/llm");
   mode = "error";
   await assert.rejects(() => complete({ prompt: "z", model: "opus", timeoutMs: 5_000 }));
-  assert.equal((await rows()).length, 1, "aucune ligne ajoutée pour un 5xx");
+  assert.equal((await rows()).length, 0, "aucune ligne laissée par un 5xx");
 });
 
 test("timeout : la ligne provisoire reste (le fournisseur a facturé)", async () => {
@@ -88,8 +110,8 @@ test("timeout : la ligne provisoire reste (le fournisseur a facturé)", async ()
   mode = "hang";
   await assert.rejects(() => complete({ prompt: "w", model: "opus", timeoutMs: 200, maxTokens: 32 }), (e: Error & { code?: string }) => e.code === "TIMEOUT");
   const all = await rows();
-  assert.equal(all.length, 2);
-  assert.deepEqual([Number(all[1].estimated), Number(all[1].tokens_out)], [1, 32]);
+  assert.equal(all.length, 1);
+  assert.deepEqual([Number(all[0].estimated), Number(all[0].tokens_out)], [1, 32]);
 });
 
 test("coupure APRÈS envoi (réponse tronquée) : la ligne reste — le fournisseur a très probablement facturé", async () => {
@@ -97,8 +119,8 @@ test("coupure APRÈS envoi (réponse tronquée) : la ligne reste — le fourniss
   mode = "cut";
   await assert.rejects(() => complete({ prompt: "v", model: "opus", timeoutMs: 5_000, maxTokens: 48 }));
   const all = await rows();
-  assert.equal(all.length, 3, JSON.stringify(all));
-  assert.deepEqual([Number(all[2].estimated), Number(all[2].tokens_out)], [1, 48]);
+  assert.equal(all.length, 1, JSON.stringify(all));
+  assert.deepEqual([Number(all[0].estimated), Number(all[0].tokens_out)], [1, 48]);
 });
 
 test("les lignes portent le triplet (compte, cours, job) que lit le remboursement", async () => {

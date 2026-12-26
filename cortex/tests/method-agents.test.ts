@@ -383,6 +383,31 @@ test("get_semester_overview : en synchro légère, la semaine de l'en-tête d'av
   assert.deepEqual(prob.weeks, { current: 13, covered: 11, behind: 2 });
 });
 
+test("get_semester_overview : un cours découpé en parties — plan 1a:1,1b:1,2a:2,2b:3, semaine 5, notes jusqu'à 2b → retard de 2 semaines ; sans plan, aucun retard inventé", async () => {
+  const d = (key: string, value: string | number | null) => ({ key, value, provenance: "declared" });
+  out(await call(alice, "create_course", { name: "Parties", code: "PART-1" }));
+  out(await call(alice, "update_student_profile", { changes: [
+    d("student.semester_start", "2026-09-14"), d("courses.parties.cortex_course", "PART-1"), d("courses.parties.exam.date", "2027-01-18"),
+    d("courses.parties.parts_plan", "1a:1, 1b:1, 2a:2, 2b:3"),
+  ] }));
+  // Une note de cours dont seul le nom dit la partie (sans en-tête), et l'avancement avec « partie: 2a » puis « semaine: 2b ».
+  out(await call(alice, "sync_course", { course: "PART-1", files: [
+    { path: "cours/2a-derivees.md", content: "# Dérivées\n" },
+    { path: "notes/avancement.md", content: "---\ntype: avancement\nsemaine: 2b\nmaj: 2026-10-13\n---\n\n## 2026-10-13 — lecture\n**Done**: partie 2b\n" },
+  ] }));
+  type Ov = { courses: Array<{ course: { name: string }; weeks: { current: number | null; covered: number | null; behind: number | null };
+    parts: { covered: string; expected: string | null; behind: number | null } | null }> };
+  const find = async () => out<Ov>(await call(alice, "get_semester_overview", { day: "2026-10-14" })).courses.find((c) => c.course.name === "Parties")!;
+  const withPlan = await find();
+  assert.deepEqual(withPlan.weeks, { current: 5, covered: 3, behind: 2 });
+  assert.deepEqual(withPlan.parts, { covered: "2b", expected: "2b", behind: 0 });
+  // Sans plan : on sait la partie couverte, pas la semaine : jamais un faux retard.
+  out(await call(alice, "update_student_profile", { changes: [d("courses.parties.parts_plan", null)] }));
+  const noPlan = await find();
+  assert.deepEqual(noPlan.weeks, { current: 5, covered: null, behind: null });
+  assert.deepEqual(noPlan.parts, { covered: "2b", expected: null, behind: null });
+});
+
 test("get_semester_overview sans date d'examen ni fiche : une fiche, une checklist, une visualisation ne sont pas des séries ; l'onboarding d'abord, aucun job payant", async () => {
   out(await call(bob, "create_course", { name: "Visualisations", code: "VIZ-1" }));
   // Tels que la prod les avait : le type fourre-tout `exercise`, des pages web, avant la vraie série.

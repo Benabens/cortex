@@ -135,7 +135,8 @@ export default async function SemestrePage() {
       : sheetsText(c);
   };
   const last = (c: CourseOverview) => (c.last_exercise ? span(c.last_exercise.days_ago, t("daysAgo", { n: c.last_exercise.days_ago })) : t("none"));
-  const behind = (c: CourseOverview) => (c.weeks.behind != null ? span(c.weeks.behind, t("weeksBehind", { n: c.weeks.behind })) : t("none"));
+  const behind = (c: CourseOverview) => (c.weeks.behind != null ? span(c.weeks.behind, t("weeksBehind", { n: c.weeks.behind }))
+    : c.parts?.behind != null ? span(c.parts.behind, t("partsBehind", { n: c.parts.behind })) : t("none"));
   const hours = (c: CourseOverview) => (c.hours_needed != null ? data(t("hoursValue", { n: c.hours_needed })) : t("none"));
   const yieldOf = (c: CourseOverview) => (c.points_per_hour != null ? data(f.number(c.points_per_hour)) : t("none"));
   /** Les six mesures d'une matière, dans l'ordre des colonnes du tableau. */

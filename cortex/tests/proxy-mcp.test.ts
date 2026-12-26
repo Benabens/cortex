@@ -53,3 +53,26 @@ test("limite par IP : un jeton inventé ne contourne pas la limite sur /mcp", as
     delete process.env.TRUST_PROXY;
   }
 });
+
+test("cortex push : /api/push/ passe sans session, compteur par IP à part (5 fois plus large), refus dans la forme du contrat", async () => {
+  process.env.RATE_LIMIT_PER_MIN = "2";
+  process.env.TRUST_PROXY = "1";
+  try {
+    const { default: proxy } = await import("../proxy");
+    const call = (path: string) => proxy(new NextRequest(`http://cortex.test${path}`, {
+      headers: { authorization: "Bearer cx_push_x", "x-forwarded-for": "203.0.113.77", "accept-language": "fr" },
+    }));
+    for (let i = 0; i < 10; i++) assert.equal((await call("/api/push/courses")).status, 200, `appel ${i + 1}`);
+    const refused = await call("/api/push/courses");
+    assert.equal(refused.status, 429, "borné, un envoi d'une centaine de fichiers y tient");
+    assert.equal(refused.headers.get("retry-after"), "60");
+    const body = (await refused.json()) as Record<string, unknown>;
+    assert.equal(body.error, "rate_limited");
+    assert.equal(typeof body.message, "string");
+    assert.notEqual((await call("/api/health/x")).status, 429);
+    assert.equal((await call("/mcp")).status, 200, "l'envoi d'un dossier ne prive pas l'app de son propre compteur");
+  } finally {
+    delete process.env.RATE_LIMIT_PER_MIN;
+    delete process.env.TRUST_PROXY;
+  }
+});

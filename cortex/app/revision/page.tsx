@@ -10,10 +10,14 @@ import { Segmented } from "@/components/ui/Segmented";
 import { Toggle } from "@/components/ui/Toggle";
 import { ListChecks } from "lucide-react";
 import { useTranslations } from "use-intl/react";
+import { ToReviewPanel } from "@/components/method/ToReviewPanel";
+import type { ToReviewView } from "@/lib/method/folder-view";
 import { BankItem, Coverage, EmptyTab, PlanItem, TopicGroup, rankLabel, type BankQuestion, type PlanQuestion, type TopicShare } from "./RevisionParts";
 
 type Data = {
   course: string; source: string;
+  /** La liste « à revoir » de l'étudiant (synchro légère) ; absent ou null = rien à montrer. */
+  to_review?: ToReviewView | null;
   bank: { stats: { qcm: number; open: number; byTopic: TopicShare[] }; qcm: BankQuestion[]; open: BankQuestion[] };
   plan: { stats: { qcm: number; open: number; topics: number }; questions: PlanQuestion[] };
 };
@@ -105,6 +109,9 @@ export default function RevisionPage() {
           <Skeleton className="h-[1.875rem] w-80 max-w-full rounded-sm" />
         </div>
       )}
+
+      {/* La liste « à revoir » est indépendante de la banque de questions : visible même quand celle-ci est vide. */}
+      {!loading && !error && d?.to_review && <ToReviewPanel toReview={d.to_review} language={language} />}
 
       {!loading && !error && totBank === 0 && (d?.plan.stats.qcm ?? 0) === 0 && (
         <EmptyState Icon={ListChecks} title={t("emptyTitle")} hint={t("emptyHint")} />

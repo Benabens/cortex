@@ -46,36 +46,64 @@ const numberOf = (s: string) => {
 /**
  * Les chapitres d'un support (polycopié), d'après ses en-têtes numérotés à la suite (1, 2, 3… : un
  * « voir le chapitre 2 » plus loin ou un pied de page répété ne coupe rien). Moins de deux : [] (le
- * support est un seul chapitre). Le texte avant le premier chapitre (page de titre, table des
- * matières, avant-propos) va au premier.
+ * support est un seul chapitre). Le texte avant le premier en-tête (page de titre, table des
+ * matières, avant-propos) n'est dans aucun chapitre : il ferait passer le chapitre 1 pour lu sur sa
+ * seule table.
  *
- * TABLE DES MATIÈRES : « Chapitre 1 … Chapitre 7 », une ligne chacun, puis le corps qui repart à
- * « Chapitre 1 ». Quand la numérotation repart à 1 et que la suite en cours ne porte que des blocs
- * trivialement courts (ligne de table : titre, points de conduite, numéro de page), cette suite était
- * la table : on la laisse dans le premier chapitre et on repart du corps, dont les en-têtes donnent
- * les titres. Une suite qui porte du texte n'est jamais abandonnée (un « Chapitre 1 » en pied de
- * page, plus loin, ne la coupe pas).
+ * QUAND LA NUMÉROTATION REPART À 1, on compare les deux suites entre elles (longueur moyenne de leurs
+ * blocs, sans le dernier, qui court jusqu'à la fin du texte ou à la suite d'après), jamais à un seuil
+ * fixe : une table des matières, même détaillée (14 sous-sections par chapitre), a des blocs
+ * nettement plus courts que le corps qu'elle annonce.
+ *  - la nouvelle suite a des blocs nettement plus longs : la précédente était la table, on repart du corps ;
+ *  - nettement plus courts : c'est une table placée en fin (ou un rappel), on l'ignore ;
+ *  - comparables : une nouvelle partie (Partie I : chapitres 1-3, Partie II : chapitres 1-3), on garde les deux.
+ * Un « Chapitre 1 » isolé (pied de page, rappel) ne forme pas une suite et ne coupe rien.
  */
-const TOC_BLOCK_MAX = 800;
+const PART_RATIO = 2;
+
+type Head = { line: number; n: number };
 
 export function splitChapters(text: string): { title: string; text: string }[] {
   const lines = text.split("\n");
   // Longueur cumulée : le texte entre deux lignes se lit sans reparcourir le tableau.
   const at: number[] = [0];
   for (const l of lines) at.push(at[at.length - 1] + l.length + 1);
-  let heads: { line: number; n: number }[] = [];
+  /** Longueur moyenne des blocs d'une suite, le dernier exclu ; null s'il n'y en a aucun à mesurer. */
+  const meanBlock = (run: Head[]) => (run.length < 2 ? null : (at[run[run.length - 1].line] - at[run[0].line]) / (run.length - 1));
+
+  let kept: Head[] = []; // parties déjà closes
+  let cur: Head[] = []; // suite en cours
+  let next: Head[] = []; // suite qui a redémarré à 1 pendant que `cur` continue possiblement
+  /** `next` a au moins deux en-têtes : décider entre `cur` et elle. */
+  const resolve = () => {
+    const a = meanBlock(cur);
+    const b = meanBlock(next);
+    if (a === null || b === null || b >= a * PART_RATIO) cur = next; // cur : table (ou simple mention) ; on repart du corps
+    else if (b * PART_RATIO > a) { kept = kept.concat(cur); cur = next; } // longueurs comparables : une nouvelle partie
+    // sinon : next est plus courte que cur, table en fin ou rappel : ignorée
+    next = [];
+  };
   for (let i = 0; i < lines.length; i++) {
     const m = CHAPTER_HEAD.exec(lines[i]);
     if (!m || lines[i].trim().length > 120) continue;
     const n = numberOf(m[1]);
-    const last = heads[heads.length - 1]?.n;
-    if (last === undefined ? n === 1 : n === last + 1) heads.push({ line: i, n });
-    else if (n === 1 && heads.length >= 2 && (at[i] - at[heads[0].line]) / heads.length < TOC_BLOCK_MAX) heads = [{ line: i, n }];
+    const head = { line: i, n };
+    const afterCur = cur.length ? n === cur[cur.length - 1].n + 1 : n === 1;
+    const afterNext = next.length > 0 && n === next[next.length - 1].n + 1;
+    // Les deux suites pourraient continuer : la redémarrée l'emporte dès qu'elle a deux en-têtes (c'est le corps).
+    if (afterNext && (!afterCur || next.length >= 2)) next.push(head);
+    else if (afterCur) cur.push(head);
+    else if (n === 1) {
+      if (next.length >= 2) resolve();
+      next = [head];
+    }
   }
+  if (next.length >= 2) resolve();
+  const heads = kept.concat(cur);
   if (heads.length < 2) return [];
   return heads.map((h, k) => ({
     title: lines[h.line].replace(/^[\s#*>•\-–—|]+/, "").trim().slice(0, 120),
-    text: lines.slice(k === 0 ? 0 : h.line, heads[k + 1]?.line ?? lines.length).join("\n").trim(),
+    text: lines.slice(h.line, heads[k + 1]?.line ?? lines.length).join("\n").trim(),
   }));
 }
 

@@ -131,6 +131,14 @@ export async function register() {
   } catch (e) {
     console.error("[instrumentation] balayage des originaux non démarré :", (e as Error)?.message);
   }
+  // Dossiers envoyés par `cortex push` : indexe un lot dont la commande a disparu avant la fin, et
+  // efface les envois abandonnés (lib/push/batch).
+  try {
+    const { pushEnabled } = await import("@/lib/push/config");
+    if (pushEnabled()) (await import("@/lib/push/batch")).startPushSweep();
+  } catch (e) {
+    console.error("[instrumentation] balayage de push non démarré :", (e as Error)?.message);
+  }
   // Rappel de reconduction de l'abonnement annuel (art. L215-1 C. conso) : un
   // passage par jour, une seule instance, actif avec la facturation.
   try {

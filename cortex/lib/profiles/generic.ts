@@ -1,6 +1,7 @@
 import { q } from "@/db/q";
 import type { Archetype } from "@/lib/archetypes";
 import { genericRefImageFor, genericVisionBlock } from "@/lib/course-vision";
+import { courseExtracts } from "@/lib/course-extracts";
 import type { CourseProfile, Slot } from "@/lib/course-profile";
 import { getCourse } from "@/lib/courses";
 import { courseMaterialTitles, durationLabel, examBudgetFor, formatContextFor } from "@/lib/exam-format";
@@ -176,6 +177,9 @@ export function splitPoints(total: number, weights: number[]): number[] {
   return pts;
 }
 
+/** Passage donné à chaque sujet d'un cours jamais préparé. */
+const EXTRACT_CHARS = 1_800;
+
 /** Notions à couvrir, une par sujet : notions du programme, sinon titres des sources de cours. */
 async function coverageLabels(n: number): Promise<string[]> {
   let labels: string[] = [];
@@ -215,7 +219,9 @@ export function makeGenericProfile(courseId: string, archetypes: Archetype[], op
     const st = style();
     const archs = genericArchetypesFor(st);
     const n = STYLE_SLOTS[st];
-    const labels = await coverageLabels(n);
+    // Cours jamais préparé : un passage par sujet, à la place de notions qu'il n'a pas.
+    const extracts = await courseExtracts(n, EXTRACT_CHARS);
+    const labels = extracts.length ? [] : await coverageLabels(n);
     const dna = st === "problems" ? await getExamDna().catch(() => null) : null;
     const molds = sampleMolds(dna, n, {
       only: ["proof_analysis", "derivation", "design", "applied_scenario", "formula_computation", "code_trace", "table_fill", "figure_reading"],
@@ -224,13 +230,16 @@ export function makeGenericProfile(courseId: string, archetypes: Archetype[], op
     return Array.from({ length: n }, (_, i) => {
       const a = archs[i % archs.length];
       const theme = labels.length ? labels[i % labels.length] : null;
+      const extract = extracts.length ? extracts[i % extracts.length] : null;
       return {
         category: a.category,
         points: pts[i],
         mold: molds[i] ?? null,
+        ...(extract ? { matter: { src: extract.src, text: extract.text } } : {}),
         brief: [
           `ARCHÉTYPE « ${a.id} » — ${a.concept}.`,
           theme ? `THÈME : « ${theme} » (une notion différente pour chaque sujet).` : null,
+          extract ? `THÈME : « ${extract.label} » (une notion précise de cet extrait de la MATIÈRE, dont l'exercice prend le nom, jamais « ${extract.label} »).` : null,
           `Construction : ${a.structure}`,
           `Grille de réponse : ${a.grid}.`,
           `Figure : ${a.figure}.`,

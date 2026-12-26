@@ -190,6 +190,7 @@ export async function deleteCourseWithData(userId: string, courseId: string, opt
   try {
     await authRun(`DELETE FROM upload_chunks WHERE token_hash IN (SELECT token_hash FROM upload_tickets WHERE user_id = ? AND course = ?)`, userId, courseId);
     await authRun(`DELETE FROM upload_tickets WHERE user_id = ? AND course = ?`, userId, courseId);
+    await authRun(`DELETE FROM push_pending WHERE user_id = ? AND course = ?`, userId, courseId);
   } catch (e) { residues.push(`upload_tickets : ${e instanceof Error ? e.message : String(e)}`); }
   const n = await deleteCourseRow(courseId, userId);
   await reloadCourses();

@@ -151,6 +151,15 @@ test("dossier : le journal arrive avec ses règles classées par coût ; la copi
   assert.equal(a.file?.origin, "cortex", "écrite par Cortex : à rapatrier");
 });
 
+test("dossier : les noms que la fiche donne au journal d'erreurs et à « à revoir » de CE cours arrivent avec la vue, pour le dossier lu dans le navigateur", async () => {
+  const { patchProfile } = await import("../lib/method/profile");
+  const keyFiles = async (user: string, course: string) => ((await (await view(user, course)).json()) as { key_files: unknown }).key_files;
+  assert.deepEqual(await keyFiles(ALICE, COURSE), { error_log: null, to_review: null }, "rien dans la fiche : la règle du nom décide");
+  await patchProfile(ALICE, [{ key: "courses.prob-1.files.error_log", value: "faiblesses.md", provenance: "declared" }]);
+  assert.deepEqual(await keyFiles(ALICE, COURSE), { error_log: "faiblesses.md", to_review: null });
+  assert.deepEqual(await keyFiles(BOB, BOB_COURSE), { error_log: null, to_review: null }, "la fiche d'un autre compte ne compte pas");
+});
+
 test("dossier : un chemin hors du dossier (conflit, traversée, inconnu) ne rend aucune note", async () => {
   for (const p of ["notes/avancement.conflit-2026-12-01.md", "../../etc/passwd", "notes/absente.md", "x".repeat(400)]) {
     const v = (await (await view(ALICE, COURSE, p)).json()) as FolderView;

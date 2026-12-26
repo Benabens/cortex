@@ -123,6 +123,9 @@ export async function sweepAccount(userId: string, now: string = nowStr()): Prom
     await runWithUser(userId, () => runWithCourse(c.id, async () => {
       const { activeJob } = await import("@/lib/jobs");
       if (await activeJob()) return;
+      // Lot de `cortex push` pas encore indexé (commande coupée, quota d'imports du jour) : il le sera.
+      const { holdsTransit } = await import("@/lib/push/batch");
+      if (await holdsTransit(userId, c.id)) return;
       const settled = await settleOriginals({ after: "expiry", now });
       out.transitPurged += settled.purged + settled.dropped;
       if (cloudDue) out.cloudPurged += await purgeCloudOriginals(c.id);

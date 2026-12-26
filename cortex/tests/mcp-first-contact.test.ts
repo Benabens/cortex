@@ -292,7 +292,8 @@ for (const client of [CLAUDE, CHATGPT]) {
 }
 
 test("SERVER_INSTRUCTIONS : une seule ligne courte sur first_contact", async () => {
-  const { SERVER_INSTRUCTIONS } = await import("../lib/mcp/server");
+  const { serverInstructions } = await import("../lib/mcp/server");
+  const SERVER_INSTRUCTIONS = serverInstructions(true);
   const lines = SERVER_INSTRUCTIONS.split("\n").filter((l) => l.includes("first_contact"));
   assert.equal(lines.length, 1);
   assert.ok(lines[0].length <= 240, `${lines[0].length} caractères`);

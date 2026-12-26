@@ -429,7 +429,7 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       stored_as TEXT
     )`,
     `CREATE INDEX IF NOT EXISTS upload_tickets_user_idx ON upload_tickets (user_id)`,
-    // Morceaux base64 d'un ticket (secours sans shell ni navigateur, petits fichiers) : effacés à l'assemblage.
+    // Morceaux base64 d'un ticket (environnement sans réseau vers Cortex, 30 Mo au plus) : effacés à l'assemblage.
     `CREATE TABLE IF NOT EXISTS upload_chunks (
       token_hash TEXT NOT NULL,
       part INTEGER NOT NULL,
@@ -437,6 +437,28 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       data TEXT NOT NULL,
       created_at TEXT NOT NULL,
       PRIMARY KEY (token_hash, part)
+    )`,
+    // Jetons personnels de cortex push (lib/push/tokens) : empreinte seule, révoqué = ligne effacée.
+    `CREATE TABLE IF NOT EXISTS push_tokens (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      expires_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS push_tokens_user_idx ON push_tokens (user_id)`,
+    // Fichiers envoyés par push et pas encore indexés, par cours (lib/push/batch) : effacé quand une
+    // ingestion plus récente que le dernier fichier (after_job) est finie.
+    `CREATE TABLE IF NOT EXISTS push_pending (
+      user_id TEXT NOT NULL,
+      course TEXT NOT NULL,
+      last_at TEXT NOT NULL,
+      after_job INTEGER NOT NULL DEFAULT 0,
+      finished_at TEXT,
+      rev INTEGER NOT NULL DEFAULT 1,
+      PRIMARY KEY (user_id, course)
     )`,
     // Fiche étudiant (lib/method/profile, méthode B0) : un document JSON par compte, chaque champ
     // avec sa provenance (déclaré, déduit, confirmé) et sa date.
@@ -885,6 +907,25 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       created_at text NOT NULL,
       PRIMARY KEY (token_hash, part)
     )`,
+    `CREATE TABLE IF NOT EXISTS public.push_tokens (
+      id text PRIMARY KEY,
+      token_hash text NOT NULL UNIQUE,
+      user_id text NOT NULL,
+      name text NOT NULL,
+      created_at text NOT NULL,
+      last_used_at text,
+      expires_at text NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS push_tokens_user_idx ON public.push_tokens (user_id)`,
+    `CREATE TABLE IF NOT EXISTS public.push_pending (
+      user_id text NOT NULL,
+      course text NOT NULL,
+      last_at text NOT NULL,
+      after_job integer NOT NULL DEFAULT 0,
+      finished_at text,
+      rev integer NOT NULL DEFAULT 1,
+      PRIMARY KEY (user_id, course)
+    )`,
     `CREATE TABLE IF NOT EXISTS public.student_profiles (
       user_id text PRIMARY KEY,
       data text NOT NULL,
@@ -1008,6 +1049,17 @@ const COURSES_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   // ({value, provenance, at}) ; jamais lue par le générateur, qui suit exam_format.
   { name: "exam_date_meta", sqlite: "TEXT", pg: "text" },
   { name: "exam_format_note", sqlite: "TEXT", pg: "text" },
+];
+/** Empreinte sha256 attendue du fichier d'un ticket (request_upload ou premier morceau), vérifiée à la réception. */
+const UPLOAD_TICKETS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
+  { name: "sha256", sqlite: "TEXT", pg: "text" },
+  // Envoi de `cortex push` (lib/push/upload) : chemin relatif et taille du fichier ; absents d'un ticket MCP.
+  { name: "rel", sqlite: "TEXT", pg: "text" },
+  { name: "size", sqlite: "INTEGER", pg: "integer" },
+];
+/** Longueur (caractères base64) d'un morceau, posée à l'écriture : les sommes de quota ne relisent pas les données. */
+const UPLOAD_CHUNKS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
+  { name: "chars", sqlite: "INTEGER", pg: "integer" },
 ];
 /** File des workers : la file de l'entrée (lib/job-queue, audit fuites B3) ; les anciennes sont des générations. */
 const JOB_QUEUE_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
@@ -1214,6 +1266,18 @@ function sqliteAuth(): Database.Database {
     for (const c of JOB_QUEUE_ADDED) {
       if (!haveQueue.has(c.name)) _sqliteAuth.exec(`ALTER TABLE job_queue ADD COLUMN ${c.name} ${c.sqlite}`);
     }
+    const haveUploads = new Set(
+      (_sqliteAuth.prepare("PRAGMA table_info(upload_tickets)").all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    for (const c of UPLOAD_TICKETS_ADDED) {
+      if (!haveUploads.has(c.name)) _sqliteAuth.exec(`ALTER TABLE upload_tickets ADD COLUMN ${c.name} ${c.sqlite}`);
+    }
+    const haveChunks = new Set(
+      (_sqliteAuth.prepare("PRAGMA table_info(upload_chunks)").all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    for (const c of UPLOAD_CHUNKS_ADDED) {
+      if (!haveChunks.has(c.name)) _sqliteAuth.exec(`ALTER TABLE upload_chunks ADD COLUMN ${c.name} ${c.sqlite}`);
+    }
   }
   return _sqliteAuth;
 }
@@ -1298,6 +1362,12 @@ async function pgExec(): Promise<{
     }
     for (const c of JOB_QUEUE_ADDED) {
       await authPgQuery(`ALTER TABLE public.job_queue ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
+    }
+    for (const c of UPLOAD_TICKETS_ADDED) {
+      await authPgQuery(`ALTER TABLE public.upload_tickets ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
+    }
+    for (const c of UPLOAD_CHUNKS_ADDED) {
+      await authPgQuery(`ALTER TABLE public.upload_chunks ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
     }
     _pgReady = true;
     await ensureCreditRefUnique();

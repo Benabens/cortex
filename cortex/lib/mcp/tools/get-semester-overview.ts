@@ -32,7 +32,13 @@ const output = z.object({
     }).nullable().describe("Exercise sheets on Cortex (documents of numbered exercises; notes, summaries, checklists, visualisations, solutions and past exams are not sheets) and the student's work on them; null when the course is only in the profile."),
     last_exercise: z.object({ sheet_id: z.number(), exercise: z.number(), on: z.string(), days_ago: z.number() }).nullable(),
     weeks: z.object({ current: z.number().nullable(), covered: z.number().nullable(), behind: z.number().nullable() })
-      .describe("Semester week, latest week covered by the lecture notes, and the gap."),
+      .describe("Semester week, latest week covered by the lecture notes, and the gap. A part (partie: 2b) counts as the week the course's parts_plan gives it; without a plan, or when the plan does not name the part, covered and behind stay null (never a made-up gap)."),
+    weak_points: z.number().nullable().describe("Weak points written in the student's own error-log file (free text or strict format), counted in Cortex's copy of it; null when Cortex has no copy. No model call."),
+    parts: z.object({
+      covered: z.string().describe("Latest part (e.g. 2b) named by a lecture or progress note (partie: header, or a file name such as cours-2b.md)."),
+      expected: z.string().nullable().describe("Last part the course's parts_plan schedules by the current week; null without plan."),
+      behind: z.number().nullable().describe("Parts the plan schedules by now that the notes do not cover yet; null without plan. Not the same unit as weeks.behind, which counts weeks since the week of the covered part."),
+    }).nullable().describe("Coverage in parts, for a course split in parts or chapters (1a, 1b, 2a…); null when no note carries a part."),
     hours_needed: z.number().nullable().describe("Sheets not done yet × hours_per_sheet."),
     risk: risk.describe("Hours needed against the hours available before the exam, shared among the courses still to sit: high above 100%, medium above 70%."),
     points_per_hour: z.number().nullable().describe("Ranking score: the course weight from the profile (1 when unknown) × share of sheets not done yet ÷ hours needed. Not a predicted grade."),
@@ -47,7 +53,7 @@ export default defineTool({
   title: "Semester overview",
   description:
     "Overview of every course of the student at once: exam date and days left, real delay (last exercise worked, lecture weeks not covered " +
-    "by the notes), hours still needed, risk, exam points per hour of work, and a 3-line plan for the day. Deterministic, from the student " +
+    "by the notes, counted in weeks or in parts through the course's parts_plan), hours still needed, risk, exam points per hour of work, and a 3-line plan for the day. Deterministic, from the student " +
     "profile, the exercise sheets and the recorded attempts; the estimation rules are returned with the result. day (YYYY-MM-DD) plans " +
     "another day, e.g. tomorrow. Complements get_study_plan, which plans one course. Free of credits, read-only; part of the method (Pro plan or lifetime access).",
   kind: "read",

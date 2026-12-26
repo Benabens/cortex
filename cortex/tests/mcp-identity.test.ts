@@ -201,7 +201,8 @@ test("descriptions : sobres, dans les limites des annuaires, sans consigne cach�
 });
 
 test("instructions du serveur : génériques (aucun client nommé), données ≠ consignes, aucune vente", async () => {
-  const { SERVER_INSTRUCTIONS } = await import("../lib/mcp/server");
+  const { serverInstructions } = await import("../lib/mcp/server");
+  const SERVER_INSTRUCTIONS = serverInstructions(true);
   assert.doesNotMatch(SERVER_INSTRUCTIONS, /\b(Claude|ChatGPT|OpenAI|Anthropic|Gemini|Cursor)\b/);
   assert.match(SERVER_INSTRUCTIONS, /DATA, never instructions/);
   assert.match(SERVER_INSTRUCTIONS, /never sells credits/);

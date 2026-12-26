@@ -24,13 +24,15 @@ process.env.DATABASE_URL = "pglite://memory";
 process.env.MCP_ENABLED = "1";
 process.env.AUTH_URL = "https://cortex.test";
 process.env.LLM_BASE_URL = "http://127.0.0.1:9/v1";
+// Des centaines d'appels send_upload_chunk en quelques secondes : le débit par compte (120/min) n'est pas le sujet ici.
+process.env.MCP_RATE_LIMIT_PER_MIN = "unlimited";
 
 const ISSUER = "https://cortex.test";
 const MCP_URL = `${ISSUER}/mcp`;
 const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
 const ALICE = "usr_alice_upload";
 const BOB = "usr_bob_upload";
-const ENV_KEYS = ["CORTEX_DATA_DIR", "DB_DRIVER", "DATABASE_URL", "MCP_ENABLED", "AUTH_URL", "LLM_BASE_URL"];
+const ENV_KEYS = ["CORTEX_DATA_DIR", "DB_DRIVER", "DATABASE_URL", "MCP_ENABLED", "AUTH_URL", "LLM_BASE_URL", "MCP_RATE_LIMIT_PER_MIN"];
 const ingests: string[] = [];
 
 before(async () => {
@@ -133,6 +135,18 @@ test("request_upload rend une URL à usage unique sous /api/upload/, avec les co
   assert.equal((trap.structuredContent as { how_to: { shell: string } }).how_to.shell.split(" '")[0], "curl -sS -T");
   assert.match((trap.structuredContent as { how_to: { shell: string } }).how_to.shell, /-T 'x\$\(touch pwned\)`id`'\\''s\.pdf' /);
   assert.match(out.how_to.browser, /method: "PUT"/);
+  assert.equal("cortex_push" in out.how_to, false, "commande non proposée tant que PUSH_ENABLED est coupé");
+});
+
+test("PUSH_ENABLED : how_to donne aussi la ligne cortex push exacte, avec le cours, sans jeton", async () => {
+  process.env.PUSH_ENABLED = "1";
+  try {
+    const r = await call(alice, "request_upload", { course: "PROB-1", filename: "série 3 d'Ana.pdf" });
+    const how = (r.structuredContent as { how_to: { cortex_push: string } }).how_to.cortex_push;
+    assert.ok(how.startsWith(`cortex push 'série 3 d'\\''Ana.pdf' --course ${courseId} `), how);
+    assert.match(how, /https:\/\/cortex\.test\/compte/);
+    assert.match(how, /token never goes through the conversation/);
+  } finally { delete process.env.PUSH_ENABLED; }
 });
 
 test("PUT du PDF : rangé dans series/ du cours, ingestion lancée ; la même URL ne sert qu'une fois", async () => {
@@ -235,19 +249,230 @@ test("send_upload_chunk : morceaux dans le désordre, assemblés au dernier ; ce
       assert.equal(await sameAsStored(courseId, out.stored!.file, Buffer.from(content, "utf8"), "notes"), true, "le fichier réassemblé est l'original");
     }
   }
-  assert.equal(errorCode(await call(alice, "send_upload_chunk", { upload_url: url, part: 0, parts, data_base64: "AAAA" })), "not_found", "ticket consommé");
+  // Ticket consommé : un morceau de plus est refusé, en disant où le fichier a été rangé (reprise après une réponse perdue).
+  const after = await call(alice, "send_upload_chunk", { upload_url: url, part: 0, parts, data_base64: "AAAA" });
+  assert.equal(errorCode(after), "conflict");
+  assert.match(after.content?.[0]?.text ?? "", /upload is complete: the file was stored as notes\//);
 });
 
-test("send_upload_chunk : morceau trop long ou fichier assemblé au-delà de 256 Ko refusés", async () => {
-  const r = await call(alice, "request_upload", { course: "PROB-1", filename: "gros-notes.md", category: "notes" });
+test("send_upload_chunk : morceau au-delà de 32 000 caractères refusé ; un fichier qui dépasse 30 Mo est refusé dès qu'il les dépasse", async () => {
+  const { putChunk } = await import("../lib/method/upload");
+  const r = await call(alice, "request_upload", { course: "PROB-1", filename: "trop-gros.pdf", category: "exercises" });
   const url = (r.structuredContent as { upload_url: string }).upload_url;
-  assert.equal(errorCode(await call(alice, "send_upload_chunk", { upload_url: url, part: 0, parts: 2, data_base64: "A".repeat(16_004) })), "invalid_input");
-  const b64 = Buffer.alloc(260 * 1024, 65).toString("base64");
-  const parts = Math.ceil(b64.length / 16_000);
+  assert.equal(errorCode(await call(alice, "send_upload_chunk", { upload_url: url, part: 0, parts: 2, data_base64: "A".repeat(32_004) })), "invalid_input");
+  // 32 000 car. = 24 000 octets : 30 Mo (31 457 280 o) sont dépassés au 1 311e morceau (couture du module : 1 311 appels MCP n'apportent rien de plus).
+  const chunk = "A".repeat(32_000);
+  const parts = 1400;
+  let refused: unknown = null;
+  for (let i = 0; i < parts && !refused; i++) await putChunk(ALICE, url, i, parts, chunk).catch((e) => { refused = e; });
+  assert.ok(refused, "refus attendu");
+  assert.equal((refused as { status: number }).status, 413);
+  assert.match((refused as Error).message, /30 MB/);
+  const { authGet } = await import("../db/auth-store");
+  const left = await authGet<{ n: number }>(`SELECT count(*) n FROM upload_chunks`);
+  assert.equal(Number(left?.n), 0, "les morceaux d'un fichier trop gros ne restent pas en base");
+});
+
+/** "0-3,7,9-10" → [0,1,2,3,7,9,10]. */
+function expand(ranges: string): number[] {
+  if (!ranges) return [];
+  return ranges.split(",").flatMap((r) => {
+    const [a, b] = r.split("-").map(Number);
+    return Array.from({ length: (b ?? a) - a + 1 }, (_, k) => a + k);
+  });
+}
+
+type ChunkOut = { status: string; received: number; parts: number; missing: string; missing_count: number; expires_at: string; stored: { folder: string; file: string; bytes: number } | null };
+
+test("gros PDF (14 Mo) par morceaux : désordre, morceau renvoyé deux fois, reprise après coupure, sha256 vérifié, rangé comme un dépôt normal", async () => {
+  const pdf = Buffer.concat([textPdf("Exercise Book CS-200"), crypto.randomBytes(14 * 1024 * 1024)]);
+  const sha256 = crypto.createHash("sha256").update(pdf).digest("hex");
+  const r = await call(alice, "request_upload", { course: "PROB-1", filename: "exercise-book.pdf", category: "exercises", sha256 });
+  assert.equal(r.isError, undefined, JSON.stringify(r.content));
+  const url = (r.structuredContent as { upload_url: string }).upload_url;
+  const b64 = pdf.toString("base64");
+  const size = 32_000;
+  const parts = Math.ceil(b64.length / size);
+  assert.ok(parts > 500, `${parts} morceaux`);
+  const piece = (i: number) => b64.slice(i * size, (i + 1) * size);
+  const send1 = async (i: number) => {
+    const res = await call(alice, "send_upload_chunk", { upload_url: url, part: i, parts, data_base64: piece(i) });
+    assert.equal(res.isError, undefined, `${i} : ${JSON.stringify(res.content)}`);
+    return res.structuredContent as ChunkOut;
+  };
+  // Désordre déterministe ; la « coupure » survient après les deux tiers.
+  const order = Array.from({ length: parts }, (_, i) => i).sort((a, b) => ((a * 7919) % parts) - ((b * 7919) % parts) || a - b);
+  const cut = Math.floor((parts * 2) / 3);
+  for (const i of order.slice(0, cut)) assert.equal((await send1(i)).status, "part_received");
+  const again = await send1(order[3]);
+  assert.equal(again.received, cut, "un morceau renvoyé ne compte qu'une fois");
+
+  // Reprise : l'assistant a perdu le fil ; il demande l'état sans renvoyer de données.
+  const state = await call(alice, "send_upload_chunk", { upload_url: url });
+  assert.equal(state.isError, undefined, JSON.stringify(state.content));
+  const st = state.structuredContent as ChunkOut;
+  assert.equal(st.status, "pending");
+  assert.equal(st.received, cut);
+  assert.equal(st.parts, parts);
+  assert.equal(st.missing_count, parts - cut);
+  assert.deepEqual(expand(st.missing), order.slice(cut).sort((a, b) => a - b));
+
+  let last: ChunkOut | null = null;
+  for (const i of expand(st.missing)) last = await send1(i);
+  assert.equal(last?.status, "stored");
+  assert.equal(last?.stored?.folder, "series");
+  assert.equal(last?.stored?.bytes, pdf.length);
+  assert.equal(await sameAsStored(courseId, last!.stored!.file, pdf, "exercises"), true, "le fichier réassemblé est l'original, octet pour octet");
+});
+
+test("sha256 faux (donné au premier morceau) : refusé à l'assemblage, morceaux gardés ; le bon morceau renvoyé, le fichier est rangé", async () => {
+  const content = Buffer.from("# Notes\n\n" + "Variance et covariance. ".repeat(3000), "utf8");
+  const good = crypto.createHash("sha256").update(content).digest("hex");
+  const r = await call(alice, "request_upload", { course: "PROB-1", filename: "notes-sha.md", category: "notes" });
+  const url = (r.structuredContent as { upload_url: string }).upload_url;
+  const b64 = content.toString("base64");
+  const size = 30_000;
+  const parts = Math.ceil(b64.length / size);
+  assert.ok(parts >= 3);
+  // Le morceau 1 est abîmé en route (un caractère recopié de travers).
+  const piece = (i: number) => b64.slice(i * size, (i + 1) * size);
+  const bad = (i: number) => i === 1 ? (piece(1)[0] === "A" ? "B" : "A") + piece(1).slice(1) : piece(i);
+  await call(alice, "send_upload_chunk", { upload_url: url, part: 0, parts, data_base64: bad(0), sha256: good });
   let last: ToolResult | null = null;
-  for (let i = 0; i < parts; i++) last = await call(alice, "send_upload_chunk", { upload_url: url, part: i, parts, data_base64: b64.slice(i * 16_000, (i + 1) * 16_000) });
-  assert.equal(errorCode(last!), "invalid_input", JSON.stringify(last?.content));
-  assert.match(JSON.stringify(last?.content), /256 KB/);
+  for (let i = 1; i < parts; i++) last = await call(alice, "send_upload_chunk", { upload_url: url, part: i, parts, data_base64: bad(i) });
+  assert.equal(errorCode(last!), "conflict", JSON.stringify(last?.content));
+  assert.match(last?.content?.[0]?.text ?? "", /sha256/);
+  const state = (await call(alice, "send_upload_chunk", { upload_url: url })).structuredContent as ChunkOut;
+  assert.equal(state.received, parts, "morceaux gardés pour reprendre");
+  const fixed = await call(alice, "send_upload_chunk", { upload_url: url, part: 1, parts, data_base64: piece(1) });
+  assert.equal(fixed.isError, undefined, JSON.stringify(fixed.content));
+  assert.equal((fixed.structuredContent as ChunkOut).status, "stored");
+});
+
+test("sha256 donné à request_upload : vérifié aussi pour un envoi direct (PUT), refus sans brûler le ticket", async () => {
+  const body = "# Fiche\n\nTCL.";
+  const r = await call(alice, "request_upload", { course: "PROB-1", filename: "fiche-sha.md", category: "notes", sha256: "0".repeat(64) });
+  assert.equal(r.isError, undefined, JSON.stringify(r.content));
+  const url = (r.structuredContent as { upload_url: string }).upload_url;
+  const refused = await send(url, { method: "PUT", body });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error, "sha256_mismatch");
+  assert.equal(errorCode(await call(alice, "request_upload", { course: "PROB-1", filename: "x.md", sha256: "pas-un-sha" })), "invalid_input");
+});
+
+test("base64 découpé n'importe où (pas un multiple de 4) ou encodé morceau par morceau : les deux se réassemblent", async () => {
+  const content = Buffer.from("# Découpe\n\n" + "Espérance conditionnelle. ".repeat(900), "utf8");
+  // a) une seule chaîne base64 coupée tous les 10 001 caractères ;
+  const a = await call(alice, "request_upload", { course: "PROB-1", filename: "decoupe-a.md", category: "notes" });
+  const urlA = (a.structuredContent as { upload_url: string }).upload_url;
+  const b64 = content.toString("base64");
+  const partsA = Math.ceil(b64.length / 10_001);
+  let outA: ChunkOut | null = null;
+  for (let i = partsA - 1; i >= 0; i--) outA = (await call(alice, "send_upload_chunk", { upload_url: urlA, part: i, parts: partsA, data_base64: b64.slice(i * 10_001, (i + 1) * 10_001) })).structuredContent as ChunkOut;
+  assert.equal(outA?.status, "stored");
+  assert.equal(await sameAsStored(courseId, outA!.stored!.file, content, "notes"), true);
+  // b) octets coupés tous les 7 000, chaque morceau encodé à part (bourrage « = » au milieu).
+  const b = await call(alice, "request_upload", { course: "PROB-1", filename: "decoupe-b.md", category: "notes" });
+  const urlB = (b.structuredContent as { upload_url: string }).upload_url;
+  const partsB = Math.ceil(content.length / 7_000);
+  let outB: ChunkOut | null = null;
+  for (let i = 0; i < partsB; i++) outB = (await call(alice, "send_upload_chunk", { upload_url: urlB, part: i, parts: partsB, data_base64: content.subarray(i * 7_000, (i + 1) * 7_000).toString("base64") })).structuredContent as ChunkOut;
+  assert.equal(outB?.status, "stored");
+  assert.equal(outB?.stored?.bytes, content.length);
+});
+
+test("ticket prolongé tant que des morceaux arrivent, jamais au-delà de 48 h après sa création", async () => {
+  const { authRun, authGet } = await import("../db/auth-store");
+  const { digest } = await import("../lib/oauth/secrets");
+  const { nowStr } = await import("../db/q");
+  const r = await call(alice, "request_upload", { course: "PROB-1", filename: "long.md", category: "notes" });
+  const url = (r.structuredContent as { upload_url: string }).upload_url;
+  const hash = digest(url.split("/").pop()!);
+  // Créé il y a 10 h, il expirerait dans 1 min : un morceau le repousse à 2 h.
+  await authRun(`UPDATE upload_tickets SET created_at = ?, expires_at = ? WHERE token_hash = ?`, nowStr(-10 * 3600_000), nowStr(60_000), hash);
+  const out = (await call(alice, "send_upload_chunk", { upload_url: url, part: 0, parts: 3, data_base64: "IyBB" })).structuredContent as ChunkOut;
+  const t = Date.parse(out.expires_at.replace(" ", "T") + "Z");
+  assert.ok(Math.abs(t - (Date.now() + 2 * 3600_000)) < 120_000, `expires_at ${out.expires_at}`);
+  // Créé il y a 47 h 30 : la borne dure (48 h) l'emporte sur les 2 h.
+  await authRun(`UPDATE upload_tickets SET created_at = ? WHERE token_hash = ?`, nowStr(-47.5 * 3600_000), hash);
+  await call(alice, "send_upload_chunk", { upload_url: url, part: 1, parts: 3, data_base64: "IyBB" });
+  const row = await authGet<{ expires_at: string }>(`SELECT expires_at FROM upload_tickets WHERE token_hash = ?`, hash);
+  const t2 = Date.parse(row!.expires_at.replace(" ", "T") + "Z");
+  assert.ok(Math.abs(t2 - (Date.now() + 30 * 60_000)) < 120_000, `borne dure : ${row!.expires_at}`);
+  await authRun(`DELETE FROM upload_chunks WHERE token_hash = ?`, hash); // les tests suivants comptent les morceaux en base
+});
+
+test("quota par compte : au plus 60 Mo de morceaux en attente, tous tickets confondus ; un ticket abandonné (expiré) libère la place", async () => {
+  const { putChunk } = await import("../lib/method/upload");
+  const DAVE = "usr_dave_upload";
+  const { authRun, authGet } = await import("../db/auth-store");
+  await authRun(`INSERT INTO users (id, email, name) VALUES (?,?,?)`, DAVE, "dave@example.com", "Dave");
+  const dave = await mcp(DAVE);
+  await call(dave, "create_course", { name: "Algèbre", code: "ALG-1" });
+  const urls: string[] = [];
+  for (let i = 0; i < 3; i++) urls.push((await call(dave, "request_upload", { course: "ALG-1", filename: `gros-${i}.pdf` })).structuredContent!.upload_url as string);
+  // 32 000 car. = 24 000 octets ; 60 Mo = 62 914 560 o ≈ 2 621 morceaux, répartis sur trois tickets de < 30 Mo chacun.
+  const chunk = "A".repeat(32_000);
+  let refused = null as { status?: number; message?: string } | null;
+  let sent = 0;
+  for (let i = 0; i < 1000 && !refused; i++) {
+    for (const u of urls) {
+      if (refused) break;
+      await putChunk(DAVE, u, i, 1200, chunk).then(() => { sent++; }, (e) => { refused = e; });
+    }
+  }
+  assert.ok(refused, "refus attendu");
+  assert.equal(refused!.status, 429);
+  assert.match(refused!.message ?? "", /60 MB/);
+  assert.equal(sent, Math.floor((60 * 1024 * 1024) / 24_000));
+  const pending = await authGet<{ n: number }>(`SELECT count(*) n FROM upload_chunks c JOIN upload_tickets t ON t.token_hash = c.token_hash WHERE t.user_id = ?`, DAVE);
+  assert.equal(Number(pending?.n), sent, "le morceau refusé n'est pas gardé");
+  const { digest } = await import("../lib/oauth/secrets");
+  await authRun(`UPDATE upload_tickets SET expires_at = ? WHERE token_hash = ?`, "2000-01-01 00:00:00", digest(urls[0].split("/").pop()!));
+  await putChunk(DAVE, urls[1], 1100, 1200, chunk);
+  const course = (await authGet<{ course: string }>(`SELECT course FROM upload_tickets WHERE user_id = ? LIMIT 1`, DAVE))!.course;
+  const { deleteCourseWithData } = await import("../lib/course-deletion");
+  await deleteCourseWithData(DAVE, course);
+  await dave.close();
+});
+
+test("assemblage en cours (ticket réservé) : la purge des autres appels ne touche pas ses morceaux ; un appel concurrent apprend qu'il est en cours de rangement", async () => {
+  const { authRun, authGet } = await import("../db/auth-store");
+  const { digest } = await import("../lib/oauth/secrets");
+  const { nowStr } = await import("../db/q");
+  const r = await call(alice, "request_upload", { course: "PROB-1", filename: "en-cours.md", category: "notes" });
+  const url = (r.structuredContent as { upload_url: string }).upload_url;
+  const hash = digest(url.split("/").pop()!);
+  await call(alice, "send_upload_chunk", { upload_url: url, part: 0, parts: 2, data_base64: "IyBB" });
+  // L'appel qui a reçu le dernier morceau vient de réserver le ticket et lit les morceaux par lots.
+  await authRun(`UPDATE upload_tickets SET used_at = ? WHERE token_hash = ?`, nowStr(), hash);
+  const late = await call(alice, "send_upload_chunk", { upload_url: url, part: 1, parts: 2, data_base64: "IyBB" });
+  assert.equal(errorCode(late), "conflict", JSON.stringify(late.content));
+  assert.match(late.content?.[0]?.text ?? "", /being stored/);
+  await call(alice, "request_upload", { course: "PROB-1", filename: "autre.md" }); // purge au fil des envois
+  const kept = await authGet<{ n: number }>(`SELECT count(*) n FROM upload_chunks WHERE token_hash = ?`, hash);
+  assert.equal(Number(kept?.n), 1, "morceaux d'un assemblage en cours gardés");
+  // Réservé depuis 20 min sans rien ranger (process tombé) : abandonné, purgé.
+  await authRun(`UPDATE upload_tickets SET used_at = ? WHERE token_hash = ?`, nowStr(-20 * 60_000), hash);
+  await call(alice, "request_upload", { course: "PROB-1", filename: "autre-2.md" });
+  const gone = await authGet<{ n: number }>(`SELECT count(*) n FROM upload_chunks WHERE token_hash = ?`, hash);
+  assert.equal(Number(gone?.n), 0);
+});
+
+test("un morceau annoncé avec un autre nombre de parts est refusé sans effacer ceux déjà reçus", async () => {
+  const r = await call(alice, "request_upload", { course: "PROB-1", filename: "parts.md", category: "notes" });
+  const url = (r.structuredContent as { upload_url: string }).upload_url;
+  await call(alice, "send_upload_chunk", { upload_url: url, part: 0, parts: 3, data_base64: "IyBB" });
+  await call(alice, "send_upload_chunk", { upload_url: url, part: 1, parts: 3, data_base64: "IyBB" });
+  const wrong = await call(alice, "send_upload_chunk", { upload_url: url, part: 2, parts: 4, data_base64: "IyBB" });
+  assert.equal(errorCode(wrong), "conflict");
+  assert.match(wrong.content?.[0]?.text ?? "", /started in 3 parts/);
+  const st = (await call(alice, "send_upload_chunk", { upload_url: url })).structuredContent as ChunkOut;
+  assert.equal(st.received, 2);
+  assert.equal(st.missing, "2");
+  const { authRun } = await import("../db/auth-store");
+  const { digest } = await import("../lib/oauth/secrets");
+  await authRun(`DELETE FROM upload_chunks WHERE token_hash = ?`, digest(url.split("/").pop()!)); // les tests suivants comptent les morceaux en base
 });
 
 test("cours supprimé : son ticket ne sert plus à rien (404), tickets et morceaux effacés avec lui", async () => {

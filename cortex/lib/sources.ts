@@ -9,7 +9,6 @@ import { contentRoot, refsDir } from "@/lib/paths";
 import { DEFAULT_COURSE, getCourse } from "@/lib/courses";
 import * as cheerio from "cheerio";
 import path from "node:path";
-import { extractText, getDocumentProxy } from "unpdf";
 import { extractOfficeText } from "@/lib/office-documents";
 import { htmlPageText } from "@/lib/html-text";
 import { purgePdfPages } from "@/lib/page-cache";
@@ -19,7 +18,8 @@ import { storage } from "@/lib/storage";
 import { failureStatus, ingestProblems, readStatus, type IngestFileOutcome, type IngestProblem } from "@/lib/ingest-report";
 import { lastIngestReport } from "@/lib/jobs";
 import { examKind, examYear, withoutSolutions } from "@/lib/exam-names";
-import { readablePages } from "@/lib/ocr";
+import { cleanPages } from "@/lib/ocr";
+import { extractPdfPages } from "@/lib/extraction-cache";
 
 /**
  * Examens de référence : le « format » à imiter pour la génération.
@@ -68,9 +68,7 @@ async function parseRefFile(abs: string, opts: { ocr?: boolean } = {}): Promise<
   const buf = await storage().read(abs);
   if (!buf) throw new Error(`Fichier introuvable : ${base}`);
   if (ext === ".pdf") {
-    const pdf = await getDocumentProxy(new Uint8Array(buf));
-    const { text } = await extractText(pdf, { mergePages: false });
-    const kept = await readablePages(pdf, buf, Array.isArray(text) ? text : [text], clean, opts.ocr ? { language: getCourse(currentCourse()).language, label: `refs/${base}` } : null);
+    const kept = cleanPages(await extractPdfPages(currentCourse(), buf, { ocr: opts.ocr ? { language: getCourse(currentCourse()).language, label: `refs/${base}` } : null }), clean);
     const title = base.replace(/\.pdf$/i, "");
     return kept.some((p) => p.ocr) ? { title, pages: kept.map((p) => p.text), ocr: kept.map((p) => p.ocr) } : { title, pages: kept.map((p) => p.text) };
   }
@@ -347,8 +345,9 @@ export async function addUploadedRef(buffer: Buffer, filename: string): Promise<
   const name = stored.name;
 
   const relPath = `refs/${name}`;
+  const readFrom = Date.now() + 1;
   await ingestRefFile(relPath);
-  if (stored.home === "local") await settleOriginals({ after: "ingest", paths: [relPath] });
+  if (stored.home === "local") await settleOriginals({ after: "ingest", paths: [relPath], readFrom });
   // Le quota d'index d'un compte gratuit se juge sur ce relevé (lib/originals/index-quota) : sans
   // lui, les dépôts par cette route ne comptaient qu'à la préparation suivante.
   const { refreshIndexUsage } = await import("@/lib/originals/index-quota");
@@ -400,6 +399,9 @@ export async function unreadFiles(): Promise<IngestProblem[]> {
 /** Supprime un examen uploadé (fichier + source + sélection), ou un fichier que l'ingestion n'a pas pu lire. */
 export async function removeUploadedRef(srcPath: string): Promise<void> {
   await ensureRefsSchema();
+  // `cortex push` ne tient plus cette place : un fichier redéposé là par l'étudiant n'est pas le sien.
+  await q.ensureTable("push_files");
+  await q.run(`DELETE FROM push_files WHERE path = ?`, srcPath);
   const row = await q.get<{ uploaded: number }>(`SELECT uploaded FROM exam_refs WHERE path = ?`, srcPath);
   const srcs = await q.all<{ id: number }>(`SELECT id FROM sources WHERE path = ?`, srcPath);
   // Non lu : jamais ingéré (abîmé, chiffré) ou ingéré sans aucun passage (scan sans texte).

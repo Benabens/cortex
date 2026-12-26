@@ -7,7 +7,7 @@ import { classifyFile } from "@/lib/import-folder";
 import { PublicFetchError, readPublicHttps, type PublicFetcher } from "@/lib/public-https";
 import { checkStorage } from "@/lib/storage-quota";
 import { storage as files } from "@/lib/storage";
-import { storeOriginal } from "@/lib/originals/intake";
+import { replaceOriginal, storeOriginal } from "@/lib/originals/intake";
 import { safeStem, SOURCE_MAX_BYTES } from "@/lib/source-name";
 import { checkIndexQuota } from "@/lib/originals/index-quota";
 import type { OriginalsHome } from "@/lib/originals/policy";
@@ -79,7 +79,11 @@ export class SourceError extends Error implements UserError {
 }
 
 /** `home` : « local » = compte gratuit, l'original part du serveur après l'indexation de son texte. */
-export type SavedSource = { name: string; folder: string; bytes: number; contentType: string; home: OriginalsHome };
+export type SavedSource = { name: string; folder: string; bytes: number; contentType: string; home: OriginalsHome;
+  /** Chemin dans le cours, celui de `sources.path`. */ path: string };
+
+/** Fichier du cours dont `cortex push` envoie une nouvelle version : elle prend sa place (lib/push/store décide lequel). */
+export type ReplacedSource = { path: string; size: number };
 
 const ACCEPT = "application/pdf, text/html, application/xhtml+xml, text/markdown, text/plain;q=0.9";
 
@@ -115,40 +119,57 @@ export async function textSourceExists(courseId: string, a: { title: string; cat
   return (await files().stat(path.join(dir, fileName(a.title, null, ".md")))) !== null;
 }
 
-/** Range `data` dans le dossier du cours, sans jamais écraser un fichier existant. */
-async function store(
-  courseId: string, name: string, category: SourceCategory | undefined, data: Buffer, contentType: string,
-  origin: { originalName?: string; origin?: OriginalOrigin; url?: string | null } = {},
-): Promise<SavedSource> {
-  const folder = category ? BUCKET[category] : classifyFile(name).bucket;
-  // Un cours HISTORIQUE lit son contenu à la racine du dépôt, en lecture seule (comme l'import de l'app).
+/**
+ * Dossier du cours où un fichier serait rangé (`rel` : son nom, ou son chemin d'origine), ou le refus :
+ * un cours HISTORIQUE lit son contenu à la racine du dépôt, en lecture seule (comme l'import de l'app).
+ */
+export function sourceFolder(courseId: string, rel: string, category?: SourceCategory): string {
+  const folder = category ? BUCKET[category] : classifyFile(rel).bucket;
   if (folder !== "refs" && getCourse(courseId).paths?.contentRel === "..") {
     throw new SourceError(409, userError("source_course_read_only"));
   }
-  const storage = await checkStorage(currentUser(), data.length);
+  return folder;
+}
+
+/** Range `data` dans le dossier du cours, sans jamais écraser un fichier existant, sauf celui de `replaces`. */
+async function store(
+  courseId: string, name: string, category: SourceCategory | undefined, data: Buffer, contentType: string,
+  origin: { originalName?: string; rel?: string; origin?: OriginalOrigin; url?: string | null } = {},
+  replaces?: ReplacedSource,
+): Promise<SavedSource> {
+  // Le chemin d'origine dit plus que le nom : « annales/2024.pdf » est une annale, « 2024.pdf » on ne sait pas.
+  const folder = replaces ? path.posix.dirname(replaces.path) : sourceFolder(courseId, origin.rel ?? name, category);
+  const storage = await checkStorage(currentUser(), Math.max(0, data.length - (replaces?.size ?? 0)));
   if (storage) throw new SourceError(storage.status, storage);
   const indexFull = await checkIndexQuota(currentUser());
   if (indexFull) throw new SourceError(indexFull.status, indexFull);
   const problem = await unreadableDocument(data, path.extname(name));
   if (problem) throw new SourceError(problem.status, problem.error);
 
+  if (replaces) {
+    const home = await replaceOriginal(courseId, replaces.path, data, { originalName: origin.originalName ?? name, rel: origin.rel });
+    return { name: path.posix.basename(replaces.path), folder, bytes: data.length, contentType, home, path: replaces.path };
+  }
   // Jamais d'écrasement (« -2 », « -3 »…) ; le MÊME contenu (empreinte sha256) déjà rangé sous ce
   // nom est rendu tel quel, sans seconde copie : indexé deux fois, il pesait double (couverture,
   // analyse). Premium : rangé dans le cloud ; gratuit : en transit, le temps que l'ingestion lise son
   // texte (lib/originals).
   const saved = await storeOriginal(courseId, folderDir(courseId, folder), name, data, { ...origin, dedupe: true });
-  if (saved) return { name: saved.name, folder, bytes: data.length, contentType, home: saved.home };
+  if (saved) return { name: saved.name, folder, bytes: data.length, contentType, home: saved.home, path: `${folder}/${saved.name}` };
   throw new SourceError(409, userError("source_duplicate_title"));
 }
 
-/** Fichier déposé depuis l'app (multipart) ou par ticket (lib/method/upload) : mêmes gardes que le connecteur ; sans catégorie, le nom décide. */
-export async function addFileSource(courseId: string, a: { name: string; data: Buffer; category?: SourceCategory; contentType: string }): Promise<SavedSource> {
+/**
+ * Fichier déposé depuis l'app (multipart), par ticket (lib/method/upload) ou par `cortex push` : mêmes gardes que le
+ * connecteur ; sans catégorie, le nom décide, ou le chemin d'origine `rel` (relatif au dossier de l'étudiant) s'il est connu.
+ */
+export async function addFileSource(courseId: string, a: { name: string; data: Buffer; category?: SourceCategory; contentType: string; rel?: string; replaces?: ReplacedSource }): Promise<SavedSource> {
   if (!a.data.length) throw new SourceError(400, userError("source_file_empty"));
   if (a.data.length > SOURCE_MAX_BYTES) throw new SourceError(413, userError("source_file_too_large_plain", { maxMb: SOURCE_MAX_BYTES / 1024 / 1024 }));
   const ext = path.extname(a.name).toLowerCase();
   if (!(SOURCE_FILE_EXTENSIONS as readonly string[]).includes(ext)) throw new SourceError(415, userError("source_file_formats_accepted"));
   if (ext === ".pdf" && a.data.subarray(0, 5).toString("latin1") !== "%PDF-") throw new SourceError(415, userError("source_pdf_invalid"));
-  return store(courseId, fileName(path.basename(a.name, ext), null, ext === ".htm" ? ".html" : ext), a.category, a.data, a.contentType, { originalName: a.name, origin: "upload" });
+  return store(courseId, fileName(path.basename(a.name, ext), null, ext === ".htm" ? ".html" : ext), a.category, a.data, a.contentType, { originalName: a.name, rel: a.rel, origin: "upload" }, a.replaces);
 }
 
 export async function addTextSource(courseId: string, a: { text: string; title?: string; category?: SourceCategory }): Promise<SavedSource> {

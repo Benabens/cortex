@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useTranslations } from "use-intl/react";
 import { FolderEmpty, FolderExplorer } from "@/components/cours/FolderExplorer";
 import { LocalFolderBar, SendToCortex, useLocalCourse } from "@/components/method/LocalFolder";
-import { useLocalFolder } from "@/components/method/useLocalFolder";
+import { useLocalFolder, type FolderScope } from "@/components/method/useLocalFolder";
 import { LoadError } from "@/components/ui/LoadError";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Skeleton } from "@/components/ui/primitives";
@@ -12,13 +12,15 @@ import { TwoPane } from "@/components/ui/TwoPane";
 import { useFmt } from "@/lib/i18n/use-fmt";
 import { localFolderView, type LocalFile } from "@/lib/local-folder";
 import { dossierState } from "@/lib/method/dossier-state";
-import type { FolderFile, FolderView } from "@/lib/method/folder-view";
+import type { NotesResp } from "@/app/api/notes/route";
+import type { FolderFile } from "@/lib/method/folder-view";
+import type { DirHandle } from "@/lib/ux/local-file";
 import type { SourcesResp } from "@/lib/ux/sources";
 import { useApi, useCourse, withCourse } from "@/lib/ux/api";
 
 /**
  * Vue du dossier matière (B24) : la copie des notes synchronisées, en lecture seule (D8) — ou, avec le dossier
- * de l'ordinateur connecté (local-first, `CORTEX_LOCAL_FOLDER=1`, Chrome/Edge), les notes lues directement sur
+ * de l'ordinateur connecté (local-first, `CORTEX_LOCAL_FOLDER=1`, Chrome/Edge), les notes lues en direct sur
  * le disque, dans le navigateur, sans passer par le serveur ni par l'assistant.
  */
 export default function DossierPage() {
@@ -31,19 +33,29 @@ function Dossier() {
   const t = useTranslations("folder");
   const f = useFmt();
   const { courseId, ready, course } = useCourse();
+  // Deux choix distincts : ouvrir une note du disque ne redemande rien au serveur.
   const [picked, setPicked] = useState<string | null>(null);
-  const { data, loading, error, refetch } = useApi<FolderView>(`/api/notes${picked ? `?path=${encodeURIComponent(picked)}` : ""}`);
+  const [localPath, setLocalPath] = useState<string | null>(null);
+  const { data, loading, error, refetch } = useApi<NotesResp>(`/api/notes${picked ? `?path=${encodeURIComponent(picked)}` : ""}`);
   // La dernière vue reçue reste à l'écran pendant qu'une autre note charge : l'arbre ne clignote pas.
-  const [last, setLast] = useState<FolderView | null>(null);
+  const [last, setLast] = useState<NotesResp | null>(null);
   if (data && data !== last) setLast(data);
   const view = data ?? last;
 
   // Dossier de l'ordinateur (local-first) : lu dans le navigateur, il passe devant la copie Cortex.
-  const local = useLocalFolder(view ? view.method.local_folder : error ? false : null);
+  const local = useLocalFolder(view ? view.method.local_folder : error ? false : null, courseId);
   const courseRef = useMemo(() => (course ? { code: course.code, name: course.name } : null), [course]);
-  const { read, reload } = useLocalCourse(local.state, courseRef, courseId);
+  const read = useLocalCourse(local.state, courseRef, courseId, local.recheck);
   const localFolder = read.status === "found" ? read.folder : null;
-  const localView = useMemo(() => (localFolder ? localFolderView(localFolder, picked) : null), [localFolder, picked]);
+  const keyFiles = view?.key_files;
+  // La note montrée d'office est retenue : un fichier ajouté avant elle dans la liste ne la remplace pas sous les yeux.
+  // Ce n'est pas un choix de l'étudiant : l'explorateur ne reçoit que `localPath`, donc au téléphone la liste reste devant.
+  const [localDefault, setLocalDefault] = useState<string | null>(null);
+  const localView = useMemo(
+    () => (localFolder ? localFolderView(localFolder, localPath ?? localDefault, keyFiles) : null),
+    [localFolder, localPath, localDefault, keyFiles],
+  );
+  if (localDefault === null && localView?.file) setLocalDefault(localView.file.path);
   const sources = useApi<SourcesResp>(localFolder ? "/api/sources" : null);
   const [sent, setSent] = useState<string[]>([]);
   const onCortex = useMemo(
@@ -54,7 +66,10 @@ function Dossier() {
   const localPending = (local.state.kind === "checking" && !!view?.method.local_folder)
     || (local.state.kind === "ready" && (read.status === "idle" || read.status === "reading"));
   const state = localView ? "loaded" : dossierState(ready, courseId, view);
-  const actions = { connect: () => void local.connect(), reopen: () => void local.reopen(), forget: () => void local.forget(), reload };
+  const actions = {
+    connect: (scope: FolderScope) => void local.connect(scope), link: (dir: DirHandle) => void local.link(dir),
+    reopen: () => void local.reopen(), forget: () => void local.forget(),
+  };
   // D9 : proposer de connecter le dossier suit l'accès à la méthode ; un dossier déjà connecté reste lisible.
   const bar = local.state.kind === "none" && state === "pro_locked" ? null : <LocalFolderBar state={local.state} read={read} actions={actions} />;
 
@@ -79,13 +94,13 @@ function Dossier() {
       <FolderExplorer
         notes={localView.notes}
         file={localView.file && asFolderFile(localView.file)}
-        picked={picked}
+        picked={localPath}
         loading={false}
         lastSync={null}
         exportHref={null}
         syncLocked={false}
-        onPick={setPicked}
-        onClose={() => setPicked(null)}
+        onPick={setLocalPath}
+        onClose={() => setLocalPath(null)}
         description={t("local.description")}
         status={null}
         banner={bar}

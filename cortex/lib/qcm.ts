@@ -12,6 +12,7 @@ import { COURSE_MATTER_RULE, COURSE_TERMS_RULE, absentCourseNumbers, absentCours
 import { rewriteExplanations, rewriteExplanationsOnOptions, secondLookOffCourse, verifierPassages, writeJustifications, type JustificationTarget, type OffCourseFlag } from "@/lib/qcm-evidence";
 import { bestNotionMatch, capDrops, describeExplanationIssue, duplicateOptionIndices, explanationIssues, keyNotion, keyOnlyExplanation, keyProposition, notionBase, notionCap, notionMismatch, optionHead, sameProposition, sameSourceFact, withoutRemovedOptionRefs } from "@/lib/qcm-checks";
 import { assignChapters, spreadOverChapters, variants } from "@/lib/coverage";
+import { courseExtracts, type CourseExtract } from "@/lib/course-extracts";
 import { normalize, tokenize } from "@/lib/text";
 import { courseRefImages } from "@/lib/course-vision";
 import type { ExamQuestion, StepCb } from "@/lib/exam";
@@ -961,6 +962,8 @@ export async function generateQcmBatch(
     facts?: CourseFact[];
     /** Titres de supports qui ne sont que le nom de leur fichier (lib/source-scope) : jamais une notion. */
     fileTitles?: ReadonlySet<string>;
+    /** Cours jamais préparé : le passage de chaque sujet « Extrait 3 » (lib/course-extracts), donné tel quel, jamais cherché. */
+    extracts?: CourseExtract[];
   } = {}
 ): Promise<QcmItem[]> {
   const fmt = await getFormatProfile();
@@ -998,7 +1001,9 @@ export async function generateQcmBatch(
     : `Couvre ces sujets (un QCM par sujet, dans l'ordre) :\n${topics.slice(0, n).map((t, i) => `  ${i + 1}) ${t.label}${factLine(t)}${t.method === FOCUS_METHOD || t.method === REPEAT_METHOD ? ` [${t.method}]` : t.method ? ` [${t.method.slice(0, 200)}]` : ""}${moldLine(i)}`).join("\n")}`;
   const langCode = opts.language ?? examLanguageFor(currentCourse());
   const language = languageName(langCode)[1];
-  const searched = opts.passages ?? await generatorPassages(focus ? [focus] : topics.slice(0, n).map((t) => (t.fact ? `${t.label} ${t.fact.statement}` : t.subTheme ? `${t.label} ${t.subTheme}` : t.label)));
+  const given = focus ? [] : (opts.extracts ?? []).filter((x) => topics.slice(0, n).some((t) => t.label === x.label));
+  const named = topics.slice(0, n).filter((t) => !given.some((x) => x.label === t.label));
+  const searched = opts.passages ?? [...given, ...await generatorPassages(focus ? [focus] : named.map((t) => (t.fact ? `${t.label} ${t.fact.statement}` : t.subTheme ? `${t.label} ${t.subTheme}` : t.label)))];
   // Le passage source de chaque fait en tête des extraits : la preuve de la clé est là.
   const passages = withFacts
     ? [...slotFacts.filter((f): f is CourseFact => !!f).map((f) => ({ src: `fait ${f.id}`, text: f.passage })), ...searched]
@@ -1901,12 +1906,34 @@ const vetMs = (questions: number) => QCM_STEP_MS.vetBase + QCM_STEP_MS.vetPerQue
 const reviewMs = (questions: number) => QCM_STEP_MS.reviewBase + QCM_STEP_MS.reviewPerQuestion * questions;
 const questionsIn = (group: { topics: unknown[] }[]) => group.reduce((a, bt) => a + bt.topics.length, 0);
 
+/** Passage donné à chaque question d'un cours jamais préparé : un lot de 8 reste sous ce que la recherche lui donnait (≈ 16 000). */
+const QCM_EXTRACT_CHARS = 1_800;
+
+/** Répartition d'un cours jamais préparé : un passage par question, puis ceux des ouvertes, le reste en réserve ; aucun fait à extraire. */
+function planFromExtracts(extracts: CourseExtract[], { count, openCount, focus, nFocus, needed, recent, qcmMolds }: { count: number; openCount: number; focus?: string; nFocus: number; needed: number; recent: QcmPlan["recent"]; qcmMolds: QcmPlan["qcmMolds"] }): QcmPlan {
+  const cov: QcmSlot[] = extracts.map((x) => ({ label: x.label, method: null }));
+  const qcmTopics = Array.from({ length: count }, (_, i): QcmSlot => {
+    if (i < nFocus) return { label: focus!, method: FOCUS_METHOD };
+    const k = i - nFocus;
+    return k < cov.length ? cov[k] : { ...cov[k % cov.length], method: REPEAT_METHOD };
+  });
+  const spare = cov.slice(needed + openCount);
+  return {
+    notionCount: cov.length, recent, spread: true, covAll: cov, cov, qcmTopics, qcmMolds, extracts,
+    spareTopics: spare.length ? spare : cov.map((t) => ({ ...t, method: REPEAT_METHOD })),
+  };
+}
+
 /**
  * RÉPARTITION D'UN EXAMEN QCM : sujets des QCM, moules, et réserve de notions pour remplacer une
  * question écartée. Calculée une fois par examen ; une reprise réutilise celle de son point de
  * reprise (lib/qcm-checkpoint) : recalculée, elle éviterait les questions déjà enregistrées.
  */
 async function planQcmExam({ count, openCount, focus, nFocus, needed, dna, step, language }: { count: number; openCount: number; focus?: string; nFocus: number; needed: number; dna: ExamDna | null; step: StepCb; language?: string }): Promise<QcmPlan> {
+  // 8 : l'examen 4 de HUM-285 avait cinq questions en trop sur des notions déjà posées.
+  const SPARE = 8;
+  const extracts = await courseExtracts(needed + openCount + SPARE, QCM_EXTRACT_CHARS);
+  if (extracts.length) return planFromExtracts(extracts, { count, openCount, focus, nFocus, needed, recent: await recentQuestions(), qcmMolds: sampleMolds(dna, count) });
   let covAll: CovTopic[] = await coverageTopics();
   // Notions réelles du programme, avant l'ajout des titres de supports (mode strict, plus bas).
   const notionCount = distinctNotions(covAll.map((t) => t.label));
@@ -1927,8 +1954,6 @@ async function planQcmExam({ count, openCount, focus, nFocus, needed, dna, step,
   // H — notions des examens précédents de CE cours (même utilisateur : base du tenant) reprises
   // en dernier ; quelques notions de RÉSERVE en plus, pour remplacer un doublon retiré.
   const recent = await recentQuestions();
-  // 8 : l'examen 4 de HUM-285 avait cinq questions en trop sur des notions déjà posées.
-  const SPARE = 8;
   const spread = spreadOverChapters(
     await assignChapters(covAll.map((t) => ({ ...t, weight: t.weight ?? 0 })), { fillChapters: true }).catch(() => []),
     needed + openCount + SPARE,
@@ -2104,7 +2129,9 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   /** Examen conçu par faits testables : chaque question (hors accent) teste un fait distinct. */
   const factMode = !!plan.facts?.length && qcmTopics.some((t) => !!t.fact);
   /** Titres de supports qui ne sont que le nom de leur fichier : jamais l'étiquette d'une question. */
-  const fileTitles = await fileNameTitles();
+  const fileTitles = await fileNameTitles(plan.extracts);
+  /** « Extrait 3 » ne dit rien à qui ne lit pas cet extrait : ni aux autres lots, ni aux ouvertes. */
+  const subjectsSaid = (topics: QcmSlot[]) => topics.filter((t) => !plan.extracts?.some((x) => x.label === t.label));
   /**
    * Notion du fait testable qu'une question teste (lib/qcm-facts), ou null. C'est l'étiquette
    * affichée : examen #15 (16/11, job 30), une question sur une notion précise portait l'étiquette
@@ -2128,7 +2155,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     dna,
     language: format?.language,
     withAnnales,
-    examTopics: qcmTopics.map((t) => t.label),
+    examTopics: subjectsSaid(qcmTopics).map((t) => t.label),
     previousStems: recent.map((r) => r.stem),
     studentFocus: focus,
     examples: withAnnales ? [] : await officialExamples().catch(() => []),
@@ -2141,6 +2168,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     examFacts: factMode ? qcmTopics.flatMap((t) => (t.fact ? [t.fact] : [])) : undefined,
     facts: factMode ? plan.facts : undefined,
     fileTitles,
+    extracts: plan.extracts,
   };
   step(`Architecte : ${count} QCM + ${openCount} ouverte(s)${focus ? ` (accent : « ${focus} »)` : ""}${dna ? ` · moules ADN (${dna.molds.length})` : " au format détecté"}…`, 8);
 
@@ -2234,7 +2262,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   // cours pas encore pris (ils ramènent d'autres passages). Chaque notion n'est servie qu'une fois.
   const fresh: QcmSlot[] = [
     ...spareTopics.filter((t) => t.method !== REPEAT_METHOD && !used.has(t.label)),
-    ...(await courseMaterialTitles().catch(() => [] as string[])).filter((t) => !used.has(t)).map((label) => ({ label, method: null })),
+    ...(plan.extracts ? [] : await courseMaterialTitles().catch(() => [] as string[])).filter((t) => !used.has(t)).map((label) => ({ label, method: null })),
   ];
   // Par faits : la réserve de faits, chacun donné une fois (un fait écarté ne revient pas).
   const pool: QcmSlot[] = factMode ? spareTopics : strict ? fresh.filter((t, i) => fresh.findIndex((x) => x.label === t.label) === i) : spareTopics;
@@ -2426,7 +2454,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
     // Ce que l'ouverte ne doit pas reprendre (banc rs-mixte du 17/11 : une ouverte reprenait celle
     // d'un examen précédent, et un QCM de l'examen) : les questions déjà posées, puis les sujets
     // des QCM prévus — connus dès le plan, l'ouverte n'attend pas leur rédaction.
-    const openAsked = [...recent.map((r) => r.stem), ...qcmTopics.map((t) => t.fact?.statement ?? t.label)];
+    const openAsked = [...recent.map((r) => r.stem), ...subjectsSaid(qcmTopics).map((t) => t.fact?.statement ?? t.label)];
     let pendingOpen = Array.from({ length: openCount }, (_, i) => i).filter((i) => !openBySlot.has(i));
     if (openBySlot.size) progress.done("Questions ouvertes", openBySlot.size);
     for (let round = 0; pendingOpen.length && round < 2 && !abandoned; round++) {
@@ -2439,7 +2467,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
         try {
           // Un support nommé par son fichier n'est pas une notion : le titre (concept) vient du passage.
           const material = isFileTitleLabel(t.label, fileTitles) ? ` — support entier : une notion précise de ses extraits, dont le titre (concept) est le nom, jamais celui du support` : "";
-          const r = await architectQuestion(a, `${t.label}${t.subTheme ? ` — sous-thème imposé : ${t.subTheme}` : ""}${t.method ? ` — ${t.method}` : ""}${material}`, 15, { maxRounds: light ? 0 : 1, mold: openMolds[i] ?? null, asked: openAsked, onStep: (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i) });
+          const r = await architectQuestion(a, `${t.label}${t.subTheme ? ` — sous-thème imposé : ${t.subTheme}` : ""}${t.method ? ` — ${t.method}` : ""}${material}`, 15, { maxRounds: light ? 0 : 1, mold: openMolds[i] ?? null, asked: openAsked, extract: plan.extracts?.find((x) => x.label === t.label), onStep: (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i) });
           const drafted = isFileTitleLabel(r.q.concept, fileTitles) ? { ...r.q, concept: "" } : r.q;
           const oq = keysConfirmedEnabled() && !light ? await confirmedOpen({ ...drafted, points: 15 }, (m) => step(`Ouverte ${i + 1} · ${m}`, 82 + i)) : { ...drafted, points: 15 };
           if (!oq) {

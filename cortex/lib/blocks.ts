@@ -4,6 +4,7 @@ import { nowStr, q } from "@/db/q";
 import { examSummaryLabel } from "@/lib/exam-summary";
 import { getCourse } from "@/lib/courses";
 import { COURSE_MATTER_RULE, COURSE_TERMS_RULE, evidencePassages, excerptMentionsTerm } from "@/lib/course-grounding";
+import { courseExtracts, type CourseExtract } from "@/lib/course-extracts";
 import { assignChapters, spreadOverChapters } from "@/lib/coverage";
 import type { StepCb } from "@/lib/exam";
 import { BLOCK_PART_KINDS, examLanguageFor, type BlockFormat, type BlockPartKind, type PartShape } from "@/lib/exam-format";
@@ -72,7 +73,8 @@ export type ExamBlock = { title: string; section: string | null; scenario: strin
 type BlockCtx = { system: string; previous: string[]; focus?: string; others?: string[]; fileTitles?: ReadonlySet<string> };
 
 /** Ce qu'un bloc couvre : une section de l'annale modèle, ou une notion du cours. */
-type BlockSlot = { theme: string; section: string | null; query: string[]; notions: string[] };
+/** `extract` : son passage, sur un cours jamais préparé (lib/course-extracts). */
+type BlockSlot = { theme: string; section: string | null; query: string[]; notions: string[]; extract?: CourseExtract };
 
 export type BlockPlan = { blockCount: number; partsMin: number; partsMax: number; sections: BlockFormat["sections"]; totalPoints: number | null } & PartShape;
 
@@ -293,8 +295,26 @@ function lendNotions(slots: BlockSlot[], topics: { label: string; weight?: numbe
   });
 }
 
+/** Cours jamais préparé : la section de l'annale garde son thème, sinon l'extrait est le sujet. Une réserve par section. */
+function extractSlots(plan: BlockPlan, extracts: CourseExtract[]): { slots: BlockSlot[]; spares: BlockSlot[] } {
+  const slot = (i: number): BlockSlot => {
+    const extract = extracts[i % extracts.length];
+    const s = plan.sections.length ? plan.sections[i % plan.sections.length] : null;
+    if (s) return { theme: s.description ? `${s.name} — ${s.description}` : s.name, section: s.name, query: [s.name, s.description].filter(Boolean), notions: [], extract };
+    return { theme: extract.label, section: null, query: [], notions: [], extract };
+  };
+  return {
+    slots: Array.from({ length: plan.blockCount }, (_, i) => slot(i)),
+    spares: plan.sections.length
+      ? plan.sections.slice(0, plan.blockCount).map((_, k) => ({ ...slot(k), extract: extracts[(plan.blockCount + k) % extracts.length] }))
+      : extracts.slice(plan.blockCount).map((_, k) => slot(plan.blockCount + k)),
+  };
+}
+
 /** Un bloc par section de l'annale modèle ; sans sections, la couverture des chapitres décide. Plus des réserves. */
-async function planSlots(plan: BlockPlan): Promise<{ slots: BlockSlot[]; spares: BlockSlot[] }> {
+async function planSlots(plan: BlockPlan, extracts: CourseExtract[] = []): Promise<{ slots: BlockSlot[]; spares: BlockSlot[] }> {
+  // Cours jamais préparé : un passage par question, à la place de notions qu'il n'a pas.
+  if (extracts.length) return extractSlots(plan, extracts);
   const topics = await coverageTopics().catch(() => []);
   if (plan.sections.length) {
     const slots = lendNotions(plan.sections.slice(0, plan.blockCount).map((s) => {
@@ -570,8 +590,13 @@ const BLOCKS_PHASE = "Questions composées";
 async function slotPassages(slot: BlockSlot): Promise<{ src: string; text: string }[]> {
   const rest = slot.query.filter((x) => x !== slot.section);
   const terms = rest.length ? rest : slot.query;
+  // Cours jamais préparé : l'extrait de la question. Une section décrite se cherche d'abord ; un simple nom de section ne
+  // dit pas assez ce qu'elle teste, sa recherche complète l'extrait dans le même budget.
+  if (slot.extract && !terms.length) return [slot.extract];
+  const own = slot.extract && !rest.length ? [slot.extract] : [];
   const subjects = terms.flatMap((x) => x.split(/[,;](?![^(]*\))\s*/)).map((x) => x.trim()).filter((x) => x.length >= 3);
-  return evidencePassages([...new Set([...subjects, ...slot.notions])], { perQuery: 2, cap: 900, budget: 9_000 }).catch((e) => { reportSourceFailure("block_passages", e); return []; });
+  const found = await evidencePassages([...new Set([...subjects, ...slot.notions])], { perQuery: 2, cap: 900, budget: 9_000 - (own[0]?.text.length ?? 0) }).catch((e) => { reportSourceFailure("block_passages", e); return []; });
+  return slot.extract && !found.length ? [slot.extract] : [...own, ...found];
 }
 
 async function buildBlock(slot: BlockSlot, i: number, n: number, plan: BlockPlan, ctx: BlockCtx, step: StepCb, work: PhaseProgress, firstGuidance: string | null = null): Promise<{ block: ExamBlock | null; why: string; cause: ShortfallCause }> {
@@ -713,6 +738,9 @@ export function fitToTotal(blocks: ExamBlock[], total: number | null): ExamBlock
   });
 }
 
+/** Passage donné à une question d'un cours jamais préparé, dans le budget de 9 000 caractères de slotPassages. */
+const EXTRACT_CHARS = 3_000;
+
 /** Durées des phases sans historique (lib/jobs phaseHistory sinon), mêmes noms que les lignes « ⏱ ». */
 const DEFAULT_PHASE_MS: Record<string, number> = { [BLOCKS_PHASE]: 8 * 60_000, PDF: 30_000 };
 
@@ -734,10 +762,11 @@ export async function generateBlockExam(
   const phaseMs = { ...DEFAULT_PHASE_MS, ...(opts.phaseMs ?? {}) };
   const work = new PhaseProgress(8, [[{ name: BLOCKS_PHASE, units: n, ms: phaseMs[BLOCKS_PHASE] }], [{ name: "PDF", units: 1, ms: phaseMs.PDF }]]);
   const step: StepCb = (m) => report(m, work.pct());
-  const { slots, spares } = await planSlots(plan);
+  const extracts = await courseExtracts(n + Math.max(2, Math.min(n, plan.sections.length)), EXTRACT_CHARS);
+  const { slots, spares } = await planSlots(plan, extracts);
   if (!slots.length) throw new Error("Aucune notion ni section du cours à couvrir : prépare le cours avant de générer.");
   const { counterExamplesBlock } = await import("@/lib/question-reports");
-  const ctx = { system: blockSystemPrompt(plan, n, await counterExamplesBlock().catch(() => "")), previous: await recentBlockPrompts(), focus: opts.focus, fileTitles: await fileNameTitles() };
+  const ctx = { system: blockSystemPrompt(plan, n, await counterExamplesBlock().catch(() => "")), previous: await recentBlockPrompts(), focus: opts.focus, fileTitles: await fileNameTitles(extracts) };
   step(`Architecte : ${n} questions composées (scénario + ${plan.partsMin} à ${plan.partsMax} sous-questions)${plan.sections.length ? `, une par section de l'annale modèle` : ""}…`, 8);
 
   const built = new Map<number, ExamBlock>();
@@ -745,7 +774,7 @@ export async function generateBlockExam(
   const tBlocks = Date.now();
   const slotAt = new Map<number, BlockSlot>();
   const subjectOf = (s: BlockSlot) => (s.notions.length ? `${s.theme} (notions : ${s.notions.slice(0, 2).join(", ")})` : s.theme);
-  const othersOf = (i: number) => slots.filter((_, j) => j !== i).map(subjectOf);
+  const othersOf = (i: number) => slots.filter((s, j) => j !== i && (s.section || !s.extract)).map(subjectOf);
   await runPool(slots.map((s, i) => ({ s, i })), blockConcurrency(), async ({ s, i }) => {
     const r = await buildBlock(s, i, n, plan, { ...ctx, others: othersOf(i) }, step, work);
     if (r.block) {
@@ -784,7 +813,8 @@ export async function generateBlockExam(
   step(phaseLine(BLOCKS_PHASE, Date.now() - tBlocks), 0);
 
   const lost = failed.filter((f) => !built.has(f.i)).sort((a, b) => a.i - b.i);
-  const missing = lost.map((f) => slots[f.i].section ?? slots[f.i].theme.slice(0, 80));
+  // « Extrait 3 » n'est pas un nom de question : le nombre livré dit déjà le manque.
+  const missing = lost.filter((f) => slots[f.i].section || !slots[f.i].extract).map((f) => slots[f.i].section ?? slots[f.i].theme.slice(0, 80));
   const examId = await saveBlockExam(blocks, { requested: n, missing });
   await opts.onExamReady?.(examId);
   step("Rendu du PDF (énoncé + corrigé)…", 0);

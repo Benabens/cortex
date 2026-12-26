@@ -99,7 +99,7 @@ type Session = {
   instructions: string; profile_empty: boolean; next_step: string; progress: string | null; night_task: string | null; preset: string | null;
   files: Array<{ path: string; hash: string; copied_at: string; origin: string }>; to_pull: Array<{ path: string }>; courses: Array<{ course: { id: string }; app_reads_folder: string | null }>;
 };
-type Sync = { stored: string[]; unchanged: string[]; conflicts: Array<{ path: string; kept_as: string; winner: string }>; rejected: Array<{ path: string; code: string }>; warnings: Array<{ code: string }>; to_pull: Array<{ path: string; hash: string }> };
+type Sync = { stored: string[]; unchanged: string[]; conflicts: Array<{ path: string; kept_as: string; winner: string }>; rejected: Array<{ path: string; code: string }>; warnings: Array<{ path: string; code: string; message: string }>; to_pull: Array<{ path: string; hash: string }> };
 
 test("start_session sans fiche : consigne du rôle (playbook), fiche vide → onboarding ; l'onboarding donne la tâche de nuit", async () => {
   const s = out<Session>(await call(alice, "start_session", { role: "orchestrator" }));
@@ -184,7 +184,7 @@ test("préréglage : servi à l'onboarding quand l'établissement déclaré en e
   assert.doesNotMatch(o.preset!, /^aliases:/m);
 });
 
-test("synchro légère : quand l'app lit le dossier, seuls avancement.md et journal-erreurs.md partent chez Cortex, le reste reste sur le disque", async () => {
+test("synchro légère : quand l'app lit le dossier, avancement.md et journal-erreurs.md partent chez Cortex, une note de cours reste sur le disque", async () => {
   assert.equal((await call(alice, "create_course", { name: "Statistique", code: "STAT-2" })).isError, undefined);
   const avancement = note("avancement", "## 2026-12-16 — exercises\n**Done**: série 3\n**Next**: série 4").replace("PROB-1", "STAT-2");
   const journal = note("journal-erreurs", "- ✗ E[XY] = E[X]E[Y] · ✓ seulement si indépendants · règle : vérifier l'indépendance").replace("PROB-1", "STAT-2");
@@ -197,11 +197,11 @@ test("synchro légère : quand l'app lit le dossier, seuls avancement.md et jour
     assert.equal(plain.sync_only, null, "sans lecture du dossier : toutes les notes changées partent, comme avant");
     await inCourseOf(ALICE, "STAT-2", () => recordLocalRead(3));
     const s = out<Session & { sync_only: string[] | null }>(await call(alice, "start_session", { role: "exercises", course: "STAT-2" }));
-    assert.deepEqual(s.sync_only, ["notes/avancement.md", "notes/journal-erreurs.md"]);
+    assert.deepEqual(s.sync_only, ["notes/avancement.md", "notes/journal-erreurs.md", "notes/a-revoir.md"]);
     assert.match(s.instructions, /sync_only/, "le playbook dit quoi en faire");
     const all = out<{ sync_only: string[] | null; courses: Array<{ course: { id: string }; sync_only: string[] | null }> }>(await call(alice, "start_session", { role: "orchestrator" }));
     const stat = await inCourseOf(ALICE, "STAT-2", async (c) => c.id);
-    assert.deepEqual(all.courses.find((c) => c.course.id === stat)?.sync_only, ["notes/avancement.md", "notes/journal-erreurs.md"], "dit cours par cours");
+    assert.deepEqual(all.courses.find((c) => c.course.id === stat)?.sync_only, ["notes/avancement.md", "notes/journal-erreurs.md", "notes/a-revoir.md"], "dit cours par cours");
     assert.equal(all.sync_only, null, "sans cours : rien de global");
 
     const r = out<Sync>(await call(alice, "sync_course", { course: "STAT-2", files: [
@@ -223,26 +223,27 @@ test("synchro légère : une note écrite sans fichiers locaux, rapatriée, sort
   assert.equal((await call(alice, "create_course", { name: "Analyse", code: "ANA-3" })).isError, undefined);
   const phone = note("cours", "Semaine 13 : séries entières, notes prises sur le téléphone.").replace("PROB-1", "ANA-3");
   out(await call(alice, "write_course_file", { course: "ANA-3", path: "notes/cours-s13.md", content: phone }));
-  out(await call(alice, "write_course_file", { course: "ANA-3", path: "notes/a-revoir.md", content: note("a-revoir", "- rayon : ×1").replace("PROB-1", "ANA-3") }));
+  out(await call(alice, "write_course_file", { course: "ANA-3", path: "notes/cours-s14.md", content: note("cours", "- rayon : ×1").replace("PROB-1", "ANA-3") }));
   process.env.CORTEX_LOCAL_FOLDER = "1";
   try {
     const { inCourseOf } = await import("../lib/mcp/courses");
     const { recordLocalRead } = await import("../lib/method/local-reads");
     await inCourseOf(ALICE, "ANA-3", () => recordLocalRead(2));
     const s = out<Session>(await call(alice, "start_session", { role: "lecture", course: "ANA-3" }));
-    assert.deepEqual(s.to_pull.map((f) => f.path).sort(), ["notes/a-revoir.md", "notes/cours-s13.md"]);
-    const copy = s.files.find((f) => f.path === "notes/a-revoir.md")!;
-    const edited = `${note("a-revoir", "- rayon : ×2").replace("PROB-1", "ANA-3")}`;
+    assert.deepEqual(s.to_pull.map((f) => f.path).sort(), ["notes/cours-s13.md", "notes/cours-s14.md"]);
+    const copy = s.files.find((f) => f.path === "notes/cours-s14.md")!;
+    const edited = `${note("cours", "- rayon : ×2").replace("PROB-1", "ANA-3")}`;
     const ack = out<Sync>(await call(alice, "sync_course", { course: "ANA-3", files: [
       { path: "notes/cours-s13.md", content: phone },
-      { path: "notes/a-revoir.md", content: edited, base_hash: copy.hash },
+      { path: "notes/cours-s14.md", content: edited, base_hash: copy.hash },
     ] }));
-    assert.deepEqual(ack.unchanged.sort(), ["notes/a-revoir.md", "notes/cours-s13.md"], "accusés reçus, rien de recopié");
+    assert.deepEqual(ack.unchanged.sort(), ["notes/cours-s13.md", "notes/cours-s14.md"], "accusés reçus, rien de recopié");
     assert.equal(ack.to_pull.length, 0, "plus rien à rapatrier");
-    const g = out<{ file: { content: string } }>(await call(alice, "get_course_file", { course: "ANA-3", path: "notes/a-revoir.md" }));
+    const g = out<{ file: { content: string } }>(await call(alice, "get_course_file", { course: "ANA-3", path: "notes/cours-s14.md" }));
     assert.doesNotMatch(g.file.content, /×2/, "la version retouchée en local n'est pas partie");
-    const later = out<Sync>(await call(alice, "sync_course", { course: "ANA-3", files: [{ path: "notes/a-revoir.md", content: `${edited}- Abel : ×1\n` }] }));
+    const later = out<Sync>(await call(alice, "sync_course", { course: "ANA-3", files: [{ path: "notes/cours-s14.md", content: `${edited}- Abel : ×1\n` }] }));
     assert.deepEqual(later.rejected.map((p) => p.code), ["local_only"], "rapatriée, elle redevient une note locale comme les autres");
+    assert.equal(later.rejected[0]?.path, "notes/cours-s14.md");
   } finally {
     delete process.env.CORTEX_LOCAL_FOLDER;
   }
@@ -330,7 +331,7 @@ test("conflit où la copie est la plus récente : elle garde le chemin, la versi
   assert.deepEqual(c.to_pull.map((f) => f.path).filter((p) => p.startsWith("notes/infos-cours")).sort(), ["notes/infos-cours.conflit-" + keptAs.slice(-13, -3) + ".md", "notes/infos-cours.md"].sort());
 });
 
-test("refus fichier par fichier : chemin hors du dossier, PDF, binaire, en-tête absent ou incomplet (l'en-tête à poser est dans le message)", async () => {
+test("refus fichier par fichier : chemin hors du dossier, PDF, binaire ; un en-tête absent ou invalide ne refuse plus (valeur déduite, avertissement si invalide)", async () => {
   const r = out<Sync & { rejected: Array<{ message: string }> }>(await call(alice, "sync_course", { course: "PROB-1", files: [
     { path: "../secret.md", content: "x" },
     { path: "series/serie9.pdf", content: "%PDF-1.4" },
@@ -340,11 +341,10 @@ test("refus fichier par fichier : chemin hors du dossier, PDF, binaire, en-tête
     { path: "fiches/bayes-v3.md", content: "---\nmatiere: PROB-1\ntype: fiche\nsemaine: la troisième\nmaj: 2026-12-01\n---\n\n# Bayes\n" },
     { path: "notes/ce-qui-tombe.md", content: note("fiche", "- Bayes à chaque examen") },
   ] }));
-  assert.deepEqual(r.rejected.map((p) => p.code), ["path_invalid", "not_markdown", "binary", "path_invalid", "header_missing", "header_invalid"]);
-  assert.match(r.rejected[4].message, /\n---\nmatiere: .+\ntype: fiche\nsemaine: .+\nmaj: .+\n---/, "l'en-tête à poser, au type du dossier");
-  assert.match(r.rejected[5].message, /semaine/);
-  assert.deepEqual(r.stored, ["notes/ce-qui-tombe.md"], "un type inhabituel pour l'emplacement n'empêche pas la copie");
-  assert.deepEqual(r.warnings.map((w) => w.code), ["header_invalid"]);
+  assert.deepEqual(r.rejected.map((p) => p.code), ["path_invalid", "not_markdown", "binary", "path_invalid"]);
+  assert.deepEqual(r.stored, ["fiches/bayes-v2.md", "fiches/bayes-v3.md", "notes/ce-qui-tombe.md"], "en-tête absent ou invalide : copié, type du dossier");
+  assert.deepEqual(r.warnings.map((w) => [w.path, w.code]), [["fiches/bayes-v3.md", "header_invalid"], ["notes/ce-qui-tombe.md", "header_invalid"]]);
+  assert.match(r.warnings[0].message, /semaine/);
   const big = "a".repeat(120 * 1024);
   assert.equal(errorCode(await call(alice, "sync_course", { course: "PROB-1", files: [
     { path: "fiches/a.md", content: big }, { path: "fiches/b.md", content: big },
@@ -421,6 +421,17 @@ test("listes bornées : la liste des notes vient par pages, start_session ne don
   assert.deepEqual([s.files.length, s.files_total], [60, 140]);
 });
 
+test("méthode du rôle donnée une seule fois dans le texte : en clair avant les données, pas recopiée dans le bloc de données", async () => {
+  const r = await call(alice, "start_session", { role: "orchestrator" });
+  const s = out<Session>(r);
+  const text = r.content?.[0]?.text ?? "";
+  const firstLine = s.instructions.split("\n").find((l) => l.trim().length > 20)!;
+  assert.equal(text.split(firstLine).length, 2, "la méthode n'apparaît qu'une fois dans le texte");
+  const data = JSON.parse(text.slice(text.indexOf("<cortex_data>") + "<cortex_data>".length, text.lastIndexOf("</cortex_data>"))) as { instructions: string };
+  assert.match(data.instructions, /above/, "le bloc de données renvoie au texte au-dessus");
+  assert.ok(s.instructions.length > 1000, "structuredContent garde la méthode entière");
+});
+
 test("D9 : avec la facturation, la méthode est réservée à Pro ; lire sa fiche et ses notes reste permis ; METHOD_FOR_ALL l'ouvre", async () => {
   process.env.BILLING_ENABLED = "1";
   try {
@@ -473,6 +484,28 @@ test("sync_course : un journal d'erreurs non vide dont Cortex ne lit aucune règ
   assert.ok(!ok.warnings.some((x) => x.code === "error_log_unreadable"));
   const empty = out<Sync>(await call(alice, "sync_course", { course: "PROB-1", files: [{ path: "notes/journal-erreurs.md", content: note("journal-erreurs", "# Journal d'erreurs\n\n(vide pour l'instant)") }] }));
   assert.ok(!empty.warnings.some((x) => x.code === "error_log_unreadable"), "un journal encore vide ne déclenche rien");
+});
+
+test("sync_course tolérant (chantier sync-format) : sous-dossier libre, README.md de annales/ typé readme, fichier sans en-tête (type, matière, maj déduits)", async () => {
+  const r = out<Sync & { rejected: unknown[] }>(await call(alice, "sync_course", { course: "PROB-1", files: [
+    { path: "entrainement-asm/README.md", content: "# Entraînement assembleur\n" },
+    { path: "entrainement-asm/exo1.md", content: "# Exo 1\n", mtime: "2026-11-20T09:00:00Z" },
+    { path: "annales/README.md", content: note("readme", "# Annales") },
+    { path: "series/README.md", content: note("readme", "# Séries") },
+    { path: "notes/cours-s05.md", content: "# Semaine 5\n", mtime: "2026-12-02T08:00:00Z" },
+  ] }));
+  assert.deepEqual(r.rejected, []);
+  assert.deepEqual(r.warnings, [], "aucun avertissement : ni « type attendu annale », ni en-tête absent");
+  assert.equal(r.stored.length, 5);
+  const view = out<{ files: Array<{ path: string; type: string; semaine: number | null; maj: string }> }>(await call(alice, "get_course_file", { course: "PROB-1" }));
+  const byPath = new Map(view.files.map((f) => [f.path, f]));
+  assert.deepEqual(
+    ["entrainement-asm/README.md", "entrainement-asm/exo1.md", "annales/README.md", "series/README.md", "notes/cours-s05.md"].map((p) => byPath.get(p)?.type),
+    ["readme", "autre", "readme", "readme", "cours"],
+  );
+  assert.equal(byPath.get("entrainement-asm/exo1.md")?.maj, "2026-11-20", "maj = date de modification envoyée");
+  assert.equal(byPath.get("notes/cours-s05.md")?.maj, "2026-12-02");
+  assert.equal(byPath.get("notes/cours-s05.md")?.semaine, null);
 });
 
 test("en-tête : « semaine » absent, vide ou « - » est accepté (pas de semaine) ; le premier sync ne refuse plus les notes (test d'installation du 14/12)", async () => {

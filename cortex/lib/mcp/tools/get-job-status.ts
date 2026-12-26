@@ -15,6 +15,7 @@ import { courseLabel } from "../courses";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
 import { defineTool, READ_ONLY_HINTS, ToolError } from "../tool";
 import { verifyLabelsHidden } from "@/lib/verif-switches";
+import { resolveKeyNote } from "@/lib/method/key-notes";
 
 const jobOut = z.object({
   job_id: z.number(),
@@ -62,7 +63,8 @@ const output = z.object({
     })).describe("Grading rubric applied criterion by criterion."),
     correct_solution: z.string().describe("Empty while solution_withheld is true."),
     solution_withheld: z.boolean().optional().describe("Exercise of a sheet: the official solution stays on Cortex until reveal_solution."),
-    journal_entry: z.string().nullable().optional().describe("Exercise of a sheet, answer not fully correct: a line ready for notes/journal-erreurs.md."),
+    journal_entry: z.string().nullable().optional().describe("Exercise of a sheet, answer not fully correct: a line ready for the student's error log (journal_path)."),
+    journal_path: z.string().nullable().optional().describe("With journal_entry: the error log to add it to, relative to the course folder (notes/journal-erreurs.md, or the student's own file named in the profile)."),
   }).nullable().optional().describe("Present when a grading job (check_answer) is done."),
   active: jobOut.nullable().describe("Without job_id: the generation currently running, if any."),
   recent: z.array(jobOut).describe("Without job_id: the latest generations."),
@@ -271,7 +273,10 @@ export default defineTool({
         feedback: clip(r.feedback, 4000),
         criteria: r.criteria.slice(0, 5).map((k) => ({ ...k, label: clip(k.label, 300), justification: clip(k.justification, 800) })),
         correct_solution: clip(r.correct_solution, 6000),
-        ...(r.solution_withheld !== undefined ? { solution_withheld: r.solution_withheld, journal_entry: r.journal_entry ?? null } : {}),
+        ...(r.solution_withheld !== undefined ? {
+          solution_withheld: r.solution_withheld, journal_entry: r.journal_entry ?? null,
+          journal_path: r.journal_entry ? (await resolveKeyNote("error_log")).path : null,
+        } : {}),
       } : null;
       return { ...base, job: { ...jobView(job, ctx.appOrigin, c.id), remaining }, exam, drill, check };
     });

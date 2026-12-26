@@ -7,7 +7,8 @@ import { test } from "node:test";
 import { classifyFile } from "../lib/import-folder";
 import { pickEnonces } from "../lib/exam-index";
 import { inferExamMeta } from "../lib/sources";
-import { examKind as examKindOf, examPaperKind } from "../lib/exam-names";
+import { examKind as examKindOf, examPaperKind, examYear, isSolutionName } from "../lib/exam-names";
+import { isExerciseSheet } from "../lib/method/exercises";
 
 test("les annales nommées hors « final/midterm + année » sont reconnues, en plusieurs langues", () => {
   const cases: [string, "final" | "midterm", number | null][] = [
@@ -73,6 +74,47 @@ test("relecture : ni des notes « preliminary », ni un dossier qui contient « 
   assert.deepEqual(pickEnonces(titled([["extract-page-193.html", "Midterm Exam - Course Website", 2024], ["Midterm2_2024.pdf", "Midterm 2", 2024]])).map((r) => r.path), ["Midterm2_2024.pdf"]);
   // Deux partiels numérotés : l'extrait sans numéro reste à part (on ne sait pas lequel il est).
   assert.equal(pickEnonces(titled([["page.html", "Midterm", 2024], ["m1-2024.pdf", "Midterm 1", 2024], ["m2-2024.pdf", "Midterm 2", 2024]])).length, 3);
+});
+
+test("noms collés en casse chameau : « OrgaMachinesMidterm2024 » est un partiel, « ArchiFinal2023 » un final (dossier CompArch, 21/12)", () => {
+  const cases: [string, "final" | "midterm" | null][] = [
+    ["OrgaMachinesMidterm2024.pdf", "midterm"],
+    ["ArchiFinal2023.pdf", "final"],
+    ["ExamenFinal.pdf", "final"],
+    ["MidtermSolutions2022.pdf", "midterm"],
+    ["annales/OrgaMachinesMidterm2024.pdf", "midterm"],
+    ["series/OrgaMachinesFinal2024.pdf", "final"],
+    ["CS200Midterm23.pdf", "midterm"],
+    ["ML2024FinalExam.pdf", "final"],
+    ["XMidterm2024Solutions.pdf", "midterm"],
+    // pas de nouveau faux positif
+    ["FinalProject2024.pdf", null],
+    ["ProjetFinal2024.pdf", null],
+    ["PreliminaryNotes.pdf", null],
+    ["ExampleSheet3.pdf", null],
+    ["Semifinals2023.pdf", null],
+    ["CoursExamples.pdf", null],
+  ];
+  for (const [name, kind] of cases) assert.equal(examKindOf(name), kind, name);
+  // Année : la coupe ne change rien.
+  assert.equal(examYear("OrgaMachinesMidterm2024.pdf"), 2024);
+  assert.equal(examYear("CS200Midterm23.pdf"), null, "« 23 » collé à un mot n'est pas une année courte de semestre");
+});
+
+test("camel-case : un énoncé et son corrigé collés se rejoignent, y compris sans année ; le numéro est lu", () => {
+  const rows = (paths: [string, number | null][]) => paths.map(([p, year]) => ({ path: `refs/${p}`, title: p.replace(/\.pdf$/, ""), year }));
+  assert.deepEqual(pickEnonces(rows([["XMidterm2024.pdf", 2024], ["XMidterm2024Solutions.pdf", 2024]])).map((r) => r.path), ["refs/XMidterm2024.pdf"]);
+  assert.deepEqual(pickEnonces(rows([["FinalExam.pdf", null], ["FinalExamSolutions.pdf", null]])).map((r) => r.path), ["refs/FinalExam.pdf"]);
+  assert.equal(pickEnonces(rows([["ArchiMidterm1.pdf", 2024], ["ArchiMidterm2.pdf", 2024]])).length, 2);
+  assert.equal(isSolutionName("MidtermSolutions2022.pdf"), true);
+});
+
+test("noms tout en majuscules ou tout en minuscules : inchangés", () => {
+  assert.equal(examKindOf("MIDTERM2024.pdf"), "midterm");
+  assert.equal(examKindOf("midterm2024.pdf"), "midterm");
+  assert.equal(examKindOf("archifinal2023.pdf"), null);
+  assert.equal(examKindOf("ARCHIFINAL2023.pdf"), null);
+  assert.equal(examKindOf("orgamachinesmidterm2024.pdf"), null);
 });
 
 test("mi-semestre et équivalents : un partiel, dans le classement, l'enregistrement et l'index (21/12)", () => {
@@ -183,5 +225,32 @@ test("mi-semestre : « Mid Semester Exam », « Mid term », « mi-session », �
     assert.equal(examPaperKind(name), "midterm", `examPaperKind ${name}`);
     assert.deepEqual(classifyFile(name), { bucket: "refs", type: "midterm", year }, `classifyFile ${name}`);
     assert.equal(inferExamMeta(name).kind, "midterm", `inferExamMeta ${name}`);
+  }
+});
+
+test("casse chameau ET tirets Unicode dans le même nom (fusion de #98 et #114) (« MidTerm–2024 », « OrgaMachinesMid–Term2024 »)", () => {
+  // « OrgaMachinesMid–Term2024 » a besoin des deux : sans camelSplit « mid » est collé à « machines », sans les tirets « mid–term » n'est pas lu.
+  const cases: [string, "final" | "midterm", number][] = [
+    ["MidTerm–2024.pdf", "midterm", 2024],
+    ["OrgaMachinesMid–Term2024.pdf", "midterm", 2024],
+    ["ArchiFinal—2023.pdf", "final", 2023],
+  ];
+  for (const [name, kind, year] of cases) {
+    assert.equal(examKindOf(name), kind, `examKind ${name}`);
+    assert.equal(examPaperKind(name), kind, `examPaperKind ${name}`);
+    assert.equal(examYear(name), year, `examYear ${name}`);
+    assert.deepEqual(classifyFile(name), { bucket: "refs", type: kind, year }, `classifyFile ${name}`);
+    assert.equal(inferExamMeta(name).kind, kind, `inferExamMeta ${name}`);
+  }
+});
+
+test("« code + année » rangé en série reste une annale avec un tiret Unicode ou en majuscules (#118 avec #98 et #114)", () => {
+  const STATEMENTS = "Exercice 1 : énoncé.\nExercice 2 : autre énoncé.";
+  const EXAM = `Examen final – Physique générale\nDurée : 3 heures\n${STATEMENTS}`;
+  for (const title of ["phys-201a-2016", "PHYS-201a–2016"]) {
+    const doc = (type = "serie") => ({ type, title, path: `series/${title}.pdf` });
+    assert.equal(isExerciseSheet(doc(), EXAM), false, `${title} (en-tête d'examen)`);
+    assert.equal(isExerciseSheet(doc("exercise"), STATEMENTS), false, `${title} (sans en-tête)`);
+    assert.equal(isExerciseSheet(doc(), `Série 5 – Mécanique\n${STATEMENTS}`), true, `${title} (en-tête de série)`);
   }
 });

@@ -18,7 +18,7 @@ const DIR = path.join(process.cwd(), "lib", "method", "playbook");
 const files = fs.readdirSync(DIR).filter((f) => f.endsWith(".md"));
 
 /** Identifiants snake_case du playbook qui ne sont pas des outils (champs de sortie, noms de fichiers). */
-const NOT_TOOLS = new Set(["night_task", "to_pull", "base_hash", "next_offset", "upload_url", "confirmation_token", "cortex_course", "genere_par", "journal_entry", "error_log", "what_comes_up", "onboarding_steps_done", "error_log_unreadable", "not_supported", "app_reads_folder", "sync_only", "local_only"]);
+const NOT_TOOLS = new Set(["night_task", "to_pull", "base_hash", "next_offset", "upload_url", "confirmation_token", "cortex_course", "genere_par", "journal_entry", "error_log", "what_comes_up", "onboarding_steps_done", "error_log_unreadable", "not_supported", "app_reads_folder", "sync_only", "local_only", "key_files", "key_note_guessed", "journal_path", "to_review", "local_folder", "to_send", "parts_plan"]);
 
 test("chaque rôle a le contenu minimal de la spec, et le compte rendu standard est commun", () => {
   for (const role of ROLES) {
@@ -174,12 +174,14 @@ test("règles communes (test d'installation du 14/12) : outil d'édition du clie
   assert.match(common, /in the student's language[^.]*(labels|headings)/i);
 });
 
-test("en-tête YAML : common.md l'exige pour chaque .md synchronisé, README.md compris, comme sync_course (rejeu du 15/12 : README refusé au premier sync)", async () => {
+test("en-tête YAML : common.md le dit facultatif (type déduit du chemin, README.md compris), comme sync_course", async () => {
   const common = fs.readFileSync(path.join(DIR, "common.md"), "utf8");
-  const rule = common.split("\n").find((l) => /starts with a YAML header/.test(l)) ?? "";
-  assert.match(rule, /README\.md/, rule);
-  assert.doesNotMatch(rule, /Every `\.md` in `notes\/`/, "pas seulement notes/");
-  const { checkNote } = await import("../lib/method/note-format");
+  const rule = common.split("\n").find((l) => /YAML header/.test(l) && /optional/i.test(l)) ?? "";
+  assert.ok(rule, "common.md dit que l'en-tête est facultatif");
+  assert.match(common, /README\.md/);
+  const types = (common.match(/^type: (.+)$/m)?.[1] ?? "").split("|").map((t) => t.trim());
+  const { NOTE_TYPES, checkNote } = await import("../lib/method/note-format");
+  for (const t of NOTE_TYPES.filter((x) => x !== "conflit")) assert.ok(types.includes(t), `common.md liste le type ${t}`);
   const readme = checkNote("README.md", "# MATH-199\n\nCarte du dossier");
-  assert.equal("problem" in readme && readme.problem.code, "header_missing", "le serveur l'exige bien pour README.md");
+  assert.ok(!("problem" in readme) && readme.header.type === "readme", "le serveur accepte README.md sans en-tête");
 });

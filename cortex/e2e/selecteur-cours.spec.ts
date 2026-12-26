@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { APP_TIME_ZONE } from "../lib/i18n/messages";
 import { expectNoHorizontalScroll, loginPersona } from "./helpers";
 
 /**
@@ -7,7 +8,9 @@ import { expectNoHorizontalScroll, loginPersona } from "./helpers";
  * défile, archiver se fait d'un geste et s'annule, un archivé se réactive sur place, tout marche au clavier.
  * Cours fictifs, un compte neuf par test.
  */
-const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+// Date de calendrier à Zurich, comme `daysToFinal` : en UTC, entre minuit et 1 h, « dans 12 j » devenait « 11 j ».
+const zurichDay = new Intl.DateTimeFormat("en-CA", { timeZone: APP_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+const day = (n: number) => zurichDay.format(new Date(Date.now() + n * 86_400_000));
 
 const COURSES = [
   { name: "Chimie des couleurs", code: "CH-110" },

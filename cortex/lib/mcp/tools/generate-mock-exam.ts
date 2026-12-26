@@ -43,7 +43,7 @@ export default defineTool({
     "format sets the type for THIS exam only (mcq = multiple-choice questions only) and takes precedence over the course's format, which is only the default. " +
     "chapter (from the course plan, e.g. \"3\") or focus adds an emphasis on a THEME, never a format (\"20 MCQ\" in focus does not make a multiple-choice exam): " +
     "1-2 questions target it, the rest keeps the exam's balance. " +
-    "target adds the student's own themes as that emphasis: error_log (the costliest rules of notes/journal-erreurs.md) or what_comes_up (the traps of notes/ce-qui-tombe.md), as synced to Cortex. " +
+    "target adds the student's own themes as that emphasis: error_log (the costliest rules of the student's error log: notes/journal-erreurs.md, or their own file named in the profile) or what_comes_up (the traps of notes/ce-qui-tombe.md), as synced to Cortex. " +
     paidCall("generation") +
     // Job 17 (14/11/2026, HUM-285) : 20 QCM ont pris 35 min, hors de l'ancienne annonce (10-20) —
     // élargie plutôt que resserrée tant qu'un examen chargé (beaucoup de questions, doublons à

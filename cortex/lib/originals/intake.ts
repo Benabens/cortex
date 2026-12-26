@@ -7,7 +7,7 @@ import { coursePaths, getCourse } from "@/lib/courses";
 import { log } from "@/lib/metrics";
 import { purgePdfPages } from "@/lib/page-cache";
 import { originalsPolicy, type OriginalsHome } from "@/lib/originals/policy";
-import { forgetOriginal, isIndexed, localOriginal, localOriginals, markLocal, recordTransit, type OriginalOrigin } from "@/lib/originals/registry";
+import { forgetOriginal, isIndexed, localOriginal, localOriginals, markCurrent, markLocal, recordTransit, type OriginalOrigin } from "@/lib/originals/registry";
 import { storage } from "@/lib/storage";
 import { refusal, type Refusal } from "@/lib/i18n/user-error";
 
@@ -20,8 +20,9 @@ import { refusal, type Refusal } from "@/lib/i18n/user-error";
  *  - un support (cours, série, notes, annale Word/HTML/texte) dès que l'ingestion a lu son texte ;
  *  - une annale PDF à la fin de la préparation du cours, qui lit ses pages en image (format,
  *    index exercice par exercice) ;
- *  - dans tous les cas FREE_TRANSIT_HOURS heures après son arrivée au plus (défaut 24 ; 0 = dès
- *    la lecture du texte, annales comprises), par le balayage de lib/originals/retention.
+ *  - FREE_TRANSIT_HOURS heures après son arrivée au plus (défaut 24 ; 0 = dès la lecture du texte,
+ *    annales comprises), par le balayage de lib/originals/retention. Seule exception : un lot de
+ *    `cortex push` qui attend encore son indexation (48 h au plus, lib/push/batch).
  * Un compte devenu Premium pendant le transit : l'original part au cloud au lieu d'être supprimé.
  * Les cours historiques (contenu du dépôt) ne sont jamais concernés.
  */
@@ -132,6 +133,28 @@ export async function storeOriginal(
 }
 
 /**
+ * Nouvelle version d'un support, à la même place (`cortex push` d'un fichier modifié) : dans le cloud ou
+ * en transit selon le compte, comme un dépôt. L'index de l'ancienne version vaut jusqu'à la prochaine
+ * ingestion ; ses images de pages partent tout de suite.
+ */
+export async function replaceOriginal(courseId: string, coursePath: string, data: Buffer, meta: { originalName: string; rel?: string | null }): Promise<OriginalsHome> {
+  const abs = absoluteOf(courseId, coursePath);
+  if (!abs) throw new Error(`chemin hors du cours : ${coursePath}`);
+  const home = await originalsHomeFor(courseId);
+  if (home === "local") {
+    // Une copie d'un ancien Premium peut être dans le seau : elle part, la nouvelle version n'y va pas.
+    await storage().remove(abs);
+    await storage().put(abs, data, { localOnly: true });
+    await recordTransit({ path: coursePath, name: meta.originalName, rel: meta.rel ?? null, sha256: sha256(data), size: data.length, origin: "upload" }, true);
+  } else {
+    await storage().put(abs, data);
+    await forgetOriginal(coursePath);
+  }
+  if (coursePath.startsWith("refs/")) purgePdfPages(courseId, path.basename(abs));
+  return home;
+}
+
+/**
  * Pièce jointe d'un exercice (photo de copie, capture d'une faiblesse) : rangée comme avant pour un
  * compte Premium ; pour un gratuit, en transit, le temps que le modèle la lise, puis supprimée par
  * le balayage (FREE_TRANSIT_HOURS). Cours historique (celui du propriétaire) : comme avant.
@@ -184,13 +207,13 @@ export async function discardOriginal(courseId: string, abs: string): Promise<vo
 
 /**
  * Originaux arrivés en transit pendant une ingestion qui ne les a pas lus (arrivés depuis `since`,
- * absents de `read` et du corpus) : une ingestion de plus les lira, sinon ils partiraient sans index.
+ * absents de `read` et du corpus, ou remplacés pendant la lecture) : une ingestion de plus les lira, sinon
+ * ils partiraient sans index.
  */
 export async function pendingTransit(since: string, read: Set<string> = new Set()): Promise<number> {
-  const rows = (await localOriginals("transit")).filter((r) => r.arrivedAt >= since && !read.has(r.path));
-  if (!rows.length) return 0;
+  const rows = (await localOriginals("transit")).filter((r) => r.arrivedAt >= since && (r.stale || !read.has(r.path)));
   let n = 0;
-  for (const r of rows) if (!(await isIndexed(r.path))) n++;
+  for (const r of rows) if (r.stale || !(await isIndexed(r.path))) n++;
   return n;
 }
 
@@ -201,8 +224,11 @@ export async function pendingTransit(since: string, read: Set<string> = new Set(
  *  - `expiry`  : ceux arrivés depuis plus de FREE_TRANSIT_HOURS.
  * Indexé → supprimé du serveur, gardé au registre (`local`) ; jamais indexé → supprimé et oublié
  * (il ne comptait nulle part). Compte devenu Premium : l'original part au cloud.
+ * Une nouvelle version dont l'index est encore l'ancien (`stale`) ne part qu'une fois lue : l'ingestion doit
+ * avoir commencé après son écriture. `readFrom` (ms) : début de cette lecture, par défaut celui du process
+ * (scripts/ingest.ts en est un à part) ; un appelant qui lit dans le serveur le donne.
  */
-export async function settleOriginals(opts: { after: "ingest" | "prepare" | "expiry"; paths?: Iterable<string>; now?: string }): Promise<{ purged: number; promoted: number; dropped: number }> {
+export async function settleOriginals(opts: { after: "ingest" | "prepare" | "expiry"; paths?: Iterable<string>; now?: string; readFrom?: number }): Promise<{ purged: number; promoted: number; dropped: number }> {
   const out = { purged: 0, promoted: 0, dropped: 0 };
   const transit = await localOriginals("transit");
   if (!transit.length) return out;
@@ -234,6 +260,15 @@ export async function settleOriginals(opts: { after: "ingest" | "prepare" | "exp
       continue;
     }
     if (opts.after === "expiry" && !expired) continue;
+    let stale = row.stale;
+    if (stale && opts.after === "ingest" && wanted) {
+      const file = await storage().stat(abs);
+      if (file && file.mtimeMs < (opts.readFrom ?? performance.timeOrigin)) {
+        await markCurrent(row.path);
+        stale = false;
+      }
+    }
+    if (stale && opts.after !== "expiry") continue;
     if (opts.after === "ingest" && needsPages(row.path) && !expired) continue;
     const indexed = await isIndexed(row.path);
     // Arrivé pendant le job, pas encore lu (seule une ingestion qui l'a lu peut le déclarer illisible) :
@@ -244,6 +279,7 @@ export async function settleOriginals(opts: { after: "ingest" | "prepare" | "exp
     if (row.path.startsWith("refs/")) purgePdfPages(courseId, path.basename(abs));
     if (indexed) {
       await markLocal(row.path);
+      if (stale) log("warn", "originals.dropped_unindexed", { course: courseId, path: row.path, after: opts.after, stale });
       out.purged++;
     } else {
       await forgetOriginal(row.path);

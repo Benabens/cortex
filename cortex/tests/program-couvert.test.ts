@@ -70,7 +70,7 @@ test("un seul polycopié : découpé à ses en-têtes de chapitre, le dernier ch
   ].join("\n");
   const chapters = splitChapters(poly);
   assert.equal(chapters.length, 7, "sept chapitres, une mention « chapitre 2 » plus loin ne coupe rien");
-  assert.match(chapters[0].text, /^Analyse — polycopié/, "la page de titre va au premier chapitre");
+  assert.match(chapters[0].text, /^Chapitre 1 — /, "la page de titre n'est dans aucun chapitre : le chapitre 1 commence à son en-tête");
   assert.deepEqual(splitChapters("Chapitre 2 — seul\nChapitre 3"), [], "une numérotation qui ne part pas de 1 n'est pas un plan");
 
   const { text, shown } = readSupports([{ sid: 1, title: "Polycopié", text: poly, solution: false }], "chapter", 4000);

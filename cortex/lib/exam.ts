@@ -21,7 +21,7 @@ import { verifyAndHarden, type VerifyReport } from "@/lib/verify";
 import fs from "node:fs";
 import path from "node:path";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
-import { excludedSourceIds } from "@/lib/source-scope";
+import { excludedSourceIds, withoutExtractLabel } from "@/lib/source-scope";
 import { examSummaryLabel } from "@/lib/exam-summary";
 import { currentLocale } from "@/lib/i18n/current";
 import { examKindLabel } from "@/lib/exam-template";
@@ -690,7 +690,7 @@ const BATCH_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-export function buildBatchPrompt(ctx: Ctx, slots: { category: string; points: number; brief: string; mold?: string | null }[]): string {
+export function buildBatchPrompt(ctx: Ctx, slots: Slot[]): string {
   const p = profile();
   // calibrage de difficulté (cs-202) : menu de pièges réels + style prof + distribution.
   const diff = currentCourse() === DEFAULT_COURSE ? difficultyBlockForExam() : "";
@@ -710,6 +710,7 @@ export function buildBatchPrompt(ctx: Ctx, slots: { category: string; points: nu
     DATA_RULE,
     ``,
     dataBlock(`MATIÈRE (extraits du corpus, pour ancrer le contenu)`, [
+      ...new Set(slots.flatMap((s) => (s.matter ? [s.matter] : []))),
       ...ctx.style.slice(0, 6),
       ...ctx.exercises.slice(0, 5),
     ]),
@@ -752,7 +753,7 @@ async function generateBatch(ctx: Ctx, slots: Slot[], opts: { retryTruncated?: b
   // réaligne catégorie/points sur les slots imposés
   // Accolades fermées en markdown réparées AVANT la vérification (lib/tex-closers) : sinon un
   // exercice juste est jugé faux pour son LaTeX et régénéré en entier.
-  return qs.slice(0, slots.length).map((q, i) => repairExerciseClosers({ ...q, category: slots[i].category, points: slots[i].points }));
+  return qs.slice(0, slots.length).map((q, i) => repairExerciseClosers({ ...q, category: slots[i].category, points: slots[i].points, ...(slots[i].matter ? { concept: withoutExtractLabel(q.concept ?? "") || slots[i].category } : {}) }));
 }
 
 /**
@@ -837,7 +838,8 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
       const brief = architect
         ? focus
         : /THÈME : « [^»]*»[^.]*\./.test(slots[j].brief) ? slots[j].brief.replace(/THÈME : « [^»]*»[^.]*\./, accent) : `${slots[j].brief} ${accent}`;
-      slots[j] = { ...(slots[j] as any), brief, archetypeId: undefined };
+      // Le passage du sujet remplacé part avec lui.
+      slots[j] = { ...(slots[j] as any), brief, archetypeId: undefined, matter: undefined };
     }
     step(`Accent demandé : « ${focus} », ${nFocus} exercice(s) ciblé(s)`, 5);
   }

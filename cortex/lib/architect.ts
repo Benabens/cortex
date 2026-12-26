@@ -22,7 +22,7 @@ import { examsDir } from "@/lib/paths";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
+import { DATA_RULE, dataBlock, sanitizeCorpus, type CorpusItem } from "@/lib/prompt-safety";
 import { repairExerciseClosers } from "@/lib/tex-closers";
 import { selfContainedLines } from "@/lib/self-contained";
 
@@ -219,7 +219,7 @@ async function designRules(a: Archetype, asked?: string[]): Promise<(string | nu
 
 /** P0+P1 — étudier la vraie page la plus dure + concevoir le piège (avant de rédiger).
  *  Persona du cours + MOULE imposé (ADN) : le piège se conçoit DANS le moule. */
-async function designTrap(a: Archetype, target: string, refImage: string | null, step: StepCb, image?: string | null, note?: string | null, statement?: string | null, mold?: MoldKind | null, asked?: string[]): Promise<DesignBrief> {
+async function designTrap(a: Archetype, target: string, refImage: string | null, step: StepCb, image?: string | null, note?: string | null, statement?: string | null, mold?: MoldKind | null, asked?: string[], extract?: CorpusItem): Promise<DesignBrief> {
   const imgBlock = derivedSourceBlock({ image, note, statement });
   const rules = await designRules(a, asked); // async — awaité AVANT le template (sinon "[object Promise]" dans le prompt)
   const prompt = [
@@ -229,6 +229,7 @@ async function designTrap(a: Archetype, target: string, refImage: string | null,
     ``,
     `Type : ${a.concept} (archétype « ${a.id} », catégorie ${a.category}). Sujet ciblé : « ${target} ».`,
     mold ? `MOULE IMPOSÉ : ${mold} — ${MOLD_DEFS[mold]}. Conçois le piège DANS ce moule (le format de la question doit être celui du moule).` : ``,
+    ...(extract ? [DATA_RULE, dataBlock(`COURS`, [extract])] : []),
     ...rules,
     ``,
     `NE RÉDIGE PAS encore la question. CONÇOIS-LA : choisis UN piège précis, le cas-limite qui le déclenche, la chaîne de raisonnement de l'étudiant fort, les NOMBRES NON RONDS, la grille de réponse, et la réponse erronée du pattern-matcher (ce qui discrimine). Plan des sous-questions en escalier.`,
@@ -406,23 +407,24 @@ export async function architectQuestion(
   a: Archetype,
   target: string,
   pts: number,
-  opts: { onStep?: StepCb; maxRounds?: number; image?: string | null; note?: string | null; statement?: string | null; mold?: MoldKind | null; asked?: string[] } = {}
+  opts: { onStep?: StepCb; maxRounds?: number; image?: string | null; note?: string | null; statement?: string | null; mold?: MoldKind | null; asked?: string[]; /** Le passage à travailler, sur un cours jamais préparé (lib/course-extracts) : il remplace ceux de la recherche. */ extract?: CorpusItem } = {}
 ): Promise<{ q: ExamQuestion; auditLog: Audit[] }> {
   const step = opts.onStep ?? (() => {});
   // Génération seule (CORTEX_GEN_MODE=light) : UN appel Opus conçoit et rédige, sans audit ensuite.
   const light = genLightEnabled();
   const maxRounds = light ? 0 : opts.maxRounds ?? 2;
-  const { image, note, statement, mold, asked } = opts;
+  const { image, note, statement, mold, asked, extract } = opts;
   const p = profile();
   const refImage = p.refImageFor(a.category, target || a.concept);
-  const ctx = await gatherTargetedContext(target || a.concept);
+  const found = await gatherTargetedContext(target || a.concept);
+  const ctx = extract ? { ...found, course: [{ src: extract.src, text: extract.text ?? "" }] } : found;
   // figures : DATA-DRIVEN — activées seulement si l'ADN détecté du cours en contient.
   const dna = await getExamDna().catch(() => null);
   const withFigures = (dna?.figures.kinds.length ?? 0) > 0;
 
   step(`P0, étude : archétype « ${a.id} » (${a.category}), vraie page ${refImage ?? "—"}${mold ? ` · moule ${mold}` : ""}`, 12);
   // P1 — concevoir le piège (en s'appuyant sur l'image / la consigne si fournie) ; génération seule : dans l'appel de rédaction
-  const design = light ? null : await designTrap(a, target, refImage, step, image, note, statement, mold, asked);
+  const design = light ? null : await designTrap(a, target, refImage, step, image, note, statement, mold, asked, extract);
   // P2 — rédiger (avec le contexte corpus pour ancrer le contenu)
   let q = await writeFromDesign(a, target, pts, design, ctx, refImage, step, image, note, statement, mold, withFigures, asked);
 

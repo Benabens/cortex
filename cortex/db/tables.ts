@@ -380,6 +380,32 @@ export const TABLES: TableSpec[] = [
       { name: "state", type: "text", nn: true, def: "'transit'" },
       { name: "arrived_at", type: "text", def: now },
       { name: "purged_at", type: "text" },
+      // 1 : l'index du cours vient d'une version précédente de ce fichier (lib/originals/registry).
+      { name: "stale", type: "int", def: 0 },
+    ],
+  },
+  {
+    // Empreintes des originaux gardés par Cortex sans être au registre `local_originals` (Premium) :
+    // calculées une fois par lib/originals/digests, valables tant que taille et date n'ont pas changé.
+    name: "source_digests",
+    cols: [
+      { name: "path", type: "text", pk: true },
+      { name: "sha256", type: "text", nn: true },
+      { name: "size", type: "int", nn: true },
+      { name: "mtime", type: "text", nn: true },
+    ],
+  },
+  {
+    // Ce que `cortex push` a rangé dans ce cours (lib/push/store) : chemin sur l'ordinateur → fichier du
+    // cours et son empreinte. C'est ce qui permet de remplacer une version, et elle seule.
+    name: "push_files",
+    cols: [
+      { name: "rel", type: "text", pk: true },
+      { name: "path", type: "text", nn: true },
+      { name: "sha256", type: "text", nn: true },
+      { name: "size", type: "int", nn: true },
+      { name: "category", type: "text" },
+      { name: "updated_at", type: "text", def: now },
     ],
   },
   {
@@ -529,6 +555,8 @@ export const TABLES: TableSpec[] = [
       { name: "type", type: "text", nn: true },
       { name: "matiere", type: "text", nn: true, def: "''" },
       { name: "semaine", type: "int" },
+      // Partie ou chapitre du cours (« 2b », lib/method/parts) : colonne ajoutée à la lecture (ensureColumns), nulle pour les notes d'avant.
+      { name: "partie", type: "text" },
       { name: "maj", type: "text", nn: true, def: "''" },
       { name: "hash", type: "text", nn: true },
       { name: "bytes", type: "int", nn: true },

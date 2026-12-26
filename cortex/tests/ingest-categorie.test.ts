@@ -64,6 +64,38 @@ test("sans dossier de catégorie, le même classifieur que l'import : un projet 
   ]);
 });
 
+test("annales au nom collé (« OrgaMachinesMidterm2024.pdf ») : reconnues par l'ingestion, comptées midterm / final", async () => {
+  const c = await newCourse("Orvelle noms collés");
+  const put = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(c.contentRoot, rel)), { recursive: true });
+    fs.writeFileSync(path.join(c.contentRoot, rel), textPdf(text));
+  };
+  put("series/OrgaMachinesMidterm2024.pdf", "Midterm 2024, exercice 1");
+  put("series/OrgaMachinesFinal2024.pdf", "Final 2024, exercice 1");
+  put("misc/ArchiMidterm2023.pdf", "Midterm 2023, exercice 1");
+  put("misc/ArchiFinal2023.pdf", "Final 2023, exercice 1");
+  put("misc/FinalProject2024.pdf", "Consignes du projet");
+  const r = ingest(c.id);
+  assert.equal(r.status, 0, r.output);
+  const { runWithCourse } = await import("../db/client");
+  const { q } = await import("../db/q");
+  const rows = await runWithCourse(c.id, () => q.all<{ path: string; type: string; year: number | null }>(`SELECT path, type, year FROM sources ORDER BY path`));
+  assert.deepEqual(rows.map((x) => [x.path, x.type, x.year]), [
+    ["misc/ArchiFinal2023.pdf", "final", 2023],
+    ["misc/ArchiMidterm2023.pdf", "midterm", 2023],
+    ["misc/FinalProject2024.pdf", "exercise", null],
+    // Rangés dans series/ par l'étudiant : le dossier de catégorie décide (règle existante, voir le premier test),
+    // quel que soit le nom. Ce n'est pas la cause des noms collés ; voir la PR.
+    ["series/OrgaMachinesFinal2024.pdf", "serie", null],
+    ["series/OrgaMachinesMidterm2024.pdf", "serie", null],
+  ]);
+  // Le même classement à l'import d'un dossier (classifyFile) : refs/midterm, refs/final, sans dépendre de series/.
+  const { classifyFile } = await import("../lib/import-folder");
+  assert.deepEqual(classifyFile("OrgaMachinesMidterm2024.pdf"), { bucket: "refs", type: "midterm", year: 2024 });
+  assert.deepEqual(classifyFile("series/OrgaMachinesFinal2024.pdf"), { bucket: "refs", type: "final", year: 2024 });
+  assert.equal((await runWithCourse(c.id, async () => (await import("../lib/sources")).pastExamCount())), 2);
+});
+
 test("annales « mi-semestre » : l'ingestion les type midterm (année lue), « semestre » et « intranet » restent des exercices", async () => {
   const c = await newCourse("Orvelle mi-semestre");
   fs.mkdirSync(path.join(c.contentRoot, "misc"), { recursive: true });

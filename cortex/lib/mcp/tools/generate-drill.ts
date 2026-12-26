@@ -45,7 +45,7 @@ export default defineTool({
   title: "Generate a practice question",
   description:
     "Generates ONE exam-style practice question on a concept, in the style of the course's real exams, with five progressive hints and a worked solution. " +
-    "Without a concept, it targets the costliest rule of the student's error log (notes/journal-erreurs.md), then the most serious weak point, then a trap from notes/ce-qui-tombe.md; target picks one of these notes. " +
+    "Without a concept, it targets the costliest rule of the student's error log (notes/journal-erreurs.md, or the student's own file named in the profile, e.g. faiblesses.md; free text is read too), then the most serious weak point, then a trap from notes/ce-qui-tombe.md; target picks one of these notes. " +
     paidCall("assistance") +
     " After confirmation, the question is written in the background (usually 1-3 minutes): read it with get_job_status and the returned job_id.",
   kind: "generate",
@@ -54,7 +54,7 @@ export default defineTool({
   input: z.object({
     course: courseArg,
     concept: z.string().min(1).max(FIELD_LIMITS.concept).optional().describe("Concept to practise, e.g. \"diagonalisation\". Defaults to the costliest rule of the error log, then the most serious weak point."),
-    target: z.enum(TARGET_SOURCES).optional().describe("Without a concept: error_log (the costliest rule of notes/journal-erreurs.md) or what_comes_up (a trap from notes/ce-qui-tombe.md), as synced to Cortex."),
+    target: z.enum(TARGET_SOURCES).optional().describe("Without a concept: error_log (the costliest rule of the student's error log) or what_comes_up (a trap from notes/ce-qui-tombe.md), as synced to Cortex."),
     confirmation_token: confirmationTokenArg,
   }),
   output,

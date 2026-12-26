@@ -102,7 +102,8 @@ test("outils payants : le devis et le jeton sont décrits comme le comportement 
 });
 
 test("la consigne de demander l'accord reste dans les instructions du serveur", async () => {
-  const { SERVER_INSTRUCTIONS } = await import("../lib/mcp/server");
+  const { serverInstructions } = await import("../lib/mcp/server");
+  const SERVER_INSTRUCTIONS = serverInstructions(true);
   assert.match(SERVER_INSTRUCTIONS, /wait for their explicit yes/);
   assert.match(SERVER_INSTRUCTIONS, /Never confirm on their behalf/);
   assert.match(SERVER_INSTRUCTIONS, /format_required/);

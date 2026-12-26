@@ -840,13 +840,14 @@ test("C × banque d'exercices (MATH-232, 02/12) : le titre d'une question n'est 
   const { runWithCourse } = await import("../db/client");
   const { generateBlockExam, getBlockExam } = await import("../lib/blocks");
   const plan = { blockCount: 1, partsMin: 3, partsMax: 3, sections: [], totalPoints: null };
-  for (const [title, expected] of [["Exercises", ""], ["Reinforcing feedback loops", "Reinforcing feedback loops"]]) {
+  for (const [title, expected] of [["Exercises", ""], ["Extrait 1", ""], ["Reinforcing feedback loops", "Reinforcing feedback loops"]]) {
     const id = await bankCourse();
-    script = { "Exercises": [{ ...block("E", [scq("E"), short("E"), code("[1, 2]")]), title }] };
+    script = { "Extrait 1": [{ ...block("E", [scq("E"), short("E"), code("[1, 2]")]), title }] };
     prompts.length = 0;
     const r = await runWithCourse(id, () => generateBlockExam(plan, {}));
     assert.equal(r.count, 1);
-    assert.match(prompts[0], /^THÈME : Exercises — support entier : .*jamais celui du support/m);
+    assert.match(prompts[0], /^THÈME : Extrait 1 — support entier : .*jamais celui du support/m);
+    assert.match(prompts[0], /a ranking fed by engagement narrows the feed/, "le passage du support est donné");
     const exam = (await runWithCourse(id, () => getBlockExam(r.id, true)))!;
     assert.equal(exam.blocks[0].title, expected, `titre recopié du concepteur : ${title}`);
   }

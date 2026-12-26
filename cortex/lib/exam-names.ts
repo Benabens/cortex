@@ -6,9 +6,20 @@
  * (audit ingestion du 16/11/2026). Module pur, sans dépendance serveur.
  */
 
-/** Minuscules sans accents, « _ » comme séparateur : « Prüfung_WS23 » → « prufung-ws23 ». */
+/**
+ * Limite de mots en casse chameau, posée AVANT la mise en minuscules : minuscule puis majuscule
+ * (« OrgaMachinesMidterm »), sigle puis mot (« CSMidterm »), chiffre puis mot (« 2024FinalExam »).
+ * Elle sépare comme « - » : « OrgaMachinesMidterm2024 » → « orga-machines-midterm2024 ». Un nom tout en
+ * majuscules ou tout en minuscules n'a aucune limite de ce genre et reste tel quel.
+ */
+const camelSplit = (s: string) => s.replace(/(\p{Ll})(\p{Lu})/gu, "$1-$2").replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, "$1-$2").replace(/(\d)(\p{Lu}\p{Ll})/gu, "$1-$2");
+
+/**
+ * Minuscules sans accents ; « _ », tirets typographiques (« – », « — », « − ») et limites de mots en casse
+ * chameau comme séparateurs : « Prüfung_WS23 » → « prufung-ws23 », « MidTerm–2024 » → « mid-term-2024 ».
+ */
 const norm = (s: string) =>
-  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[\u2010-\u2015\u2212]/g, "-").replace(/_/g, "-");
+  camelSplit(s.normalize("NFD").replace(/\p{M}/gu, "")).toLowerCase().replace(/[\u2010-\u2015\u2212]/g, "-").replace(/_/g, "-");
 
 /** Un mot entier, mais collé à un chiffre accepté (« exam1 », « Final2023 »). */
 const word = (alternatives: string) => new RegExp(`(?<![a-z])(?:${alternatives})(?![a-z])`);
@@ -48,7 +59,8 @@ function hasMidterm(name: string, folder = false): boolean {
 const FINAL = word("finals?");
 /** Une annale sans année reste reconnue sur ces mots (« exam1 ») ; « final » seul exige une année. */
 const STRONG = word("exams?|examens?|examinations?|klausur(?:en)?|pr(?:u|ue)fung(?:en)?|esam[ei]|tentamens?|past-?papers?");
-const NOT_AN_EXAM = /(?<![a-z])final-?(?:project|report|review|presentation|thesis|essay|version|draft)/;
+// « Projet final » : le projet de fin de cours (« ProjetFinal2024 »), pas l'examen final.
+const NOT_AN_EXAM = /(?<![a-z])(?:final-?(?:project|report|review|presentation|thesis|essay|version|draft)|projets?-?final)/;
 /** Dossier d'annales : « Exams/2022.pdf ». */
 const EXAM_FOLDER = word("exams?|examens?|annales?|past-?papers?|klausuren|pr(?:u|ue)fungen|esami|tentamens|finals|midterms");
 

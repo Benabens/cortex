@@ -4,6 +4,8 @@ import { demoReadable } from "@/lib/demo-paths";
 import { MCP_CARD_PATHS, MCP_ICON_PATHS } from "@/lib/mcp/identity";
 import { legacyHostRedirect } from "@/lib/public-url";
 import { apiError } from "@/lib/i18n/api-error";
+import { PUSH_CLI_PATH } from "@/lib/push/config";
+import { pushError } from "@/lib/push/error";
 import { localeCookie } from "@/lib/i18n/locale";
 import { isToolPath, toolLocale, withLocaleCookie } from "@/lib/exam-topics/locale";
 import { NextResponse } from "next/server";
@@ -24,22 +26,30 @@ import type { NextRequest } from "next/server";
 
 const AUTH_ON = process.env.AUTH_ENABLED === "1";
 
+/** `cortex push` (lib/push) : quelques appels par fichier, une centaine de fichiers d'un coup. Son compteur
+ *  est à part et plus large ; il n'entame pas celui de l'app, et réciproquement. */
+const PUSH_PREFIX = "/api/push/";
+const PUSH_RATE_FACTOR = 5;
+
 // /verify-request et /signout : atteintes AVANT ou PENDANT la perte de session (lien
 // magique envoyé, déconnexion en cours) — jamais de session à ce moment-là.
 const PUBLIC_PREFIXES = ["/api/auth", "/api/e2e-llm", "/login", "/verify-request", "/signout", "/api/health", "/api/relais", "/api/ph/", "/api/metrics", "/api/billing/webhook", "/api/ops/railway-webhook", "/_next", "/favicon", "/brand/",
   // Outil gratuit sans compte (lib/exam-topics) : page, résultats partageables et son API.
   "/whats-on-my-exam", "/api/exam-topics",
   // Dépôt par ticket à usage unique (lib/method/upload) : le secret du chemin est l'autorisation.
-  "/api/upload/"];
+  "/api/upload/",
+  // Commande `cortex push` (lib/push) : chaque route vérifie elle-même son jeton personnel (Bearer).
+  PUSH_PREFIX];
 
 /** Icônes et manifest (fichiers de métadonnées Next) : lus SANS session par
  *  l'onglet et l'écran d'accueil. Égalité stricte : un préfixe « /icon » ouvrirait
  *  tout futur chemin qui commence ainsi. Les PNG du manifest sont sous
  *  public/brand/ ; l'image de partage est sous /login (déjà public). */
+// PUSH_CLI_PATH : la commande `cortex` à télécharger, sans secret (app/cli/cortex).
 // /robots.txt doit être lisible SANS session : redirigé vers /login, il n'atteindrait
 // jamais les moteurs et l'app resterait crawlable (cf. app/robots.ts, lib/seo).
 const ADMIN_PATHS = ["/admin", "/api/admin"];
-const PUBLIC_FILES = new Set(["/api/ph", "/icon.svg", "/apple-icon.png", "/manifest.webmanifest", "/robots.txt", ...MCP_ICON_PATHS]);
+const PUBLIC_FILES = new Set(["/api/ph", "/icon.svg", "/apple-icon.png", "/manifest.webmanifest", "/robots.txt", PUSH_CLI_PATH, ...MCP_ICON_PATHS]);
 
 /**
  * CONNECTEUR MCP (docs/MCP.md) : un client MCP n'a pas de cookie de session. Le
@@ -99,9 +109,11 @@ function proxyRateCap(): number | null {
 }
 
 function rateLimited(req: NextRequest): boolean {
-  const cap = proxyRateCap();
-  if (cap === null) return false;
-  const ip = clientIp(req.headers);
+  const base = proxyRateCap();
+  if (base === null) return false;
+  const push = req.nextUrl.pathname.startsWith(PUSH_PREFIX);
+  const cap = push ? base * PUSH_RATE_FACTOR : base;
+  const ip = `${push ? "push:" : ""}${clientIp(req.headers)}`;
   const now = Date.now();
   const b = rlBuckets.get(ip);
   if (!b || now >= b.resetAt) {
@@ -177,7 +189,7 @@ export default function proxy(req: NextRequest) {
   const authBody = authBodyLimit({ method: req.method, pathname, headers: req.headers });
   if (authBody) return apiError(req, authBody, authBody.status);
   if (!RL_EXEMPT.some((p) => pathname.startsWith(p)) && rateLimited(req)) {
-    return apiError(req, "rate_limited", 429);
+    return pathname.startsWith(PUSH_PREFIX) ? pushError(req, { code: "rate_limited" }, 429) : apiError(req, "rate_limited", 429);
   }
   if (isToolPath(pathname)) return toolPassThrough(req);
   return AUTH_ON ? guarded(req) : passThrough(req);

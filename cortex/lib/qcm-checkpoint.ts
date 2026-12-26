@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { CourseExtract } from "@/lib/course-extracts";
 import type { ExamQuestion } from "@/lib/exam";
 import type { MoldKind } from "@/lib/molds";
 import type { CovTopic, QcmItem, QcmSlot } from "@/lib/qcm";
@@ -47,6 +48,8 @@ export type QcmPlan = {
   facts?: CourseFact[];
   /** Faits déjà posés aux examens précédents du cours, au moment du plan. */
   askedFacts?: string[];
+  /** Cours jamais préparé : les passages qui tiennent lieu de sujets (lib/course-extracts). */
+  extracts?: CourseExtract[];
 };
 
 export type QcmBatchState = { topics: QcmSlot[]; molds: (MoldKind | null)[]; guidance?: string };

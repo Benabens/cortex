@@ -5,6 +5,7 @@ import { SOURCE_CATEGORIES, SourceError, addTextSource, addUrlSource } from "@/l
 import { trackLoopsEvent } from "@/lib/loops";
 import { errorText } from "@/lib/i18n/user-error";
 import { indexNewMaterial, indexingNote } from "@/lib/method/upload";
+import { pushEnabled } from "@/lib/push/config";
 import { courseArg, courseRef, courseRefOf } from "../schemas";
 import { ToolError, codeForStatus, defineTool } from "../tool";
 
@@ -23,13 +24,16 @@ const output = z.object({
 export default defineTool({
   name: "add_course_source",
   title: "Add a course material",
-  description:
-    "Adds one material to a course, from a public https URL (PDF, web page or plain text, 30 MB max; redirects are not followed, so the URL must be the final one), " +
-    "from pasted text, or from a file of the conversation when the client passes one (file). For a file behind the student's login, use request_upload instead. Free; the file counts toward the account's storage quota. category says what the material is: past_exam (an exam from a previous year; " +
+  get description() {
+    return "Adds one material to a course, from a public https URL (PDF, web page or plain text, 30 MB max; redirects are not followed, so the URL must be the final one), " +
+    "from pasted text, or from a file of the conversation when the client passes one (file). " +
+    (pushEnabled() ? "For PDFs on the student's own computer, the cortex push command sends them directly. " : "") +
+    "For a file behind the student's login, use request_upload instead. Free; the file counts toward the account's storage quota. category says what the material is: past_exam (an exam from a previous year; " +
     "Cortex learns the exam format from it), lecture, exercises, notes, sample_questions (official example questions published by the teacher, whose style is imitated " +
     "when there are no past exams) or exam_info (exam instructions such as a syllabus or course page, e.g. \"MCQ, 45 min\"); when omitted, it is guessed from the file name. " +
     "Its text is indexed right away, at no cost, so search and the exercise tools can read it; prepare_course then analyses the whole course. On a free account, Cortex keeps only the material's text index, " +
-    "not the file (Premium keeps originals in the cloud).",
+    "not the file (Premium keeps originals in the cloud).";
+  },
   kind: "write",
   // Ajout pur (jamais d'écrasement : « -2 », « -3 »…) ; lit une URL hors de Cortex.
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },

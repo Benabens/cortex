@@ -1,5 +1,6 @@
 import * as z from "zod/v4";
 import { recordJudgedAttempt } from "@/lib/method/exercises";
+import { resolveKeyNote } from "@/lib/method/key-notes";
 import { getProfile, studentToday } from "@/lib/method/profile";
 import { courseArg, courseRef, courseRefOf, exerciseArg, sheetArg, sheetRef } from "../schemas";
 import { defineTool, ToolError } from "../tool";
@@ -13,7 +14,8 @@ const output = z.object({
   exercise: z.number(),
   verdict: z.enum(VERDICTS),
   attempts: z.number().describe("Attempts recorded for this exercise so far, this one included."),
-  journal_entry: z.string().nullable().describe("For a mistake: the complete line, rule included, to add to notes/journal-erreurs.md."),
+  journal_entry: z.string().nullable().describe("For a mistake: the complete line, rule included, to add to the student's error log (journal_path)."),
+  journal_path: z.string().nullable().describe("For a mistake: the error log to add journal_entry to, relative to the course folder: notes/journal-erreurs.md, or the student's own file (student profile courses.<id>.files.error_log, or guessed from its name)."),
 });
 
 /**
@@ -53,10 +55,11 @@ export default defineTool({
     return ctx.inCourse(args.course, async (c) => {
       const r = await recordJudgedAttempt(args.sheet, args.exercise, { verdict: args.verdict, mistake: args.mistake, rule: args.rule }, day)
         .catch((e) => { throw methodToolError(e); });
-      return { course: courseRefOf(c), sheet: r.sheet, exercise: r.n, verdict: args.verdict, attempts: r.attempts, journal_entry: r.journal_entry };
+      const journalPath = r.journal_entry ? (await resolveKeyNote("error_log")).path : null;
+      return { course: courseRefOf(c), sheet: r.sheet, exercise: r.n, verdict: args.verdict, attempts: r.attempts, journal_entry: r.journal_entry, journal_path: journalPath };
     });
   },
   summarize: (o) =>
     `Attempt recorded for exercise ${o.exercise} of “${o.sheet.title}”: ${o.verdict}.` +
-    (o.journal_entry ? " Add journal_entry to notes/journal-erreurs.md, then sync_course." : ""),
+    (o.journal_entry ? ` Add journal_entry to ${o.journal_path ?? "the error log"}, then sync_course.` : ""),
 });

@@ -16,12 +16,12 @@ export default defineTool({
   title: "Update the student profile",
   description:
     "Records fields of the student profile, a few at a time. Each change gives the field key, its value (null deletes it) and its provenance: " +
-    "declared (said by the student), deduced (inferred, e.g. from a timetable; not certain) or confirmed (inferred, then confirmed by the student). " +
+    "declared (said by the student), deduced (inferred, e.g. from a timetable; not sure) or confirmed (inferred, then confirmed by the student). " +
     "A deduction never overwrites a declared or confirmed value: those fields come back in kept. The valid changes are applied; each invalid " +
     `one comes back in rejected with its reason. Up to ${MAX_CHANGES} changes per call. Keys: ` +
     Object.entries(PROFILE_KEYS).map(([s, k]) => `${s}.{${k.join(",")}}`).join(" ") +
-    ` courses.COURSE.{${COURSE_KEYS.join(",")}} where COURSE is a short lowercase id of the course (letters, digits, dashes); ` +
-    `courses.COURSE.status is ${COURSE_STATUS_LIST} (audit: followed without exam; completed: the exam is behind, with its final_grade); ` +
+    ` courses.COURSE.{${COURSE_KEYS.join(",")}} where COURSE is a short lowercase id of the course; ` +
+    `courses.COURSE.status is ${COURSE_STATUS_LIST} (audit: followed without exam; completed: exam behind, with final_grade); ` +
     "courses.COURSE.cortex_course links the course to a Cortex course: give its id or its code (list_courses), it is stored as the id; " +
     "unknown when the Cortex course does not exist yet. Once linked, courses.COURSE.exam.date (YYYY-MM-DD) and exam.format are stored on the " +
     "Cortex course itself, the single source the app and update_course also change. " +

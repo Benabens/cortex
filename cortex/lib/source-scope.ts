@@ -105,9 +105,16 @@ export function isFileNameTitle(title: string, sourcePath: string): boolean {
 /**
  * Titres (forme de `fileKey`) des sources du cours courant qui ne sont que le nom de leur fichier,
  * moins les notions analysées du cours : « Regression.pdf » n'écarte pas la notion « Regression ».
- * Base illisible → aucun (l'étiquette reste celle d'avant).
+ * Base illisible → aucun (l'étiquette reste celle d'avant). `extracts` : les sujets « Extrait 3 » d'un cours jamais
+ * préparé (lib/course-extracts), qui ne sont pas plus des notions.
  */
-export async function fileNameTitles(): Promise<Set<string>> {
+export async function fileNameTitles(extracts: { label: string }[] = []): Promise<Set<string>> {
+  const titles = await sourceFileTitles();
+  for (const x of extracts) titles.add(fileKey(x.label));
+  return titles;
+}
+
+async function sourceFileTitles(): Promise<Set<string>> {
   try {
     const rows = await q.all<{ title: string | null; path: string | null }>(`SELECT title, path FROM sources`);
     const titles = new Set(rows.filter((r) => isFileNameTitle(r.title ?? "", r.path ?? "")).map((r) => fileKey(r.title ?? "")));
@@ -121,7 +128,12 @@ export async function fileNameTitles(): Promise<Set<string>> {
 }
 
 /** `label` est-il le titre-nom-de-fichier d'un support (cf. fileNameTitles) ? */
-export const isFileTitleLabel = (label: string | null | undefined, titles: ReadonlySet<string>): boolean => !!label && titles.has(fileKey(label));
+export const isFileTitleLabel = (label: string | null | undefined, titles: ReadonlySet<string>): boolean =>
+  !!label && (titles.has(fileKey(label)) || (titles.has(fileKey("Extrait 1")) && EXTRACT_LABEL.test(label)));
+
+/** Un sujet interne « Extrait 3 » recopié par le modèle, traduit ou suivi d'un nom (« Excerpt 3 — Caches »). */
+const EXTRACT_LABEL = /^\s*(?:extrait|excerpt|extract|auszug|estratto|extracto)\s*(?:n[°o]\s*)?\d+\s*(?:[—–:.·-]\s*)?/i;
+export const withoutExtractLabel = (title: string): string => title.replace(EXTRACT_LABEL, "").trim();
 
 /**
  * Titre et début du premier item de chaque source (ou des sources `ids`). Le début est coupé ICI,
