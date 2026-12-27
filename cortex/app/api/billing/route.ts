@@ -8,6 +8,7 @@ import { dailyIngestLimit, usedIngestsToday } from "@/lib/billing/reserve";
 import { accountInvoices } from "@/lib/billing/invoices";
 import { listOffers } from "@/lib/billing/offers";
 import { hasEntitlement } from "@/lib/billing/entitlements";
+import { accountPasses, defaultExamDate, passBalanceCenti } from "@/lib/billing/exam-pass";
 import { contactEmail } from "@/lib/contact";
 import { legalEnglishUrl, legalLinks, purchasesAllowed, type PurchasesAllowed, stripeConfigured as stripeReady, termsState } from "@/lib/legal";
 import { MiB, storageQuotaBytesFor } from "@/lib/storage-quota";
@@ -25,8 +26,8 @@ async function storageQuotaMb(): Promise<number | null> {
 }
 
 /**
- * Solde et abonnement pour la page « Abonnement & crédits » : les deux poches
- * (achetés / abonnement du mois), l'état de l'abonnement (en règle, en cours de
+ * Solde et abonnement pour la page « Abonnement & crédits » : les trois poches
+ * (achetés / abonnement du mois / pass examens daté), l'état de l'abonnement (en règle, en cours de
  * renouvellement, impayé, suspendu), la date de recharge, l'historique et les
  * offres avec leur prix Stripe. Tout est exprimé en CRÉDITS (le ledger compte
  * en centièmes). Sans facturation : structure identique, valeurs nulles.
@@ -39,6 +40,8 @@ export async function GET(req: NextRequest) {
   const subCenti = on ? await subscriptionCreditsCenti() : 0;
   const purchasedCenti = on ? await purchasedBalanceCenti() : 0;
   const now = nowStr();
+  // Pass examens : crédits datés, comptés dans le solde tant que leur fenêtre court (lib/billing/exam-pass).
+  const passCenti = on ? await passBalanceCenti(currentUser(), now) : 0;
   const standing = standingOf(sub, now);
   const live = standing === "live";
   const terms = await termsState(currentUser());
@@ -50,8 +53,10 @@ export async function GET(req: NextRequest) {
     legalEnglish: legalEnglishUrl(),
     contact: contactEmail(),
     terms,
-    balance: on ? fromCenti(purchasedCenti + subCenti) : null,
+    balance: on ? fromCenti(purchasedCenti + subCenti + passCenti) : null,
     purchased: on ? fromCenti(purchasedCenti) : null,
+    // Les pass du compte (à venir, en cours, finis) et la date d'examen proposée pour un nouveau pass.
+    pass: on ? { credits: fromCenti(passCenti), passes: await accountPasses(currentUser(), now), defaultExamDate: await defaultExamDate(currentUser(), now) } : null,
     subscription: on && sub
       ? {
           status: sub.status,
@@ -83,6 +88,7 @@ export async function GET(req: NextRequest) {
           ...t,
           delta: fromCenti(Number(t.delta)),
           subAmount: fromCenti(Number((t as { sub_amount?: number }).sub_amount ?? 0)),
+          passAmount: fromCenti(Number((t as { pass_amount?: number }).pass_amount ?? 0)),
         }))
       : [],
     payments: on ? await accountInvoices(currentUser()) : [],

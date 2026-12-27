@@ -189,8 +189,15 @@ export async function writeAccountExport(userId: string, dir: string, budget: Bu
   write("cours.json", courses);
 
   const transactions = await authAll(
-    `SELECT ${DELTA_CENTI} AS delta_centi, reason, ref, sub_amount AS sub_amount_centi, created_at FROM credit_transactions WHERE user_id = ? ORDER BY id`, userId,
+    `SELECT ${DELTA_CENTI} AS delta_centi, reason, ref, sub_amount AS sub_amount_centi, pass_amount AS pass_amount_centi, created_at FROM credit_transactions WHERE user_id = ? ORDER BY id`, userId,
   );
+  // Pass examens : crédits datés, leur fenêtre et ce que chaque génération y a pris.
+  const examPasses = await authAll(
+    `SELECT session_id, payment_intent, granted_centi, remaining_centi, reversed_centi, exam_date, starts_at, ends_at, created_at FROM exam_passes WHERE user_id = ? ORDER BY created_at`, userId,
+  ).catch(() => []);
+  const examPassSpends = await authAll(
+    `SELECT s.ref, s.session_id, s.amount_centi, s.restored_centi, s.debt_back_centi, s.offered_back_centi, s.created_at FROM exam_pass_spends s JOIN exam_passes p ON p.session_id = s.session_id WHERE p.user_id = ? ORDER BY s.created_at`, userId,
+  ).catch(() => []);
   const purchases = await authAll(`SELECT session_id, payment_intent, credits_centi, created_at FROM stripe_purchases WHERE user_id = ? ORDER BY created_at`, userId).catch(() => []);
   const invoices = await authAll(`SELECT invoice_id, subscription_id, granted_centi, period_end, created_at FROM stripe_invoices WHERE user_id = ? ORDER BY created_at`, userId).catch(() => []);
   const payments = await authAll(
@@ -199,7 +206,7 @@ export async function writeAccountExport(userId: string, dir: string, budget: Bu
   const usage = await authGet<{ calls: number | string; cost_usd: number | string | null }>(
     `SELECT count(*) calls, coalesce(sum(cost_usd), 0) cost_usd FROM llm_usage WHERE user_id = ?`, userId,
   ).catch(() => undefined);
-  write("credits.json", { unit: "centi (1 crédit = 100)", transactions, purchases, invoices, payments, usage: { calls: Number(usage?.calls ?? 0), costUsd: Number(usage?.cost_usd ?? 0) } });
+  write("credits.json", { unit: "centi (1 crédit = 100)", transactions, purchases, invoices, payments, examPasses, examPassSpends, usage: { calls: Number(usage?.calls ?? 0), costUsd: Number(usage?.cost_usd ?? 0) } });
 
   const reports = await authAll(`SELECT course, exam_id, kind, item_id, reason, comment, stem, status, refunded_centi, created_at FROM question_reports WHERE user_id = ? ORDER BY id`, userId).catch(() => []);
   write("signalements.json", reports);
@@ -214,6 +221,21 @@ export async function writeAccountExport(userId: string, dir: string, budget: Bu
     try { d = JSON.parse(a.detail_json) ?? {}; } catch { /* détail illisible : l'action et la date restent */ }
     return { action: a.action, credits: typeof d.credits === "number" ? d.credits : null, reason: typeof d.reason === "string" ? d.reason : null, created_at: a.created_at };
   }));
+
+  // Relances (lib/relances) : ses choix, les mails partis et les décisions prises à son sujet.
+  const relancePrefs = await authGet(
+    `SELECT reminders_off_at, tips_off_at, offers_optin, offers_optin_at, offers_off_at, timezone, paused_at, bounced_at, complained_at, updated_at FROM relance_prefs WHERE user_id = ?`, userId,
+  ).catch(() => undefined);
+  const relanceSends = await authAll(
+    `SELECT rule, status, sent_at, delivered_at, clicked_at, bounced_at, complained_at, detail_json FROM relance_sends WHERE user_id = ? ORDER BY claimed_at`, userId,
+  ).catch(() => []);
+  const relanceDecisions = await authAll(
+    `SELECT rule, status, reason, planned_at, decided_at FROM relance_decisions WHERE user_id = ? ORDER BY decided_at`, userId,
+  ).catch(() => []);
+  const relanceCheckouts = await authAll(
+    `SELECT started_at, expired_at FROM relance_checkout_expired WHERE user_id = ? ORDER BY started_at`, userId,
+  ).catch(() => []);
+  write("relances.json", { preferences: relancePrefs ?? null, mails: relanceSends, decisions: relanceDecisions, interruptedCheckouts: relanceCheckouts });
 
   const readers = await tenantReaders(userId);
   const courseIds = readers.map((r) => r.course);

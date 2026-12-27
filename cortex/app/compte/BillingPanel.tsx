@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { actionOf, isRefundLine } from "@/lib/billing/ledger-action";
 import { watchPageRestore } from "@/lib/ux/bfcache";
 import { ExternalLink, RotateCw, WifiOff } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { StatusLine } from "@/components/ui/Notice";
-import { ProgressBar, Skeleton } from "@/components/ui/primitives";
+import { Input, ProgressBar, Skeleton } from "@/components/ui/primitives";
 import type { Standing } from "@/lib/billing/subscription-windows";
 import { cn } from "@/lib/ux/cn";
 import { useLocale, useTranslations } from "use-intl/react";
@@ -14,30 +15,33 @@ import { translator } from "@/lib/i18n/translate";
 import { useFmt } from "@/lib/i18n/use-fmt";
 import { fmt } from "@/lib/i18n/format";
 import type { AccountPayment } from "@/lib/billing/invoices";
+import { passWindow, validExamDate } from "@/lib/billing/pass-window";
 import { body, checkBox, checkRow, defRow, figure, groupTitle, note, section, sectionFrame, sectionHint, sectionTitle, sectionWide, td, th } from "./section";
 
 /**
  * ABONNEMENT & CRÉDITS — un seul écran pour comprendre son solde et payer :
- * les deux poches (abonnement du mois, crédits achetés), la date de recharge,
+ * les poches (abonnement du mois, crédits achetés, pass examens daté), la date de recharge,
  * les offres au prix lu dans Stripe, l'historique, et la porte vers le portail
  * Stripe. Pas de carte : des blocs à filets, une ligne par offre, les mouvements en tableau.
  * On n'encaisse pas sans CGV acceptées ni sans documents légaux publiés : le
  * serveur le refuse et l'interface le dit avant que l'utilisateur ne clique.
  */
 
-/** Raisons du ledger écrites en code (les autres sont déjà des phrases, montrées telles quelles). */
-const LEDGER_REASON_CODES = new Set(["signup", "admin_grant"] as const);
-type LedgerReasonCode = "signup" | "admin_grant";
-
 type Offer = {
-  plan: "pro_monthly" | "pro_yearly" | "credits_40" | "credits_10" | "methode_lifetime";
-  kind: "subscription" | "pack" | "lifetime";
+  plan: "pro_monthly" | "pro_yearly" | "credits_40" | "credits_10" | "pass_examens" | "methode_lifetime";
+  kind: "subscription" | "pack" | "lifetime" | "pass";
   label: string;
   credits: number;
   interval: "month" | "year" | null;
   price: { amount: number; currency: string } | null;
 };
-type Tx = { delta: number; subAmount: number; reason: string; ref: string | null; created_at: string };
+type Tx = { delta: number; subAmount: number; passAmount?: number; reason: string; ref: string | null; created_at: string };
+/** Un pass examens du compte (lib/billing/exam-pass, PassView). */
+type PassInfo = {
+  id: string; credits: number; remaining: number;
+  startsAt: string; endsAt: string; lastDay: string; examDate: string | null;
+  status: "upcoming" | "active" | "expired";
+};
 type Billing = {
   billing: boolean;
   purchase: { enabled: boolean; reason: string | null };
@@ -75,7 +79,12 @@ type Billing = {
   offers: Offer[];
   /** La méthode achetée à vie (lib/billing/entitlements) : son offre ne se rachète pas. */
   methode?: boolean;
+  /** Pass examens : crédits datés en cours, pass du compte, date d'examen proposée pour un nouveau pass. */
+  pass?: { credits: number; passes: PassInfo[]; defaultExamDate: string | null } | null;
 };
+
+/** Instant courant au format de la base (UTC, « AAAA-MM-JJ HH:MM:SS »), pour la fenêtre du pass. */
+const nowSql = () => new Date(Date.now()).toISOString().slice(0, 19).replace("T", " ");
 
 /** Montant en français : « 14,90 € », « 149 € » (pas de décimales inutiles), « 9 € ». */
 export const money = (amount: number, currency: string) => fmt("fr").price(amount, currency);
@@ -209,7 +218,7 @@ export function BillingPanel() {
       retour={retour}
       onRefresh={() => { void load(); }}
       onAcceptTerms={() => { void acceptTerms(); }}
-      onCheckout={(plan) => { void go("/api/billing/checkout", { plan, consent: true }, plan); }}
+      onCheckout={(plan, extra) => { void go("/api/billing/checkout", { plan, consent: true, ...extra }, plan); }}
       onPortal={() => { void go("/api/billing/portal", {}, "portal"); }}
     />
   );
@@ -222,7 +231,8 @@ export type BillingViewProps = {
   retour: "ok" | "annule" | null;
   onRefresh: () => void;
   onAcceptTerms: () => void;
-  onCheckout: (plan: Offer["plan"]) => void;
+  /** `examDate` : la date d'examen choisie pour un pass (le serveur la revalide et la fige dans la session). */
+  onCheckout: (plan: Offer["plan"], extra?: { examDate?: string }) => void;
   onPortal: () => void;
 };
 
@@ -238,8 +248,11 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
     setFocusPlan(m[1]);
     el.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, []);
+  // Date d'examen du pass : la prochaine du compte proposée, l'étudiant peut en taper une autre.
+  const [examDate, setExamDate] = useState(data.pass?.defaultExamDate ?? "");
   const t = useTranslations("account.billing");
   const tr = t; // la ligne d'historique s'appelle `t` dans le tableau
+  const ta = useTranslations("account.usage.history.action");
   const locale = useLocale();
   const frenchT = translator("fr");
   const f = useFmt();
@@ -280,6 +293,14 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
   // documents publiés l'achat est fermé côté serveur ; hors production
   // (staging), on peut accepter et acheter en test même sans liens.
   const canAccept = data.purchase.enabled;
+  // Fenêtre du pass montrée AVANT le paiement, calculée comme le webhook (lib/billing/pass-window).
+  // Champ vide = la date proposée (le serveur fait de même), sinon 42 jours dès le paiement.
+  const now = nowSql();
+  const chosenDate = examDate || data.pass?.defaultExamDate || "";
+  const examDateInvalid = examDate !== "" && !validExamDate(examDate, now);
+  const preview = passWindow({ examDate: chosenDate, purchasedAt: now });
+  const hasPassTx = data.transactions.some((x) => (x.passAmount ?? 0) > 0);
+  const passes = (data.pass?.passes ?? []).filter((p) => p.status !== "expired" && p.remaining > 0);
 
   return (
     <section id="credits" className={sectionWide} aria-labelledby="billing-title">
@@ -368,6 +389,21 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
               {t.rich("permanentCredits", { count: Math.abs(data.purchased ?? 0), formatted: f.number(data.purchased ?? 0), num: (chunks) => <span className={figure}>{chunks}</span>, muted: (chunks) => <span className="text-ink-3">{chunks}</span> })}
             </dd>
           </div>
+          {passes.length > 0 && (
+            <div className={defRow}>
+              <dt className="text-ink-3">{t("passPocket")}</dt>
+              <dd className="grid min-w-0 gap-1.5 text-ink-1">
+                {passes.map((p) => (
+                  <p key={p.id}>
+                    {p.status === "upcoming"
+                      ? t("passUpcoming", { count: p.remaining, formatted: f.number(p.remaining), date: f.date(p.startsAt) })
+                      : t.rich("passActive", { count: p.remaining, formatted: f.number(p.remaining), date: f.date(p.lastDay), num: (chunks) => <span className={figure}>{chunks}</span>, muted: (chunks) => <span className="text-ink-3">{chunks}</span> })}
+                  </p>
+                ))}
+                <p className={note}>{t("passNote")}</p>
+              </dd>
+            </div>
+          )}
         </dl>
         {sub?.manageable && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-3.5">
@@ -394,13 +430,14 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
           {data.offers.map((o) => {
             const isSub = o.kind === "subscription";
             const isLifetime = o.kind === "lifetime";
+            const isPass = o.kind === "pass";
             const owned = isLifetime && !!data.methode;
             const included = isLifetime && !owned && proIncludesMethode;
             // Méthode déjà à soi (achetée ou incluse dans le Pro) : ni consentement ni bouton d'achat.
             const settled = owned || included;
             // `busy` couvre TOUTES les offres : pendant une redirection vers Stripe,
             // aucune autre ne doit pouvoir ouvrir une seconde session de paiement.
-            const disabled = !canBuy || !consents[o.plan] || !!busy || (isSub && hasSub);
+            const disabled = !canBuy || !consents[o.plan] || !!busy || (isSub && hasSub) || (isPass && examDateInvalid);
             return (
               <li key={o.plan} id={`offre-${o.plan}`} className={cn("grid scroll-mt-24 grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-2 border-t border-line py-4 transition-[background-color,box-shadow] duration-300", focusPlan === o.plan && "-mx-3 rounded-sm border-transparent bg-card px-3 ring-1 ring-accent-hi")}>
                 <p className="min-w-0 text-[0.875rem] font-semibold leading-[1.35] text-ink-1">{t.has(`plans.${o.plan}`) ? t(`plans.${o.plan}`) : o.label}</p>
@@ -408,7 +445,9 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
                 <div className="col-span-2 grid min-w-0 max-w-[44rem] content-start gap-1.5 sm:col-span-1">
                   <p className={body}>
                     {isSub ? t("subscriptionOffer", { count: o.credits, formatted: f.number(o.credits) })
-                      : isLifetime ? t("lifetimeOffer") : t("packOffer", { count: o.credits, formatted: f.number(o.credits) })}
+                      : isLifetime ? t("lifetimeOffer")
+                      : isPass ? t("passOffer", { count: o.credits, formatted: f.number(o.credits) })
+                      : t("packOffer", { count: o.credits, formatted: f.number(o.credits) })}
                     {isSub && hasSub && <span>{t("alreadySubscribed")}</span>}
                     {owned && <span>{t("alreadyOwned")}</span>}
                     {included && <span>{t("includedInPro")}</span>}
@@ -420,6 +459,19 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
                     <p className={note}>
                       {t(o.interval === "year" ? "yearlyRenewal" : "monthlyRenewal")}
                     </p>
+                  )}
+                  {isPass && (
+                    <div className="mt-1 grid gap-1.5">
+                      <label htmlFor="pass-exam-date" className={note}>{t("passExamDate")}</label>
+                      <Input id="pass-exam-date" type="date" className="max-w-[12rem]"
+                        value={examDate} min={now.slice(0, 10)} disabled={!!busy} aria-describedby="pass-window" aria-invalid={examDateInvalid || undefined}
+                        onChange={(e) => setExamDate(e.target.value)} />
+                      <p id="pass-window" aria-live="polite" className={cn(note, examDateInvalid && "text-danger-hi")}>
+                        {examDateInvalid ? t("passDateInvalid")
+                          : preview.examDate ? t("passWindow", { start: f.date(preview.startsAt), end: f.date(preview.lastDay) })
+                          : t("passWindowDefault", { end: f.date(preview.lastDay) })}
+                      </p>
+                    </div>
                   )}
                   {!settled && <label className={cn(checkRow, "mt-1 text-[0.75rem] leading-[1.5] text-ink-2")}>
                     <input type="checkbox" className={checkBox} checked={!!consents[o.plan]}
@@ -444,7 +496,7 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
                     size="sm"
                     disabled={disabled || !o.price}
                     loading={busy === o.plan}
-                    onClick={() => onCheckout(o.plan)}
+                    onClick={() => onCheckout(o.plan, isPass && examDate ? { examDate } : undefined)}
                   >
                     {t(isSub ? "subscribe" : "buy")}
                   </Button>}
@@ -468,7 +520,7 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
         </div>
       </div>
 
-      {/* ── Historique ── */}
+      {/* ── Historique ── (colonne « Pass » seulement si un mouvement en a pris) */}
       <div className="grid gap-2">
         <h3 className={groupTitle}>{t("history")}</h3>
         {data.transactions.length === 0 ? (
@@ -482,17 +534,19 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
                   <th scope="col" className={th}>{t("movement")}</th>
                   <th scope="col" className={cn(th, "text-right")}>{t("purchased")}</th>
                   <th scope="col" className={cn(th, "text-right")}>{t("subscription")}</th>
+                  {hasPassTx && <th scope="col" className={cn(th, "text-right")}>{t("passColumn")}</th>}
                 </tr>
               </thead>
               <tbody>
                 {data.transactions.map((t, i) => (
                   <tr key={t.ref ?? i} className="border-t border-line text-ink-2">
                     <td className={cn(td, figure, "whitespace-nowrap text-ink-3")}>{f.date(t.created_at)}</td>
-                    <td className={td}>{(LEDGER_REASON_CODES as Set<string>).has(t.reason) ? tr(`reasons.${t.reason as LedgerReasonCode}`) : t.reason}</td>
+                    <td className={td}>{isRefundLine(t.ref) ? tr("historyRefund") : ta(actionOf(t, null))}</td>
                     <td className={cn(td, figure, "whitespace-nowrap text-right", t.delta > 0 ? "text-accent-hi" : t.delta < 0 ? "text-ink-1" : "text-ink-3")}>
                       {t.delta === 0 ? f.number(0) : `${t.delta > 0 ? "+" : ""}${f.number(t.delta)}`}
                     </td>
                     <td className={cn(td, figure, "whitespace-nowrap text-right text-ink-3")}>{t.subAmount > 0 ? `−${f.number(t.subAmount)}` : f.number(0)}</td>
+                    {hasPassTx && <td className={cn(td, figure, "whitespace-nowrap text-right text-ink-3")}>{(t.passAmount ?? 0) > 0 ? `−${f.number(t.passAmount ?? 0)}` : f.number(0)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -522,7 +576,7 @@ export function BillingView({ data, busy, actionError, retour, onRefresh, onAcce
                 {data.payments.map((p) => (
                   <tr key={p.id} className="border-t border-line text-ink-2">
                     <td className={cn(td, figure, "whitespace-nowrap text-ink-3")}>{f.date(p.paidAt)}</td>
-                    <td className={td}>{t(p.kind === "subscription" ? "paymentSubscription" : p.plan === "methode_lifetime" ? "paymentMethode" : "paymentPack")}</td>
+                    <td className={td}>{t(p.kind === "subscription" ? "paymentSubscription" : p.plan === "methode_lifetime" ? "paymentMethode" : p.plan === "pass_examens" ? "paymentPass" : "paymentPack")}</td>
                     <td className={cn(td, figure, "whitespace-nowrap text-right text-ink-1")}>{f.money(p.amountCents, p.currency)}</td>
                     <td className={cn(td, "text-right")}>
                       <a href={`/api/billing/invoices/${encodeURIComponent(p.id)}`} download aria-label={t("invoiceFor", { date: f.date(p.paidAt) })}

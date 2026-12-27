@@ -5,7 +5,7 @@ import { expectNoHorizontalScroll, loginPersona } from "./helpers";
  * Console admin (/admin) : le compte propriétaire (CORTEX_OWNER_EMAIL = owner@e2e.cortex.test
  * dans playwright.config) la lit ; tout autre compte reçoit un 404, pages comme API.
  */
-const PAGES = ["/admin", "/admin/revenus", "/admin/acquisition", "/admin/retention", "/admin/produit", "/admin/comptes", "/admin/sante", "/admin/alertes", "/admin/donnees"];
+const PAGES = ["/admin", "/admin/revenus", "/admin/acquisition", "/admin/retention", "/admin/produit", "/admin/comptes", "/admin/relances", "/admin/sante", "/admin/alertes", "/admin/donnees"];
 const APIS = ["/api/admin", "/api/admin/activity", "/api/admin/accounts/export"];
 
 test("le propriétaire lit le cockpit et ses pages, sans défilement de côté sur mobile", async ({ page }) => {

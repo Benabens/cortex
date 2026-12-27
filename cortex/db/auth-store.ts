@@ -4,6 +4,7 @@ import path from "node:path";
 import { dbDriverName, type SqlParam } from "./q";
 import { toDollarParams, type ReadOnlyQuery } from "./driver-postgres";
 import type { AuthPgQuery } from "./driver-postgres-auth";
+import { DDL_LOCK_TIMEOUT, ident, retryDdl } from "./pg-ddl";
 import { dataRoot } from "../lib/courses";
 import { REDESIGN_LIVE_AT, REDESIGN_NOTICE_MARK_KEY } from "../lib/onboarding/redesign-notice-config";
 
@@ -301,6 +302,34 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       PRIMARY KEY (user_id, kind)
     )`,
     `CREATE INDEX IF NOT EXISTS entitlements_pi_idx ON entitlements (payment_intent)`,
+    // Pass examens (lib/billing/exam-pass, 24/12/2026) : des crédits DATÉS par achat (une ligne par
+    // session Checkout), servis entre starts_at et ends_at (exclusif), perdus ensuite.
+    `CREATE TABLE IF NOT EXISTS exam_passes (
+      session_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      payment_intent TEXT,
+      granted_centi INTEGER NOT NULL,
+      remaining_centi INTEGER NOT NULL,
+      reversed_centi INTEGER NOT NULL DEFAULT 0,
+      exam_date TEXT,
+      starts_at TEXT NOT NULL,
+      ends_at TEXT NOT NULL,
+      livemode INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS exam_passes_user_idx ON exam_passes (user_id, ends_at)`,
+    `CREATE INDEX IF NOT EXISTS exam_passes_pi_idx ON exam_passes (payment_intent)`,
+    // Ce qu'un débit (ref du ledger) a pris sur chaque pass : un remboursement le rend au bon pass.
+    `CREATE TABLE IF NOT EXISTS exam_pass_spends (
+      ref TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      amount_centi INTEGER NOT NULL,
+      restored_centi INTEGER NOT NULL DEFAULT 0,
+      debt_back_centi INTEGER NOT NULL DEFAULT 0,
+      offered_back_centi INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (ref, session_id)
+    )`,
     // Taille de l'index (texte extrait) de chaque cours d'un compte, relevée à chaque ingestion :
     // borne le quota d'index d'un compte gratuit, dont les originaux ne restent pas (lib/originals).
     `CREATE TABLE IF NOT EXISTS index_usage (
@@ -504,6 +533,105 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       created_at TEXT NOT NULL
     )`,
     `CREATE INDEX IF NOT EXISTS admin_audit_target_idx ON admin_audit (target_user_id, created_at)`,
+    // RELANCES (lib/relances) : réglages (une ligne), préférences par étudiant, envois (une ligne par
+    // étudiant + règle + fait déclencheur : la clé UNIQUE est le claim d'envoi), journal des décisions
+    // (une ligne par clé), accords et retraits de l'admin. Dates : ISO 8601 UTC.
+    `CREATE TABLE IF NOT EXISTS relance_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      enabled INTEGER NOT NULL DEFAULT 0,
+      first_started_at TEXT,
+      modes_json TEXT NOT NULL,
+      weekly_max INTEGER NOT NULL,
+      daily_max INTEGER NOT NULL,
+      hour_from INTEGER NOT NULL,
+      hour_to INTEGER NOT NULL,
+      sunday INTEGER NOT NULL,
+      sleep_after INTEGER NOT NULL,
+      sleep_days INTEGER NOT NULL,
+      keep_days INTEGER NOT NULL,
+      holdout INTEGER NOT NULL,
+      holdout_share REAL NOT NULL,
+      delays_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      updated_by TEXT
+    )`,
+    `CREATE TABLE IF NOT EXISTS relance_prefs (
+      user_id TEXT PRIMARY KEY,
+      reminders_off_at TEXT,
+      tips_off_at TEXT,
+      offers_optin INTEGER NOT NULL DEFAULT 0,
+      offers_optin_at TEXT,
+      offers_off_at TEXT,
+      timezone TEXT,
+      paused_at TEXT,
+      bounced_at TEXT,
+      complained_at TEXT,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS relance_sends (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      key TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL,
+      rule TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      status TEXT NOT NULL,
+      claim_token TEXT,
+      claimed_at TEXT NOT NULL,
+      -- Premier essai (une reprise ne le change pas) : au-delà de 20 h, plus de renvoi (Resend ne dédoublonne que 24 h).
+      first_claimed_at TEXT,
+      sent_at TEXT,
+      delivered_at TEXT,
+      clicked_at TEXT,
+      bounced_at TEXT,
+      complained_at TEXT,
+      provider_id TEXT,
+      detail_json TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS relance_sends_user_idx ON relance_sends (user_id, sent_at)`,
+    `CREATE TABLE IF NOT EXISTS relance_decisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      key TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL,
+      rule TEXT NOT NULL,
+      status TEXT NOT NULL,
+      reason TEXT,
+      planned_at TEXT NOT NULL,
+      decided_at TEXT NOT NULL,
+      detail_json TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS relance_decisions_user_idx ON relance_decisions (user_id, decided_at)`,
+    `CREATE INDEX IF NOT EXISTS relance_decisions_decided_idx ON relance_decisions (decided_at)`,
+    `CREATE TABLE IF NOT EXISTS relance_overrides (
+      key TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      actor_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS relance_overrides_user_idx ON relance_overrides (user_id)`,
+    // Paiements Stripe expirés sans être finis (checkout.session.expired, lu par le webhook en
+    // lecture seule) : un fait « paiement interrompu » pour le moteur. Une ligne par session.
+    `CREATE TABLE IF NOT EXISTS relance_checkout_expired (
+      session_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      started_at TEXT NOT NULL,
+      expired_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS relance_checkout_expired_user_idx ON relance_checkout_expired (user_id)`,
+    // Pauses générales de l'interrupteur des relances (après la première mise en marche) : ce qui
+    // était en attente pendant une pause ne part pas à la reprise (lib/relances/engine).
+    `CREATE TABLE IF NOT EXISTS relance_pauses (
+      started_at TEXT PRIMARY KEY,
+      ended_at TEXT
+    )`,
+    // Première observation d'une résiliation (lib/relances/facts) : subscriptions.status_at est réécrit à
+    // chaque événement Stripe ; le fait « résiliation » garde la date où on l'a vu la première fois.
+    `CREATE TABLE IF NOT EXISTS relance_cancels (
+      user_id TEXT NOT NULL,
+      subscription_ref TEXT NOT NULL,
+      first_seen_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, subscription_ref)
+    )`,
   ],
   postgres: [
     `CREATE TABLE IF NOT EXISTS public.users (
@@ -775,6 +903,31 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       PRIMARY KEY (user_id, kind)
     )`,
     `CREATE INDEX IF NOT EXISTS entitlements_pi_idx ON public.entitlements (payment_intent)`,
+    `CREATE TABLE IF NOT EXISTS public.exam_passes (
+      session_id text PRIMARY KEY,
+      user_id text NOT NULL,
+      payment_intent text,
+      granted_centi integer NOT NULL,
+      remaining_centi integer NOT NULL,
+      reversed_centi integer NOT NULL DEFAULT 0,
+      exam_date text,
+      starts_at text NOT NULL,
+      ends_at text NOT NULL,
+      livemode integer NOT NULL DEFAULT 0,
+      created_at text NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS exam_passes_user_idx ON public.exam_passes (user_id, ends_at)`,
+    `CREATE INDEX IF NOT EXISTS exam_passes_pi_idx ON public.exam_passes (payment_intent)`,
+    `CREATE TABLE IF NOT EXISTS public.exam_pass_spends (
+      ref text NOT NULL,
+      session_id text NOT NULL,
+      amount_centi integer NOT NULL,
+      restored_centi integer NOT NULL DEFAULT 0,
+      debt_back_centi integer NOT NULL DEFAULT 0,
+      offered_back_centi integer NOT NULL DEFAULT 0,
+      created_at text NOT NULL,
+      PRIMARY KEY (ref, session_id)
+    )`,
     `CREATE TABLE IF NOT EXISTS public.index_usage (
       user_id text NOT NULL,
       course text NOT NULL,
@@ -963,6 +1116,96 @@ const AUTH_DDL: Record<"sqlite" | "postgres", string[]> = {
       created_at text NOT NULL
     )`,
     `CREATE INDEX IF NOT EXISTS admin_audit_target_idx ON public.admin_audit (target_user_id, created_at)`,
+    // Relances (lib/relances) : mêmes tables que la version SQLite ci-dessus, mêmes commentaires.
+    `CREATE TABLE IF NOT EXISTS public.relance_settings (
+      id integer PRIMARY KEY CHECK (id = 1),
+      enabled integer NOT NULL DEFAULT 0,
+      first_started_at text,
+      modes_json text NOT NULL,
+      weekly_max integer NOT NULL,
+      daily_max integer NOT NULL,
+      hour_from integer NOT NULL,
+      hour_to integer NOT NULL,
+      sunday integer NOT NULL,
+      sleep_after integer NOT NULL,
+      sleep_days integer NOT NULL,
+      keep_days integer NOT NULL,
+      holdout integer NOT NULL,
+      holdout_share double precision NOT NULL,
+      delays_json text NOT NULL,
+      updated_at text NOT NULL,
+      updated_by text
+    )`,
+    `CREATE TABLE IF NOT EXISTS public.relance_prefs (
+      user_id text PRIMARY KEY,
+      reminders_off_at text,
+      tips_off_at text,
+      offers_optin integer NOT NULL DEFAULT 0,
+      offers_optin_at text,
+      offers_off_at text,
+      timezone text,
+      paused_at text,
+      bounced_at text,
+      complained_at text,
+      updated_at text NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS public.relance_sends (
+      id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+      key text NOT NULL UNIQUE,
+      user_id text NOT NULL,
+      rule text NOT NULL,
+      idempotency_key text NOT NULL,
+      status text NOT NULL,
+      claim_token text,
+      claimed_at text NOT NULL,
+      first_claimed_at text,
+      sent_at text,
+      delivered_at text,
+      clicked_at text,
+      bounced_at text,
+      complained_at text,
+      provider_id text,
+      detail_json text
+    )`,
+    `CREATE INDEX IF NOT EXISTS relance_sends_user_idx ON public.relance_sends (user_id, sent_at)`,
+    `CREATE TABLE IF NOT EXISTS public.relance_decisions (
+      id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+      key text NOT NULL UNIQUE,
+      user_id text NOT NULL,
+      rule text NOT NULL,
+      status text NOT NULL,
+      reason text,
+      planned_at text NOT NULL,
+      decided_at text NOT NULL,
+      detail_json text NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS relance_decisions_user_idx ON public.relance_decisions (user_id, decided_at)`,
+    `CREATE INDEX IF NOT EXISTS relance_decisions_decided_idx ON public.relance_decisions (decided_at)`,
+    `CREATE TABLE IF NOT EXISTS public.relance_overrides (
+      key text PRIMARY KEY,
+      user_id text NOT NULL,
+      action text NOT NULL,
+      actor_id text NOT NULL,
+      created_at text NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS relance_overrides_user_idx ON public.relance_overrides (user_id)`,
+    `CREATE TABLE IF NOT EXISTS public.relance_checkout_expired (
+      session_id text PRIMARY KEY,
+      user_id text NOT NULL,
+      started_at text NOT NULL,
+      expired_at text NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS relance_checkout_expired_user_idx ON public.relance_checkout_expired (user_id)`,
+    `CREATE TABLE IF NOT EXISTS public.relance_pauses (
+      started_at text PRIMARY KEY,
+      ended_at text
+    )`,
+    `CREATE TABLE IF NOT EXISTS public.relance_cancels (
+      user_id text NOT NULL,
+      subscription_ref text NOT NULL,
+      first_seen_at text NOT NULL,
+      PRIMARY KEY (user_id, subscription_ref)
+    )`,
   ],
 };
 
@@ -1008,6 +1251,11 @@ const SUBS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   // ancien, livré en retard, ne l'écrase pas. Et résiliation programmée en fin de période.
   { name: "status_at", sqlite: "TEXT", pg: "text" },
   { name: "cancel_at_period_end", sqlite: "INTEGER NOT NULL DEFAULT 0", pg: "integer NOT NULL DEFAULT 0" },
+];
+
+/** Colonne ajoutée à `relance_sends` (base créée avant elle) : premier essai d'un envoi (lib/relances/store). */
+const RELANCE_SENDS_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
+  { name: "first_claimed_at", sqlite: "TEXT", pg: "text" },
 ];
 
 /**
@@ -1082,6 +1330,9 @@ const CREDIT_TX_ADDED: Array<{ name: string; sqlite: string; pg: string }> = [
   // 1 = crédits OFFERTS, qu'aucun paiement ne couvre (inscription, crédits rendus après une
   // dépense, pack à 0 €) : le budget lié au revenu s'applique à eux (lib/billing/budget).
   { name: "offered", sqlite: "INTEGER", pg: "integer" },
+  // Part d'un débit prise sur un pass examens (lib/billing/exam-pass), comme `sub_amount` pour
+  // l'abonnement : débité au total = −delta + sub_amount + pass_amount.
+  { name: "pass_amount", sqlite: "INTEGER NOT NULL DEFAULT 0", pg: "integer NOT NULL DEFAULT 0" },
 ];
 /**
  * Référence de la réservation qui a compté la génération (`job:…`, `assist:…`) : une
@@ -1231,6 +1482,12 @@ function sqliteAuth(): Database.Database {
     for (const c of SUBS_ADDED) {
       if (!haveSubs.has(c.name)) _sqliteAuth.exec(`ALTER TABLE subscriptions ADD COLUMN ${c.name} ${c.sqlite}`);
     }
+    const haveRelanceSends = new Set(
+      (_sqliteAuth.prepare("PRAGMA table_info(relance_sends)").all() as Array<{ name: string }>).map((c) => c.name),
+    );
+    for (const c of RELANCE_SENDS_ADDED) {
+      if (!haveRelanceSends.has(c.name)) _sqliteAuth.exec(`ALTER TABLE relance_sends ADD COLUMN ${c.name} ${c.sqlite}`);
+    }
     const haveUsers = new Set(
       (_sqliteAuth.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>).map((c) => c.name),
     );
@@ -1309,6 +1566,72 @@ function sqliteReadOnly(): Database.Database {
 // ---------------- backend postgres (schéma public) ----------------
 
 let _pgReady = false;
+let _pgBoot: Promise<void> | null = null;
+
+/**
+ * Joue de la DDL (idempotente) dans UNE transaction, sans jamais attendre un verrou plus de 3 s : une
+ * transaction longue de l'ancien conteneur mettrait sinon en file, derrière notre ALTER, toutes les
+ * requêtes de la table. Verrou refusé → tout est annulé, puis rejoué après une pause ; au bout du
+ * compte l'erreur remonte (un démarrage raté vaut mieux qu'une colonne manquante).
+ */
+export async function pgDdlTx(statements: string[], opts: { schema?: string } = {}): Promise<void> {
+  if (!statements.length) return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { authPgTx } = require("./driver-postgres-auth") as typeof import("./driver-postgres-auth");
+  await retryDdl(`${opts.schema ?? "public"} : ${statements[0].split("\n")[0].slice(0, 120)}`, () => authPgTx(async (query) => {
+    await query(DDL_LOCK_TIMEOUT, []);
+    if (opts.schema) await query(`SET LOCAL search_path TO ${ident(opts.schema)}`, []);
+    for (const ddl of statements) await query(ddl, []);
+  }));
+}
+
+/** Colonnes ajoutées après coup, par table du schéma public. */
+const PG_ADDED: Array<[string, Array<{ name: string; pg: string }>]> = [
+  ["llm_usage", LLM_USAGE_ADDED], ["credit_transactions", CREDIT_TX_ADDED], ["stripe_purchases", STRIPE_PURCHASE_ADDED],
+  ["stripe_invoices", STRIPE_INVOICE_ADDED], ["terms_acceptances", TERMS_ADDED], ["subscriptions", SUBS_ADDED], ["relance_sends", RELANCE_SENDS_ADDED],
+  ["users", USERS_ADDED], ["courses", COURSES_ADDED], ["gen_events", GEN_EVENTS_ADDED], ["active_jobs", ACTIVE_JOBS_ADDED],
+  ["job_queue", JOB_QUEUE_ADDED], ["upload_tickets", UPLOAD_TICKETS_ADDED], ["upload_chunks", UPLOAD_CHUNKS_ADDED],
+];
+
+/**
+ * Schéma public à jour. UNE lecture du catalogue dit ce qui manque ; seul ce qui manque est joué.
+ * `ADD COLUMN IF NOT EXISTS` et `CREATE INDEX IF NOT EXISTS` prennent leur verrou même quand il n'y a
+ * rien à faire : les rejouer à chaque démarrage bloquait la table derrière la moindre transaction longue.
+ */
+async function bootPgSchema(query: AuthPgQuery): Promise<void> {
+  const rels = new Set<string>();
+  const cols = new Set<string>();
+  for (const r of await query(
+    `SELECT c.relname::text AS rel, a.attname::text AS col FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+       LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r', 'p')
+      WHERE c.relkind IN ('r', 'p', 'i', 'I')`, [],
+  )) {
+    rels.add(String(r.rel));
+    if (r.col) cols.add(`${r.rel}.${r.col}`);
+  }
+  // Instruction non reconnue : jouée à chaque fois, comme avant (elle est idempotente).
+  const missing = (ddl: string) => {
+    const name = /^\s*CREATE (?:TABLE|(?:UNIQUE )?INDEX) IF NOT EXISTS (?:public\.)?(\w+)/i.exec(ddl)?.[1];
+    return !name || !rels.has(name);
+  };
+  await pgDdlTx(AUTH_DDL.postgres.filter(missing));
+  for (const [table, added] of PG_ADDED) {
+    const ddl: string[] = [];
+    for (const c of added) {
+      if (cols.has(`${table}.${c.name}`)) continue;
+      ddl.push(`ALTER TABLE public.${table} ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`);
+      if (table === "credit_transactions" && c.name === "unit") ddl.push(UNIT_BACKFILL_SQL.replace(/credit_transactions|app_meta/g, (t) => `public.${t}`));
+    }
+    await pgDdlTx(ddl);
+  }
+  if (missing(LLM_USAGE_CREDIT_REF_IDX_PG)) await pgDdlTx([LLM_USAGE_CREDIT_REF_IDX_PG]);
+  try {
+    logRedesignMark(await markRedesignNoticePg(query, REDESIGN_LIVE_AT));
+  } catch (e) {
+    console.error(`[auth-store] annonce du nouveau design : marquage non fait (${(e as Error).message}), retenté au prochain démarrage`);
+  }
+}
 
 async function pgExec(): Promise<{
   query(text: string, params: SqlParam[]): Promise<Record<string, unknown>[]>;
@@ -1317,60 +1640,12 @@ async function pgExec(): Promise<{
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { authPgQuery } = require("./driver-postgres-auth") as typeof import("./driver-postgres-auth");
   if (!_pgReady) {
-    for (const ddl of AUTH_DDL.postgres) await authPgQuery(ddl, []);
-    // Migration additive des bases existantes (Postgres : ADD COLUMN IF NOT EXISTS).
-    for (const c of LLM_USAGE_ADDED) {
-      await authPgQuery(`ALTER TABLE public.llm_usage ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    await authPgQuery(LLM_USAGE_CREDIT_REF_IDX_PG, []);
-    const txCols = new Set((await authPgQuery(
-      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'credit_transactions'`, [],
-    )).map((r) => String(r.column_name)));
-    for (const c of CREDIT_TX_ADDED) {
-      if (txCols.has(c.name)) continue;
-      await authPgQuery(`ALTER TABLE public.credit_transactions ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-      if (c.name === "unit") await authPgQuery(UNIT_BACKFILL_SQL.replace(/credit_transactions|app_meta/g, (t) => `public.${t}`), []);
-    }
-    for (const c of STRIPE_PURCHASE_ADDED) {
-      await authPgQuery(`ALTER TABLE public.stripe_purchases ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    for (const c of STRIPE_INVOICE_ADDED) {
-      await authPgQuery(`ALTER TABLE public.stripe_invoices ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    for (const c of TERMS_ADDED) {
-      await authPgQuery(`ALTER TABLE public.terms_acceptances ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    for (const c of SUBS_ADDED) {
-      await authPgQuery(`ALTER TABLE public.subscriptions ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    for (const c of USERS_ADDED) {
-      await authPgQuery(`ALTER TABLE public.users ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    try {
-      logRedesignMark(await markRedesignNoticePg(authPgQuery, REDESIGN_LIVE_AT));
-    } catch (e) {
-      console.error(`[auth-store] annonce du nouveau design : marquage non fait (${(e as Error).message}), retenté au prochain démarrage`);
-    }
-    for (const c of COURSES_ADDED) {
-      await authPgQuery(`ALTER TABLE public.courses ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    for (const c of GEN_EVENTS_ADDED) {
-      await authPgQuery(`ALTER TABLE public.gen_events ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    for (const c of ACTIVE_JOBS_ADDED) {
-      await authPgQuery(`ALTER TABLE public.active_jobs ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    for (const c of JOB_QUEUE_ADDED) {
-      await authPgQuery(`ALTER TABLE public.job_queue ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    for (const c of UPLOAD_TICKETS_ADDED) {
-      await authPgQuery(`ALTER TABLE public.upload_tickets ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    for (const c of UPLOAD_CHUNKS_ADDED) {
-      await authPgQuery(`ALTER TABLE public.upload_chunks ADD COLUMN IF NOT EXISTS ${c.name} ${c.pg}`, []);
-    }
-    _pgReady = true;
-    await ensureCreditRefUnique();
+    // Appels simultanés du démarrage : une seule passe. Un échec est oublié, l'appel suivant réessaie.
+    _pgBoot ??= bootPgSchema(authPgQuery).then(async () => {
+      _pgReady = true;
+      await ensureCreditRefUnique();
+    }).finally(() => { _pgBoot = null; });
+    await _pgBoot;
   }
   return { query: authPgQuery };
 }
@@ -1409,7 +1684,7 @@ export async function ensureCreditRefUnique(): Promise<"present" | "created" | "
     console.error(`[auth-store] credit_transactions.ref non unique : doublons ${dups.map((d) => d.ref).join(", ")} — index UNIQUE non posé, à dédoublonner`);
     return "duplicates";
   }
-  await authRun(`CREATE UNIQUE INDEX IF NOT EXISTS credit_tx_ref_uidx ON public.credit_transactions (ref)`);
+  await pgDdlTx([`CREATE UNIQUE INDEX IF NOT EXISTS credit_tx_ref_uidx ON public.credit_transactions (ref)`]);
   return "created";
 }
 

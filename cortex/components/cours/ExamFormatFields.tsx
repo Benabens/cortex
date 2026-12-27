@@ -13,11 +13,11 @@ import { Field, Input, Select } from "@/components/ui/primitives";
 import { FormSection } from "@/components/cours/FormSection";
 import { useTranslations } from "use-intl/react";
 
-export type ExamFormatDraft = { kind: string; questionCount: string; durationMin: string; language: string; answerMode: string; documents: string; genre: string };
+export type ExamFormatDraft = { kind: string; questionCount: string; openCount: string; durationMin: string; language: string; answerMode: string; documents: string; genre: string };
 
-export type DeclaredFormatDto = { kind: string; questionCount: number | null; durationMin: number | null; language: string | null; answerMode?: AnswerMode; documents?: DocumentRule; genre?: AnnalesGenre };
+export type DeclaredFormatDto = { kind: string; questionCount: number | null; openCount?: number; durationMin: number | null; language: string | null; answerMode?: AnswerMode; documents?: DocumentRule; genre?: AnnalesGenre };
 
-export const EMPTY_FORMAT: ExamFormatDraft = { kind: "", questionCount: "", durationMin: "", language: "", answerMode: "", documents: "", genre: "" };
+export const EMPTY_FORMAT: ExamFormatDraft = { kind: "", questionCount: "", openCount: "", durationMin: "", language: "", answerMode: "", documents: "", genre: "" };
 
 /** Types d'épreuve dont les questions ont des choix : on y compte des questions, ailleurs des exercices ou sujets. */
 export const hasChoices = (kind: string) => kind === "qcm" || kind === "mixed";
@@ -36,6 +36,7 @@ export function formatDraftOf(f: DeclaredFormatDto | null | undefined): ExamForm
   return {
     kind: f.kind,
     questionCount: f.questionCount ? String(f.questionCount) : "",
+    openCount: f.openCount ? String(f.openCount) : "",
     durationMin: f.durationMin ? String(f.durationMin) : "",
     language: f.language ?? "",
     answerMode: f.answerMode ?? "",
@@ -50,6 +51,7 @@ export function formatPayload(d: ExamFormatDraft): DeclaredFormatDto | null {
   const n = (s: string) => (s.trim() ? Number(s) : null);
   return {
     kind: d.kind, questionCount: n(d.questionCount), durationMin: n(d.durationMin), language: d.language || null,
+    ...(d.kind === "mixed" && n(d.openCount) ? { openCount: n(d.openCount)! } : {}),
     ...(hasChoices(d.kind) && d.answerMode ? { answerMode: d.answerMode as AnswerMode } : {}),
     ...(d.documents ? { documents: d.documents as DocumentRule } : {}),
     ...(d.genre ? { genre: d.genre as AnnalesGenre } : {}),
@@ -96,7 +98,7 @@ export function ExamFormatFields({
           </Select>
         )}
       </Field>
-      <Field label={choices ? t("questionCount") : t("subjectCount")}>
+      <Field label={value.kind === "mixed" ? t("questionCountMixed") : choices ? t("questionCount") : t("subjectCount")}>
         {(control) => (
           <Input
             {...control}
@@ -112,6 +114,23 @@ export function ExamFormatFields({
           />
         )}
       </Field>
+      {value.kind === "mixed" && (
+        <Field label={t("openCount")}>
+          {(control) => (
+            <Input
+              {...control}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={6}
+              value={value.openCount}
+              onChange={set("openCount")}
+              placeholder="3"
+              className="font-data"
+            />
+          )}
+        </Field>
+      )}
       <Field label={t("duration")}>
         {(control) => (
           <Input

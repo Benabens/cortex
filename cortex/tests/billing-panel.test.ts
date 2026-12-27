@@ -60,8 +60,10 @@ test("compte sans abonnement, CGV acceptées : consentement par offre avant acti
   assert.match(html, /perdre mon droit de rétractation dès leur première utilisation/);
   assert.match(html, /montant proportionnel au service déjà fourni restera dû/);
   assert.match(html, /acceptées le 26 septembre 2026/);
-  assert.match(html, /achat credits_10/);
-  assert.match(html, /génération exam/);
+  // L'historique se lit : jamais la raison brute du ledger (« achat credits_10 », « génération exam »).
+  assert.match(html, /Achat de crédits/);
+  assert.match(html, /Examen écrit/);
+  assert.doesNotMatch(html, /achat credits_10|génération exam/);
   // Les textes légaux vivent au pied de la coquille, sur toutes les pages (tests/ui-coherence.test.ts).
   assert.doesNotMatch(html, /Mentions légales/);
 });

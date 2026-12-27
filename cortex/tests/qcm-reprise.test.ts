@@ -73,6 +73,13 @@ let designOk: number | null = null;
 let verifyPassUpTo: number | null = null;
 /** Statut HTTP des appels hors QCM (architecte des ouvertes) : 401 = accès refusé, un arrêt net (null : réponse vide). */
 let otherStatus: number | null = null;
+/**
+ * Réponse de la revue finale retenue jusqu'à cette promesse (null : aucune attente). La décision
+ * de combler suit la revue ; les ouvertes tournent en parallèle des QCM : sans cette attente,
+ * l'ordre dépendrait de la charge de la machine (CI locale du 27/12, charge 40 : l'arrêt net de
+ * l'ouverte arrivait après la revue, le comblement avait lieu).
+ */
+let holdReview: Promise<void> | null = null;
 
 let llm: http.Server;
 before(async () => {
@@ -80,7 +87,7 @@ before(async () => {
   llm = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => { body += c; });
-    req.on("end", () => {
+    req.on("end", async () => {
       const parsed = JSON.parse(body) as { messages: { content: unknown }[] };
       const content = parsed.messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
       let text = "{}";
@@ -88,6 +95,7 @@ before(async () => {
       // Revue finale : audit (verdicts) et doublons dans le même appel.
       else if (/"offCourse"/.test(content)) {
         calls.audit++;
+        if (holdReview) await holdReview;
         if (/"duplicates"/.test(content)) calls.dedup++;
         const bs = blocks(content);
         auditedStems.push(...bs.map((b) => b.body.split("\n")[0]));
@@ -128,6 +136,7 @@ function resetCalls() {
   designOk = null;
   verifyPassUpTo = null;
   otherStatus = null;
+  holdReview = null;
   designedStems.length = 0;
   auditedStems.length = 0;
 }
@@ -319,7 +328,17 @@ test("ouverte arrêtée net (accès refusé) : le comblement des QCM n'a pas lie
   const id = await course();
   verifyPassUpTo = designedSoFar() + 5; // des QCM écartés : il faudrait combler
   otherStatus = 401; // l'architecte de l'ouverte : accès refusé (garde, comme un plafond de dépense)
-  const run = await generate(id, { count: 12, openCount: 1, checkpoint: store() });
+  // La revue finale attend que l'arrêt soit relevé (cause de l'ouverte au point de reprise, écrite
+  // après l'erreur) : le comblement, décidé après elle, voit toujours l'arrêt net. Au plus 60 s.
+  const checkpoint = store();
+  let refused = () => {};
+  holdReview = Promise.race([new Promise<void>((r) => { refused = r; }), new Promise<void>((r) => setTimeout(r, 60_000).unref())]);
+  const save = checkpoint.save;
+  checkpoint.save = async (data) => {
+    await save(data);
+    if ((data as Snapshot | null)?.causes?.open?.length) refused();
+  };
+  const run = await generate(id, { count: 12, openCount: 1, checkpoint });
   const detail = run.steps.join("\n");
   assert.ok(run.r.count < 12, detail);
   assert.equal(run.r.shortfallCause, "llm_unexpected", `l'arrêt net a empêché de combler, pas les contrôles\n${detail}`);

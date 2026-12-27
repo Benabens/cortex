@@ -96,11 +96,12 @@ async function customerFor(stripe: CheckoutStripe, userId: string, email: string
   return (await authGet<{ customer_id: string }>(`SELECT customer_id FROM stripe_customers WHERE user_id = ?`, userId))?.customer_id ?? c.id;
 }
 
-export async function openCheckout(o: { stripe: CheckoutStripe; userId: string; plan: PlanKey; priceId: string; email: string | null }): Promise<CheckoutOutcome> {
+/** `examDate` : pass examens seulement, date déjà résolue côté serveur (lib/billing/exam-pass passExamDateFor). */
+export async function openCheckout(o: { stripe: CheckoutStripe; userId: string; plan: PlanKey; priceId: string; email: string | null; examDate?: string | null }): Promise<CheckoutOutcome> {
   const subscription = PLANS[o.plan].mode === "subscription";
   if (!subscription) {
     const customer = await customerFor(o.stripe, o.userId, o.email);
-    const s = await o.stripe.checkout.sessions.create(checkoutParams({ plan: o.plan, priceId: o.priceId, userId: o.userId, email: o.email, customer: customer ?? undefined }));
+    const s = await o.stripe.checkout.sessions.create(checkoutParams({ plan: o.plan, priceId: o.priceId, userId: o.userId, email: o.email, customer: customer ?? undefined, examDate: o.examDate ?? null }));
     trackServerEvent("checkout_started", o.userId, { plan: o.plan });
     return { ok: true, url: s.url ?? "", sessionId: s.id };
   }

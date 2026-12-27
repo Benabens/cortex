@@ -143,6 +143,7 @@
     "admin_grant_nonce_conflict": "This token was already used for another account.",
     "admin_account_not_found": "Account not found.",
     "admin_alerts_field": "Setting refused: “{field}” is out of bounds or unreadable. Nothing was saved.",
+    "admin_relances_action": "Action refused: “{field}” is unknown, or this email has moved on. Nothing was saved.",
     "admin_alerts_test_wait": "Wait a minute between two test e-mails.",
     "admin_sql_missing": "Missing or oversized query: send an “sql” field starting with SELECT or WITH.",
     "withdrawal_purchase_and_confirmation_required": "Choose a purchase and explicitly confirm your request.",
@@ -244,6 +245,7 @@
     "subscription_suspended": "Your subscription was suspended after a refund or payment dispute. Manage it under “Manage my subscription” instead of opening a second subscription.",
     "checkout_subscription_opening": "A subscription payment is already being opened (in another tab, perhaps). Try again shortly.",
     "checkout_subscription_exists": "You already have a Stripe subscription (its payment may still be awaiting confirmation). Manage it from My Account instead of opening a second one.",
+    "pass_exam_date_invalid": "Invalid exam date: pick a real date between today and one year from now.",
     "methode_already_owned": "You already have lifetime access to the Cortex method: nothing to buy again.",
     "course_deleting_generation_refused": "This course is being deleted, so no generation can start.",
     "ingest_reservation_unavailable": "Importing is temporarily unavailable. Try again shortly.",
@@ -251,6 +253,8 @@
     "exam_format_object_required": "The exam format must be an object (type, number of questions, duration, and language).",
     "exam_format_kind_unknown": "Unrecognised exam type: “{kind}” (expected: multiple choice, exercises, mixed, composite, essay, or oral).",
     "exam_format_question_count_invalid": "The number of questions must be an integer between {lo} and {hi}.",
+    "exam_format_open_count_invalid": "The number of open questions must be an integer between {lo} and {hi}.",
+    "exam_format_open_count_kind": "The number of open questions can only be declared for a mixed exam (multiple choice + open questions).",
     "exam_format_duration_invalid": "The duration (minutes) must be an integer between {lo} and {hi}.",
     "exam_format_language_unknown": "Unrecognised exam language: “{language}”.",
     "exam_format_answer_mode_unknown": "Unrecognised answer mode: “{mode}” (expected: single answer, multiple answers, or mixed).",
@@ -340,6 +344,7 @@
     "exam_topics_busy": "Many analyses are running right now. Try again in a minute.",
     "exam_topics_internal": "Something went wrong on our side. Try again.",
     "exam_topics_not_found": "This analysis doesn't exist.",
+    "relances_prefs_invalid": "Invalid reminder preferences.",
     "intro_event_invalid": "Unknown intro step.",
     "redesign_notice_event_invalid": "Unknown tour step.",
     "first_steps_invalid": "Invalid hide request.",
@@ -467,6 +472,9 @@
     "formatUndeclared": "Not declared",
     "formatQuestions": "{count, plural, one {# question} other {# questions}}",
     "formatSubjects": "{count, plural, one {# exercise or topic} other {# exercises or topics}}",
+    "formatMixed": "{qcm} multiple-choice + {open, plural, one {# open question} other {# open questions}}",
+    "formatMixedQcmOnly": "{count} multiple-choice",
+    "formatOpenOnly": "{count, plural, one {# open question} other {# open questions}}",
     "formatMinutes": "{minutes} min",
     "loading": "Loading your courses",
     "current": "Current",
@@ -524,6 +532,8 @@
     "legend": "Exam format",
     "type": "Type",
     "questionCount": "Number of questions",
+    "questionCountMixed": "Number of multiple-choice questions (not counting the open ones)",
+    "openCount": "Number of open questions",
     "subjectCount": "Number of exercises or topics",
     "duration": "Duration (minutes)",
     "language": "Exam language",
@@ -724,6 +734,20 @@
       "light": "Light",
       "dark": "Dark"
     },
+    "relances": {
+      "title": "Reminder emails",
+      "description": "Cortex writes rarely, during the day where you are and never on Sundays. You choose what you get, and it takes effect right away.",
+      "reminders": "Reminders before an exam",
+      "remindersHint": "A single email that covers your upcoming exams.",
+      "tips": "Tips to keep going",
+      "tipsHint": "An idea to get back to it when you’ve drifted away from revising.",
+      "offers": "Cortex offers",
+      "offersHint": "Off by default: without your OK, you get none. Checking means yes; unchecking afterwards refuses them all.",
+      "offersHintPaid": "You’ve already bought on Cortex, so you may get offers. Uncheck to refuse them all.",
+      "service": "Service emails (sign-in, payment, receipt) and the one confirming a subscription cancellation are always sent: they can’t be turned off.",
+      "saved": "Saved.",
+      "failed": "Not saved. Check your connection and try again."
+    },
     "export": {
       "title": "My data",
       "description": "Download an archive of everything Cortex stores about you: profile, courses, imported materials, generated exams, weak points, credit history and files. tar.gz format, with one JSON file per table.",
@@ -768,7 +792,8 @@
       "purchaseType": {
         "pack": "10-credit pack",
         "subscription": "Pro subscription",
-        "methode": "The method (lifetime access)"
+        "methode": "The method (lifetime access)",
+        "pass": "Exam pass (6 weeks)"
       },
       "cancelUnconfigured": "Request received, but Stripe is not set up to schedule the cancellation. The publisher will handle it manually.",
       "cancelFailed": "Request received, but the automatic cancellation failed. The publisher will handle it manually."
@@ -882,6 +907,17 @@
       "subscriptionConsent": "I request that my subscription start immediately. If I withdraw within 14 days, the proportionate amount for the service already provided will remain due.",
       "packConsent": "I request immediate access to my credits and acknowledge that I lose my right of withdrawal as soon as I first use them.",
       "methodeConsent": "I request immediate access to the method and acknowledge that I lose my right of withdrawal as soon as I first use it.",
+      "passOffer": "{count, plural, one {{formatted} credit} other {{formatted} credits}} for your mock exams, usable in the 6 weeks before your exam and spent before your other credits · whatever is left on the last day is lost · your files in the cloud for 12 months",
+      "passExamDate": "Your exam date (suggested from your courses, editable)",
+      "passWindow": "Credits usable from {start} to {end} inclusive.",
+      "passWindowDefault": "No exam date: 42 days from payment, until {end} inclusive.",
+      "passDateInvalid": "Pick a real date between today and one year from now, or leave the field empty.",
+      "passPocket": "Exam pass",
+      "passActive": "<num>{count, plural, one {{formatted} credit} other {{formatted} credits}}</num><muted> · until {date} inclusive</muted>",
+      "passUpcoming": "{count, plural, one {{formatted} credit} other {{formatted} credits}} from {date}",
+      "passNote": "Spent first; whatever is left when the pass ends is lost, never carried over.",
+      "paymentPass": "Exam pass",
+      "passColumn": "Pass",
       "subscribe": "Subscribe",
       "buy": "Buy",
       "termsAccepted": "Terms of sale accepted on {date} (version {version}),",
@@ -890,10 +926,7 @@
       "history": "History",
       "historyEmpty": "No transactions yet. Choose a subscription or pack above to get credits.",
       "historyLabel": "Credit history, scrollable table",
-      "reasons": {
-        "signup": "Welcome credits",
-        "admin_grant": "Credits offered"
-      },
+      "historyRefund": "Refund",
       "payments": "Payments and invoices",
       "paymentsLabel": "Payments and invoices, scrollable table",
       "paymentsHint": "The invoice for each payment, as a PDF.",
@@ -928,6 +961,7 @@
         "pro_yearly": "Pro yearly",
         "credits_10": "10-credit pack",
         "credits_40": "40-credit pack",
+        "pass_examens": "Exam pass",
         "methode_lifetime": "The method (lifetime access)"
       },
       "includedInPro": " It’s included in your Pro."
@@ -980,6 +1014,9 @@
         "noPro": "no Pro subscription",
         "packsTitle": "Pack credits",
         "packsNote": "never expire",
+        "passTitle": "Exam pass",
+        "passUntil": "until {date} inclusive, lost afterwards",
+        "passFrom": "from {date}",
         "monthPro": "Pro credits used this month",
         "usedOf": "{used} / {granted}",
         "proReset": "Back to {granted} on {date}. Unused Pro credits don’t roll over.",
@@ -997,6 +1034,10 @@
         "failed": "Couldn’t load more. Try again shortly.",
         "split": "{pro} Pro · {packs} packs",
         "fromPro": "Pro credits",
+        "fromPass": "exam pass",
+        "partPro": "{n} Pro",
+        "partPass": "{n} pass",
+        "partPacks": "{n} packs",
         "refund": "Refunded: +{credits} on {date}",
         "refundPartial": "Partly refunded: +{credits} on {date}",
         "origin": {
@@ -2028,7 +2069,8 @@
       "credits_40": "40-credit pack",
       "pro_monthly": "Cortex Pro monthly",
       "pro_yearly": "Cortex Pro yearly",
-      "methode_lifetime": "The Cortex method (lifetime access)"
+      "methode_lifetime": "The Cortex method (lifetime access)",
+      "pass_examens": "Exam pass (6 weeks)"
     },
     "discount": "Discount",
     "discountNamed": "Discount “{name}”"
@@ -2039,11 +2081,14 @@
       "credits_40": "Your Cortex receipt: 40-credit pack",
       "pro_monthly": "Your Cortex receipt: Pro monthly subscription",
       "pro_yearly": "Your Cortex receipt: Pro yearly subscription",
-      "methode_lifetime": "Your Cortex receipt: the method (lifetime access)"
+      "methode_lifetime": "Your Cortex receipt: the method (lifetime access)",
+      "pass_examens": "Your Cortex receipt: exam pass"
     },
     "title": "Payment received",
     "leadPack": "Thank you for your purchase: your 10 credits are in your Cortex account.",
     "leadMethode": "Thank you for your purchase: the Cortex method is now open on your account, for life.",
+    "leadPass": "Thank you for your purchase: your {credits} exam pass credits can be used until {lastDay} inclusive.",
+    "leadPassUnknown": "Thank you for your purchase: your exam pass is on your Cortex account.",
     "leadSubscription": "Thank you: we have received the payment for your Cortex Pro subscription.",
     "product": "Product",
     "period": "Period",
@@ -2205,6 +2250,8 @@
     }
   },
   "intro": {
+    "offersLabel": "Get Cortex offers from time to time (optional)",
+    "offersHint": "You can change your mind any time in your account.",
     "metadata": "Welcome",
     "step": "Step {current} of {total}",
     "skip": "Skip",
@@ -2561,5 +2608,23 @@
       "lifetimeCta": "Buy the method",
       "owned": "Lifetime access"
     }
+  },
+  "unsubscribe": {
+    "confirmTitle": {
+      "conseil": "Stop getting tips?",
+      "rappel": "Stop getting exam reminders?",
+      "offre": "Stop getting offers?"
+    },
+    "confirmLead": "You will still get the emails tied to your account, like sign-in links and receipts.",
+    "confirm": "Yes, stop sending them",
+    "doneTitle": {
+      "conseil": "Done: no more tips.",
+      "rappel": "Done: no more exam reminders.",
+      "offre": "Done: no more offers."
+    },
+    "doneLead": "This takes effect right away. You can change your mind anytime in Account.",
+    "invalidTitle": "This link doesn't work",
+    "invalidLead": "Your email app may have cut it. Once signed in, you can manage your emails in Account.",
+    "account": "Open Account"
   }
 }

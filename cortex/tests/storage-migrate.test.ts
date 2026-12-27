@@ -81,6 +81,20 @@ test("vérification : un objet altéré ou absent du seau est signalé", async (
   assert.deepEqual(v, { checked: 2, mismatched: ["u/ben/ml/exams/exam-1.pdf"], missing: ["u/ben/ml/refs/final 2024.pdf"] });
 });
 
+test("volume rattaché après coup : une copie repérée puis supprimée du seau ne réapparaît pas, sans repère elle reviendrait", async () => {
+  const { S3Store } = await import("../lib/storage/s3");
+  for (const mark of [false, true]) {
+    const root = volume();
+    const { bucket, objects } = fakeBucket();
+    await migrateToBucket({ bucket, root, prefix: "", write: true, ...quiet });
+    await verifyBucket({ bucket, root, prefix: "", mark, ...quiet });
+    objects.delete("u/ben/ml/refs/final 2024.pdf"); // supprimé par l'app pendant que le volume était détaché
+    const store = new S3Store({ bucket, root, prefix: "", presign: true, sharedTransit: true });
+    assert.equal(await store.read(path.join(root, "u/ben/ml/refs/final 2024.pdf")) === null, mark);
+    assert.equal((await store.read(path.join(root, "u/ben/ml/exams/exam-1.pdf")))?.toString(), "%PDF-exam");
+  }
+});
+
 test("un original en transit (compte gratuit) n'est ni migré vers le seau ni compté comme à archiver", async () => {
   const root = volume();
   const { LocalFsStore } = await import("../lib/storage/local");

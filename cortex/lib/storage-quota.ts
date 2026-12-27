@@ -34,7 +34,9 @@ import { storage } from "@/lib/storage";
  * objet : le disque local du conteneur, qui reçoit la copie de chaque envoi) garde
  * moins de 10 % d'espace libre : un conteneur unique dont le disque est plein tombe
  * pour tout le monde. Avant de refuser, le cache des images de pages (régénérable,
- * lib/page-cache) est vidé et le volume mesuré de nouveau. Contrôlé AVANT de lire ou d'écrire, sur la taille
+ * lib/page-cache) est vidé et le volume mesuré de nouveau. Sans volume (stockage objet seul), le
+ * disque mesuré est celui de la machine hôte, partagé avec d'autres : son pourcentage ne dit rien de
+ * Cortex, seule compte la place absolue pour la copie d'un envoi (CONTAINER_MIN_FREE_BYTES). Contrôlé AVANT de lire ou d'écrire, sur la taille
  * annoncée (Content-Length) — la lecture réelle reste bornée par
  * lib/upload-limit.
  */
@@ -75,9 +77,26 @@ function volume(): { free: number; total: number } | null {
   return disk && disk.total > 0 ? disk : null;
 }
 
-/** Espace du volume de données (octets libres et total), ou null hors mesure : lu par le bilan d'exploitation. */
+let _onVolume: boolean | null = null;
+/** (tests) impose la présence d'un volume ; null = détection réelle. */
+export function setOnVolumeForTests(v: boolean | null): void { _onVolume = v; }
+
+/** Stockage objet sans volume : le dossier de données est sur le disque du conteneur, celui de `/`. */
+function onContainerDisk(): boolean {
+  if (storage().kind !== "s3") return false;
+  if (_onVolume !== null) return !_onVolume;
+  try {
+    const root = dataRoot();
+    return fs.statSync(fs.existsSync(root) ? root : path.dirname(root)).dev === fs.statSync("/").dev;
+  } catch { return false; }
+}
+
+/** Place exigée d'un envoi sur le disque du conteneur, une fois sa copie écrite. */
+export const CONTAINER_MIN_FREE_BYTES = 512 * MiB;
+
+/** Espace du volume de données (octets libres et total), ou null hors mesure (sans volume) : lu par le bilan d'exploitation. */
 export function volumeSpace(): { free: number; total: number } | null {
-  return volume();
+  return onContainerDisk() ? null : volume();
 }
 
 /** Marge d'espace libre exigée d'un envoi (fraction du volume). */
@@ -183,9 +202,11 @@ export async function checkStorage(
   // Envoi : 10 % du volume (on protège la marge). Génération : une marge
   // ABSOLUE (cf. GENERATION_MIN_FREE_BYTES) — sinon un volume rempli par
   // l'usage payé priverait tous les comptes de génération.
+  const container = onContainerDisk();
+  const minFree = opts.minFreeBytes ?? (container ? CONTAINER_MIN_FREE_BYTES : null);
   const tooFull = (d: { free: number; total: number }) => {
     const freeAfter = d.free - Math.max(0, incomingBytes);
-    return opts.minFreeBytes != null ? freeAfter < opts.minFreeBytes : freeAfter / d.total < minFreeRatio();
+    return minFree != null ? freeAfter < minFree : freeAfter / d.total < minFreeRatio();
   };
   let disk = volume();
   if (disk && tooFull(disk)) {
@@ -201,7 +222,7 @@ export async function checkStorage(
       alertVolumeFull(disk, incomingBytes);
       return refusal(413, opts.what === "produce_exam" ? "storage_server_full_exam" : "storage_server_full_upload");
     }
-    warnVolumeLow(disk);
+    if (!container) warnVolumeLow(disk);
   }
   return (await accountRoom(userId))(incomingBytes);
 }

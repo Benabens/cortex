@@ -24,12 +24,14 @@ import { stillBilling } from "@/lib/billing/subscription-windows";
  *  - `users`, `accounts` (OAuth), `verification_tokens` (par e-mail) → plus aucun
  *    moyen de se connecter ;
  *  - `courses` possédés, `tenants` (registre), `gen_events`, `credit_transactions`,
- *    `active_jobs` (réservations en cours), `stripe_purchases` (achats),
+ *    `active_jobs` (réservations en cours), `stripe_purchases` (achats), `exam_passes` et
+ *    `exam_pass_spends` (pass examens et leurs dépenses),
  *    `subscriptions` et `stripe_invoices` (abonnement Pro), `stripe_customers`
  *    et `checkout_locks` (client Stripe, checkout ouvert), `stripe_receipts` (reçus à envoyer), `stripe_payments`
  *    (montants encaissés), `terms_acceptances`,
  *    `question_reports` (signalements de questions et leurs commentaires) ;
  *  - `admin_audit` : les gestes de la console qui visaient ce compte (crédits offerts et leur motif) ;
+ *  - `relance_prefs`, `relance_sends`, `relance_decisions`, `relance_overrides`, `relance_checkout_expired` (lib/relances) ;
  *  - chaque schéma tenant `t_<user>_<cours>` (Postgres, DROP … CASCADE) — donc
  *    sources, items, examens, faiblesses, planning, jobs, banque… d'un coup ;
  *  - tous les fichiers du volume sous `data/u/<slug>/` (données des cours créés +
@@ -196,6 +198,9 @@ export async function deleteAccount(userId: string, deps: DeletionDeps = {}): Pr
     await authRun(`DELETE FROM job_queue WHERE user_id = ?`, userId);
     await authRun(`DELETE FROM stripe_purchases WHERE user_id = ?`, userId);
     await authRun(`DELETE FROM entitlements WHERE user_id = ?`, userId);
+    // Pass examens : leurs dépenses d'abord (rattachées par la session du pass), puis les pass.
+    await authRun(`DELETE FROM exam_pass_spends WHERE session_id IN (SELECT session_id FROM exam_passes WHERE user_id = ?)`, userId);
+    await authRun(`DELETE FROM exam_passes WHERE user_id = ?`, userId);
     // Abonnement et factures : l'abonnement Stripe lui-même est résilié par le
     // propriétaire depuis le tableau de bord (le portail n'est plus accessible sans compte).
     await authRun(`DELETE FROM subscriptions WHERE user_id = ?`, userId);
@@ -218,6 +223,9 @@ export async function deleteAccount(userId: string, deps: DeletionDeps = {}): Pr
     await authRun(`DELETE FROM admin_audit WHERE target_user_id = ?`, userId);
     // Fiche étudiant (lib/method/profile) : ce que l'assistant sait de la personne.
     await authRun(`DELETE FROM student_profiles WHERE user_id = ?`, userId);
+    // Relances (lib/relances) : préférences, envois, journal, accords de l'admin.
+    const { deleteRelancesOf } = await import("@/lib/relances/store");
+    await deleteRelancesOf(userId);
     // Morceaux d'un envoi en cours (lib/method/upload) : du contenu de cours, rattaché par le ticket.
     await authRun(`DELETE FROM upload_chunks WHERE token_hash IN (SELECT token_hash FROM upload_tickets WHERE user_id = ?)`, userId);
     for (const table of ["oauth_tokens", "oauth_codes", "oauth_requests", "oauth_grants", "mcp_quotes", "upload_tickets", "mcp_conversations", "push_tokens", "push_pending"]) {

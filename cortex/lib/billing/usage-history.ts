@@ -1,13 +1,17 @@
 import { authAll, authGet } from "@/db/auth-store";
 import { nowStr } from "@/db/q";
 import { log } from "@/lib/metrics";
-import { DELTA_CENTI, billingEnabled, fromCenti, ledgerBalanceCenti, type SubRow } from "./credits";
+import { DELTA_CENTI, REFUND_LINE_PREFIXES, REFUND_LINE_SQL, billingEnabled, fromCenti, ledgerBalanceCenti, type SubRow } from "./credits";
+import { accountPasses, passBalanceCenti, type PassView } from "./exam-pass";
 import { isOwner } from "./owner";
 import { anchorOf, isYearly, nextRechargeDate, nextWindowStart, rechargeDue, standingOf } from "./subscription-windows";
+import { actionOf, type UsageAction } from "./ledger-action";
+
+export type { UsageAction };
 
 /**
- * USAGE DU COMPTE, comme une page « Usage » : ce qu'il reste dans chaque poche, ce que le
- * mois a consommé, quand les crédits Pro reviennent, et chaque mouvement du ledger.
+ * USAGE DU COMPTE, comme une page « Usage » : ce qu'il reste dans chaque poche (Pro du mois,
+ * packs, pass examens daté), ce que le mois a consommé, quand les crédits Pro reviennent, et chaque mouvement du ledger.
  *
  * LECTURE SEULE. Rien ici n'écrit : ni le crédit d'inscription ni l'ouverture d'une fenêtre
  * d'abonnement (que `getBalance` / `subscriptionCreditsCenti` font en passant). Une recharge
@@ -18,12 +22,6 @@ import { anchorOf, isYearly, nextRechargeDate, nextWindowStart, rechargeDue, sta
  * Chaque requête filtre sur `user_id` : l'historique d'un compte ne contient jamais une ligne
  * d'un autre, même pour une `ref` qui citerait un autre compte.
  */
-
-/** Ce qu'une ligne du ledger représente, pour l'étiquette affichée (traduite par l'interface). */
-export type UsageAction =
-  | "exam" | "qcm" | "exercise" | "prepare" | "format" | "plan" | "series" | "figure"
-  | "drill" | "check" | "hint" | "assist" | "generation"
-  | "purchase" | "signup" | "grant" | "reversal" | "adjustment";
 
 export type UsageOrigin = { channel: "web" | "mcp"; client: string | null } | null;
 
@@ -37,9 +35,10 @@ export type UsageEntry = {
   course: { id: string; short: string } | null;
   /** Mouvement en crédits : négatif = dépensé, positif = reçu. */
   credits: number;
-  /** Pour une dépense : part prise sur les crédits Pro du mois, et sur les packs. */
+  /** Pour une dépense : part prise sur les crédits Pro du mois, sur les packs, et sur un pass examens. */
   fromPro: number;
   fromPacks: number;
+  fromPass: number;
   /** Remboursement apparié à cette dépense (somme des parts rendues), ou null. */
   refund: { credits: number; at: string; partial: boolean } | null;
   origin: UsageOrigin;
@@ -52,8 +51,10 @@ export type UsageAccount = {
   billing: boolean;
   /** Propriétaire de l'instance : rien n'est débité ni compté (illimité, aucune jauge). */
   owner: boolean;
-  /** Soldes séparés, en crédits. null : facturation coupée ou propriétaire. */
-  balance: { pro: number; packs: number; total: number } | null;
+  /** Soldes séparés, en crédits (`pass` : pass examens en cours). null : facturation coupée ou propriétaire. */
+  balance: { pro: number; packs: number; pass: number; total: number } | null;
+  /** Pass examens du compte (à venir, en cours, finis), les plus récents d'abord. Absent : facturation coupée ou propriétaire. */
+  passes?: PassView[];
   /** Consommation du mois. null : facturation coupée ou propriétaire. */
   month: {
     /** Début de la période comptée (ISO) : fenêtre Pro en cours, sinon le 1er du mois. */
@@ -67,39 +68,6 @@ export type UsageAccount = {
 
 const iso = (s: string) => (s.includes("T") ? s : `${s.replace(" ", "T")}Z`);
 const firstOfMonth = (now: string) => `${now.slice(0, 7)}-01 00:00:00`;
-
-/** Kind interne d'une génération (clé du coût, compteur) → action affichée. */
-function actionOfKind(kind: string): UsageAction {
-  const k = kind.trim().toLowerCase();
-  if (k === "exam") return "exam";
-  if (k === "qcm") return "qcm";
-  if (k === "exercise" || k === "lab-exercise") return "exercise";
-  if (k === "prepare") return "prepare";
-  if (k === "format") return "format";
-  if (k === "blueprint") return "plan";
-  if (k === "series") return "series";
-  if (k === "figure") return "figure";
-  if (k === "drill") return "drill";
-  if (k.startsWith("check")) return "check";
-  if (k === "hint") return "hint";
-  if (k === "assist" || k.startsWith("assist")) return "assist";
-  return "generation";
-}
-
-const GENERATION_REASON = /^génération\s+(.+)$/i;
-
-function actionOf(row: { delta: number; reason: string; ref: string | null }, genKind: string | null): UsageAction {
-  const ref = row.ref ?? "";
-  if (ref.startsWith("job:") || ref.startsWith("assist:")) {
-    const fromReason = GENERATION_REASON.exec(row.reason)?.[1];
-    return actionOfKind(genKind ?? fromReason ?? "");
-  }
-  if (ref.startsWith("stripe:cs:") || /^achat\b/i.test(row.reason)) return "purchase";
-  if (ref.startsWith("signup:")) return "signup";
-  if (ref.startsWith("stripe:")) return "reversal";
-  if (row.delta > 0) return "grant";
-  return "adjustment";
-}
 
 /** Cours d'une ref de génération `job:<user>:<cours>:<id>` (le user est connu : pas d'ambiguïté sur les « : »). */
 function courseOfRef(ref: string | null, userId: string): string | null {
@@ -119,12 +87,12 @@ export function clientLabel(name: string | null | undefined): string | null {
   return n.slice(0, 40);
 }
 
-type LedgerRow = { id: number | string; delta: number | string; reason: string; ref: string | null; sub_amount: number | string | null; created_at: string };
+type LedgerRow = { id: number | string; delta: number | string; reason: string; ref: string | null; sub_amount: number | string | null; pass_amount: number | string | null; created_at: string };
 type RefundRow = { ref: string; delta: number | string; share_milli: number | string | null; offered: number | string | null; created_at: string };
 
-const REFUND_PREFIXES = ["refund:", "offered:refund:"] as const;
+const REFUND_PREFIXES = REFUND_LINE_PREFIXES;
 const isRefundRef = (ref: string | null) => !!ref && REFUND_PREFIXES.some((p) => ref.startsWith(p));
-/** Lignes de remboursement d'une dépense : la marque par défaut, une marque suffixée (`refund:<ref>:…`), et leur part Pro offerte. */
+/** Lignes de remboursement d'une dépense : la marque par défaut, une marque suffixée (`refund:<ref>:…`), et leurs parts Pro / pass offertes. */
 const refundsOf = (debit: string, ref: string) =>
   REFUND_PREFIXES.some((p) => ref === `${p}${debit}` || ref.startsWith(`${p}${debit}:`));
 
@@ -156,9 +124,9 @@ export async function getUsageHistory(userId: string, opts: { cursor?: number | 
   const limit = Math.min(50, Math.max(1, Math.floor(opts.limit ?? 20)));
   const cursor = opts.cursor && Number.isFinite(opts.cursor) && opts.cursor > 0 ? Math.floor(opts.cursor) : null;
   const rows = await authAll<LedgerRow>(
-    `SELECT id, ${DELTA_CENTI} AS delta, reason, ref, sub_amount, created_at FROM credit_transactions
+    `SELECT id, ${DELTA_CENTI} AS delta, reason, ref, sub_amount, pass_amount, created_at FROM credit_transactions
       WHERE user_id = ? ${cursor ? "AND id < ?" : ""}
-        AND (ref IS NULL OR (substr(ref, 1, 7) <> 'refund:' AND substr(ref, 1, 15) <> 'offered:refund:'))
+        AND (ref IS NULL OR NOT ${REFUND_LINE_SQL})
       ORDER BY id DESC LIMIT ?`,
     ...(cursor ? [userId, cursor, limit + 1] : [userId, limit + 1]),
   );
@@ -209,12 +177,25 @@ export async function getUsageHistory(userId: string, opts: { cursor?: number | 
   }
 
   const subRow = refunds.size > 0 ? await authGet<SubRow>(`SELECT * FROM subscriptions WHERE user_id = ?`, userId) : undefined;
+  // Part d'un pass rendue AU PASS (sans ligne au ledger) : notée par le remboursement lui-même
+  // (exam_pass_spends.restored_centi, lib/billing/exam-pass refundPassInTx), lue telle quelle.
+  const passRestored = new Map<string, number>();
+  const refundedWithPass = page.filter((r) => r.ref && refunds.has(r.ref) && Number(r.pass_amount ?? 0) > 0).map((r) => r.ref!);
+  if (refundedWithPass.length > 0) {
+    const ps = await authAll<{ ref: string; restored: number | string | null }>(
+      `SELECT s.ref, sum(s.restored_centi) restored FROM exam_pass_spends s JOIN exam_passes p ON p.session_id = s.session_id
+        WHERE p.user_id = ? AND s.ref IN (${refundedWithPass.map(() => "?").join(",")}) GROUP BY s.ref`,
+      userId, ...refundedWithPass,
+    );
+    for (const x of ps) passRestored.set(x.ref, Number(x.restored ?? 0) || 0);
+  }
   const windowStart = subRow ? proWindow(subRow, nowStr())?.since ?? null : null;
 
   const entries = page.map((r): UsageEntry => {
     const delta = Number(r.delta) || 0;
     const sub = Math.max(0, Number(r.sub_amount ?? 0) || 0);
-    const debit = delta < 0 || sub > 0;
+    const pass = Math.max(0, Number(r.pass_amount ?? 0) || 0);
+    const debit = delta < 0 || sub > 0 || pass > 0;
     const o = r.ref ? origins.get(r.ref) : undefined;
     const courseId = o?.course || courseOfRef(r.ref, userId);
     const parts = r.ref ? refunds.get(r.ref) : undefined;
@@ -222,11 +203,12 @@ export async function getUsageHistory(userId: string, opts: { cursor?: number | 
     if (parts?.length) {
       // Part achetée : la ligne `refund:` la porte. Part Pro : ligne `offered:refund:` (crédits offerts),
       // sinon remise au solde du mois au prorata de la part rendue (`share_milli`).
-      let back = 0;
+      // Part du pass : ses lignes au ledger (`offered-pass:`, `pass-debt:`) plus ce qui est revenu au pass.
+      let back = passRestored.get(r.ref!) ?? 0;
       let share = 0;
       for (const p of parts) {
         back += Math.max(0, Number(p.delta) || 0);
-        if (!p.ref.startsWith("offered:")) {
+        if (p.ref.startsWith("refund:")) {
           const s = p.share_milli == null ? 1000 : Number(p.share_milli);
           share += s;
           if (sub > 0 && !Number(p.offered) && proPartReturned(r.created_at, p.created_at, windowStart)) {
@@ -235,16 +217,17 @@ export async function getUsageHistory(userId: string, opts: { cursor?: number | 
         }
       }
       const last = parts.map((p) => p.created_at).sort().at(-1)!;
-      refund = { credits: fromCenti(Math.min(back, sub - Math.min(0, delta))), at: iso(last), partial: share < 1000 };
+      refund = { credits: fromCenti(Math.min(back, sub + pass - Math.min(0, delta))), at: iso(last), partial: share < 1000 };
     }
     return {
       id: Number(r.id),
       at: iso(r.created_at),
       action: actionOf({ delta, reason: r.reason, ref: r.ref }, o?.kind ?? null),
       course: courseId ? { id: courseId, short: shorts.get(courseId) ?? courseId } : null,
-      credits: fromCenti(delta - sub),
+      credits: fromCenti(delta - sub - pass),
       fromPro: debit ? fromCenti(sub) : 0,
       fromPacks: debit ? fromCenti(Math.max(0, -delta)) : 0,
+      fromPass: debit ? fromCenti(pass) : 0,
       refund,
       origin: o?.via === "mcp" ? { channel: "mcp", client: o.client } : o?.via === "web" ? { channel: "web", client: null } : null,
     };
@@ -281,6 +264,8 @@ export async function getUsageAccount(userId: string, now = nowStr()): Promise<U
   if (!billing || owner) return { ...base, balance: null, month: null };
 
   const packsCenti = await ledgerBalanceCenti(userId);
+  const passCenti = await passBalanceCenti(userId, now);
+  const passes = await accountPasses(userId, now);
   const sub = await authGet<SubRow>(`SELECT * FROM subscriptions WHERE user_id = ?`, userId);
   const win = sub ? proWindow(sub, now) : null;
   let pro: NonNullable<UsageAccount["month"]>["pro"] = null;
@@ -304,7 +289,8 @@ export async function getUsageAccount(userId: string, now = nowStr()): Promise<U
 
   return {
     ...base,
-    balance: { pro: fromCenti(proCenti), packs: fromCenti(packsCenti), total: fromCenti(packsCenti + proCenti) },
+    balance: { pro: fromCenti(proCenti), packs: fromCenti(packsCenti), pass: fromCenti(passCenti), total: fromCenti(packsCenti + proCenti + passCenti) },
+    passes,
     month: { since: iso(since), pro, packsUsed: fromCenti(packsUsed) },
   };
 }

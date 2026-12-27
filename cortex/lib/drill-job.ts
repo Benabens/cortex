@@ -4,7 +4,7 @@ import { currentUser } from "@/db/context";
 import { generateDrill, type Drill } from "@/lib/drill";
 import { q } from "@/db/q";
 import type { JobError } from "@/lib/i18n/job-text";
-import { activeAssistantJob, ASSIST_FROM_WEB, assistJobFailed, getJob, insertReservedJob, loadJobCheckpoint, logJob, ReservationRefused, saveJobCheckpoint, setJob, startWorker, type Job } from "@/lib/jobs";
+import { activeAssistantJob, ASSIST_FROM_WEB, assistJobFailed, getJob, insertReservedJob, loadJobCheckpoint, logJob, ownsJob, ReservationRefused, saveJobCheckpoint, setJob, startWorker, type Job } from "@/lib/jobs";
 import { userError } from "@/lib/i18n/user-error";
 
 /**
@@ -70,7 +70,9 @@ async function runDrill(job: Pick<Job, "id" | "target">, creditRef: string | nul
     return { ok: true, drill };
   } catch (e) {
     const { refundAssistFailure } = await import("@/lib/billing/reserve");
-    const backCenti = await refundAssistFailure("drill", creditRef, e).catch(() => 0);
+    // Repris ou annulé ailleurs : un autre worker peut livrer cet exercice, il ne se rend pas d'ici.
+    const held = await ownsJob(job.id).catch(() => true);
+    const backCenti = held ? await refundAssistFailure("drill", creditRef, e).catch(() => 0) : 0;
     return { ok: false, error: e, backCenti };
   }
 }

@@ -117,6 +117,26 @@ test("la méthode achetée à vie apparaît au formulaire de rétractation penda
   assert.equal(request.status, "reçue");
 });
 
+test("le pass examens : consentement des crédits (pack) et rétractation pendant 14 jours tant qu’il n’est ni repris ni de test", async () => {
+  const { authRun } = await import("../db/auth-store");
+  const { consentForPlan, eligibleWithdrawals } = await import("../lib/consumer-law");
+  assert.deepEqual(consentForPlan("pass_examens"), consentForPlan("credits_10"), "contenu numérique : régime du pack");
+  const now = new Date("2026-12-20T12:00:00Z");
+  const insert = (session: string, user: string, createdAt: string, o: { livemode?: number; reversed?: number } = {}) => authRun(
+    `INSERT INTO exam_passes (session_id, user_id, payment_intent, granted_centi, remaining_centi, reversed_centi, exam_date, starts_at, ends_at, livemode, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    session, user, `pi_${session}`, 7200, 7200, o.reversed ?? 0, null, createdAt, "2027-01-30 10:00:00", o.livemode ?? 1, createdAt,
+  );
+  await insert("cs_pass_live", "pass-buyer", "2026-12-18 10:00:00");
+  await insert("cs_pass_old", "pass-old", "2026-11-01 10:00:00");
+  await insert("cs_pass_test", "pass-test", "2026-12-18 10:00:00", { livemode: 0 });
+  await insert("cs_pass_refunded", "pass-refunded", "2026-12-18 10:00:00", { reversed: 7200 });
+  assert.deepEqual(await eligibleWithdrawals("pass-buyer", now), [{
+    id: "cs_pass_live", type: "pack", item: "pass", purchasedAt: "2026-12-18 10:00:00", label: "Pass examens (6 semaines)",
+  }]);
+  for (const user of ["pass-old", "pass-test", "pass-refunded"]) assert.deepEqual(await eligibleWithdrawals(user, now), [], user);
+});
+
 test("la notification éditeur utilise PUBLISHER_EMAIL et est omise sans configuration", async () => {
   const { authRun } = await import("../db/auth-store");
   const { POST } = await import("../app/api/account/withdrawal/route");

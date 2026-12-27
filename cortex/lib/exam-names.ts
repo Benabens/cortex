@@ -73,6 +73,29 @@ export function examYear(name: string): number | null {
   return short ? 2000 + +short[1] : null;
 }
 
+/** « Midterm », « partiel », « mi-semestre »… dans l'en-tête d'une épreuve. */
+const MIDTERM_HEADER = /(?<![a-z])(?:midterm|mid-semester|partiel|mi-semestre|zwischenklausur|esonero)(?![a-z])/;
+/** « Final », « finale », « Schlussprüfung » dans l'en-tête : le premier des deux mots trouvés décide. */
+const FINAL_HEADER = /(?<![a-z])(?:final|finale|schlussprufung|endklausur)(?![a-z])/;
+
+/** Zone de titre d'une épreuve : ses 5 premières lignes non vides, 400 caractères au plus (les consignes viennent après). */
+const TITLE_LINES = 5;
+const TITLE_CHARS = 400;
+
+/**
+ * Genre d'une épreuve que son nom ne dit pas (« test-blanc-octobre-2026 », « phys-201a-2020 »), lu dans sa zone de titre
+ * seulement (pas dans les consignes, où « les questions du partiel… » ne dit rien du genre) : un mot de partiel en fait un
+ * partiel, sauf si un mot de final vient avant (« Final exam … after the midterm ») ; sinon un final. Ne sert QUE quand
+ * le nom ne tranche pas (`examKind` null) : le nom décide toujours d'abord.
+ */
+export function examKindFromHeader(text: string): "final" | "midterm" {
+  const title = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, TITLE_LINES).join("\n").slice(0, TITLE_CHARS);
+  const head = title.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const mid = head.search(MIDTERM_HEADER);
+  const fin = head.search(FINAL_HEADER);
+  return mid >= 0 && (fin < 0 || mid < fin) ? "midterm" : "final";
+}
+
 /** Type d'une épreuve d'après son nom (et ses dossiers) ; null si ce n'est pas une annale. */
 export function examKind(rel: string): "final" | "midterm" | null {
   const f = norm(rel);
@@ -147,10 +170,11 @@ function examNumber(year: number | null, ...names: string[]): number | null {
  *  Préfère une source SCANNABLE (PDF rendable en vision) à un extrait HTML : c'est générique
  *  (aucune matière) et ça permet l'index/scan là où un site et un PDF coexistent pour la même épreuve.
  *  Sans année, un corrigé est écarté quand son énoncé (même radical) est là. */
-export function pickEnonces<R extends { path: string; title: string; year: number | null }>(rows: R[]): R[] {
+export function pickEnonces<R extends { path: string; title: string; year: number | null; kind?: string }>(rows: R[]): R[] {
   const isSol = (r: R) => isSolutionName(r.path) || isSolutionName(r.title);
   const isPdf = (s: string) => /\.pdf$/i.test(s);
-  const kindOf = (r: R) => examKind(`${r.path} ${r.title}`) ?? "final";
+  // Le genre rangé en base quand la ligne l'a (nom, sinon en-tête du texte : lib/sources), sinon le nom.
+  const kindOf = (r: R) => (r.kind === "final" || r.kind === "midterm" ? r.kind : examKind(`${r.path} ${r.title}`) ?? "final");
   // score : énoncé (pas corrigé) avant tout, puis scannable (PDF) avant HTML.
   const score = (r: R) => (isSol(r) ? 0 : 2) + (isPdf(r.path) ? 1 : 0);
   const byKey = new Map<string, R[]>();

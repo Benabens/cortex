@@ -18,11 +18,11 @@ after(async () => {
 });
 
 test("planificateur : jour marqué fait mais sans dump (ou sans compte rendu) → relancé une fois, puis fait", async () => {
-  const { dailyBackupTick, recordBackupResult, claimDailyBackup } = await import("../lib/backup-schedule");
+  const { dailyBackupTick, recordBackupResult } = await import("../lib/backup-schedule");
   const env = { BACKUP_S3_ENDPOINT: "https://s3.example.test", BACKUP_S3_BUCKET: "b", BACKUP_S3_ACCESS_KEY_ID: "a", BACKUP_S3_SECRET_ACCESS_KEY: "s", BACKUP_HOUR_UTC: "3" };
   const day = "2026-10-01";
   // Situation de prod : l'ancien code a marqué le jour « fait » (aucun compte rendu, pas de dump).
-  assert.equal(await claimDailyBackup(day), true);
+  await (await import("../db/auth-store")).authRun(`INSERT INTO app_meta (key, value) VALUES (?, ?)`, "backup:daily", day);
   let runs = 0;
   const runOkFor = (d: string) => async () => { runs++; await recordBackupResult(d, { postgres: true, folder: `cortex-backup-${runs}` }); return 0; };
   const runOk = runOkFor(day);

@@ -255,7 +255,10 @@ function useFormatSummary(): (format: DeclaredFormatDto | null) => string | null
     if (!format || !kind) return null;
     return [
       formatT(kind.key),
-      format.questionCount ? t(hasChoices(format.kind) ? "formatQuestions" : "formatSubjects", { count: format.questionCount }) : null,
+      format.kind === "mixed" && format.questionCount
+        ? (format.openCount ? t("formatMixed", { qcm: format.questionCount, open: format.openCount }) : t("formatMixedQcmOnly", { count: format.questionCount }))
+        : format.kind === "mixed" && format.openCount ? t("formatOpenOnly", { count: format.openCount })
+        : format.questionCount ? t(hasChoices(format.kind) ? "formatQuestions" : "formatSubjects", { count: format.questionCount }) : null,
       format.durationMin ? t("formatMinutes", { minutes: format.durationMin }) : null,
     ].filter(Boolean).join(" · ");
   };

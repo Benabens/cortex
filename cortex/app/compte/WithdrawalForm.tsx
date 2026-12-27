@@ -8,7 +8,7 @@ import { useLocale, useTranslations } from "use-intl/react";
 import { useFmt } from "@/lib/i18n/use-fmt";
 import { body, note, section, sectionHint, sectionTitle } from "./section";
 
-export type Purchase = { id: string; type: "pack" | "subscription"; item?: "methode"; purchasedAt: string; label: string };
+export type Purchase = { id: string; type: "pack" | "subscription"; item?: "methode" | "pass"; purchasedAt: string; label: string };
 
 /** Clé du libellé d'un achat : la méthode à vie a le sien, le reste suit son régime (pack, abonnement). */
 const labelKey = (p: Purchase) => `purchaseType.${p.item ?? p.type}` as const;

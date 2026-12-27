@@ -23,8 +23,8 @@ export async function recordPurchaseConsent(o: { userId: string; plan: PlanKey; 
   );
 }
 
-/** `item: "methode"` : l'achat unique de la méthode (régime du contenu numérique, comme un pack). */
-export type EligiblePurchase = { id: string; type: PurchaseType; item?: "methode"; purchasedAt: string; label: string };
+/** `item` : un achat unique (méthode à vie, pass examens), régime du contenu numérique comme un pack. */
+export type EligiblePurchase = { id: string; type: PurchaseType; item?: "methode" | "pass"; purchasedAt: string; label: string };
 
 export async function eligibleWithdrawals(userId: string, now = new Date()): Promise<EligiblePurchase[]> {
   const since = new Date(now.getTime() - 14 * 86400_000).toISOString().slice(0, 19).replace("T", " ");
@@ -55,8 +55,15 @@ export async function eligibleWithdrawals(userId: string, now = new Date()): Pro
      WHERE user_id = ? AND kind = 'methode' AND source = 'purchase' AND stripe_ref IS NOT NULL
        AND revoked_at IS NULL AND granted_at >= ?`, userId, since,
   );
+  // Le pass examens (lib/billing/exam-pass) : payé en live, pas encore repris (remboursement, litige).
+  const passes = await authAll<{ id: string; purchased_at: string }>(
+    `SELECT session_id id, created_at purchased_at FROM exam_passes
+     WHERE user_id = ? AND created_at >= ? AND livemode = 1 AND reversed_centi = 0
+     ORDER BY created_at DESC`, userId, since,
+  );
   return [
     ...methode.map((p) => ({ id: p.id, type: "pack" as const, item: "methode" as const, purchasedAt: p.purchased_at, label: "La méthode (accès à vie)" })),
+    ...passes.map((p) => ({ id: p.id, type: "pack" as const, item: "pass" as const, purchasedAt: p.purchased_at, label: PLANS.pass_examens.label })),
     ...packs.map((p) => ({ id: p.id, type: "pack" as const, purchasedAt: p.purchased_at, label: "Pack de 10 crédits" })),
     ...subscriptions.map((p) => ({ id: p.id, type: "subscription" as const, purchasedAt: p.purchased_at, label: "Abonnement Pro" })),
   ];

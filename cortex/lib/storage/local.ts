@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CourseFiles, FileEntry, FileStat, PutOptions, ServeOptions } from "@/lib/storage";
 import { serveLocalFile } from "@/lib/storage/http";
-import { clearTransit, markTransit } from "@/lib/storage/transit";
+import { clearTransit, inTransit, markTransit } from "@/lib/storage/transit";
 
 /** Fichiers sous `dir`, récursivement, sans suivre les liens symboliques. */
 /** Jamais des données de cours : un contenu de cours tiré d'un dépôt peut en contenir. */
@@ -47,6 +47,7 @@ export function writeLocal(file: string, body: Buffer | Uint8Array | string, exc
 /** Le disque, tel quel : le comportement d'avant la couture, sans aucune variable. */
 export class LocalFsStore implements CourseFiles {
   readonly kind = "local" as const;
+  readonly sharedTransit = false;
   constructor(readonly root: string) {}
 
   /**
@@ -92,4 +93,10 @@ export class LocalFsStore implements CourseFiles {
   async withLocalDir<T>(_paths: string[], fn: () => Promise<T>) {
     return fn();
   }
+
+  // Pas de seau : le transit n'est que sur ce disque.
+  async refreshLocal() {}
+  async transitObjects() { return []; }
+  async dropTransit() { return false; }
+  async isTransit(file: string) { return inTransit(this.root, file); }
 }

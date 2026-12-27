@@ -150,6 +150,8 @@ async function sendOne(row: Row, stripe: ReceiptStripe, send: Send, report: Rece
     accountUrl: `${origin}/compte`,
     invoiceUrl: `${origin}/api/billing/invoices/${encodeURIComponent(row.source_id)}`,
     contact: configuredContactEmail(),
+    // Pass examens : le reçu dit ses crédits et leur dernier jour (fenêtre fixée au webhook).
+    pass: row.plan === "pass_examens" ? await import("./exam-pass").then((m) => m.passOfSession(row.source_id)).catch(() => null) : null,
   });
   const outcome = await send({ to: email, ...mail, idempotencyKey: `${key}:${claim.chain}` });
   if (outcome.ok) {

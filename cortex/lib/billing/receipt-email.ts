@@ -36,14 +36,22 @@ function orderRows(o: Order, locale: Locale): Array<[string, string, boolean?]> 
 
 const esc = emailEsc;
 
-/** `contact` : adresse de support configurée, ou null (la ligne « une question ? » disparaît). */
-export function receiptEmail(o: Order, opts: { locale: Locale; accountUrl: string; invoiceUrl: string; contact: string | null }): ReceiptMail {
+/**
+ * `contact` : adresse de support configurée, ou null (la ligne « une question ? » disparaît).
+ * `pass` : pour un pass examens, ses crédits et leur dernier jour (lib/billing/exam-pass) ; absent,
+ * le reçu le nomme sans chiffre.
+ */
+export function receiptEmail(o: Order, opts: { locale: Locale; accountUrl: string; invoiceUrl: string; contact: string | null; pass?: { credits: number; lastDay: string } | null }): ReceiptMail {
   const { locale, contact } = opts;
   const t = translator(locale);
   const C = EMAIL_PALETTE;
   const rows = orderRows(o, locale);
   const subject = t(`receipt.subject.${o.plan}`);
-  const lead = t(o.plan === "methode_lifetime" ? "receipt.leadMethode" : o.kind === "pack" ? "receipt.leadPack" : "receipt.leadSubscription");
+  const lead = o.plan === "pass_examens"
+    ? (opts.pass
+      ? t("receipt.leadPass", { credits: fmt(locale).number(opts.pass.credits), lastDay: fmt(locale).date(opts.pass.lastDay) })
+      : t("receipt.leadPassUnknown"))
+    : t(o.plan === "methode_lifetime" ? "receipt.leadMethode" : o.kind === "pack" ? "receipt.leadPack" : "receipt.leadSubscription");
   const row = (label: string, value: string) => t("receipt.row", { label, value });
 
   const text = [

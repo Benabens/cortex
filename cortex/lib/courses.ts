@@ -130,6 +130,7 @@ function parseExamFormat(raw: string | null | undefined): DeclaredFormat | null 
     return {
       kind: v.kind as DeclaredFormat["kind"],
       questionCount: num(v.questionCount),
+      ...(v.kind === "mixed" && Number.isInteger(v.openCount) && (v.openCount as number) > 0 ? { openCount: v.openCount as number } : {}),
       durationMin: num(v.durationMin),
       language: typeof v.language === "string" ? v.language : null,
       ...(STORED_ANSWER_MODES.includes(v.answerMode) ? { answerMode: v.answerMode as AnswerMode } : {}),

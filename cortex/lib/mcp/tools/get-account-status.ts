@@ -1,5 +1,6 @@
 import * as z from "zod/v4";
 import { billingEnabled, creditCost, fromCenti, purchasedBalanceCenti, subscriptionCreditsCenti } from "@/lib/billing/credits";
+import { accountPasses, passBalanceCenti } from "@/lib/billing/exam-pass";
 import { dailyLimit, usedToday } from "@/lib/billing/guards";
 import { getUsageLimits } from "@/lib/billing/limits";
 import { remainingLine } from "@/lib/billing/limits-text";
@@ -63,7 +64,7 @@ const output = z.object({
   billing_enabled: z.boolean(),
   owner_mode: z.boolean().describe("true = owner of this Cortex instance: nothing is charged or counted, credits and daily limits do not apply."),
   credits: z.object({
-    balance: z.number().describe("Total credits available now (purchased + this month's subscription credits)."),
+    balance: z.number().describe("Total credits available now (purchased + this month's subscription credits + exam pass credits in their window)."),
     purchased: z.number(),
     subscription_this_month: z.number(),
   }).nullable(),
@@ -85,6 +86,17 @@ const output = z.object({
     check_answer: z.number(),
   }).loose().describe("Credits per kind of generation, as charged on this instance (owner: nothing is charged)."),
   quotas: z.object({ generations: quota, assistance: quota, imports: quota.describe("New course sources added per day (add_course_source, request_upload); higher on the Pro plan (D9).") }),
+  // Ajouté à la RACINE (ouverte), comme costs_by_type : un client au schéma d'avant l'accepte (#52).
+  exam_pass: z.object({
+    credits_left: z.number().describe("Exam pass credits usable right now (spent before any other credits)."),
+    passes: z.array(z.object({
+      credits_left: z.number(),
+      starts_at: z.string().describe("First moment they can be used, in ISO 8601 UTC."),
+      last_day: z.string().describe("Last day the credits can be used (YYYY-MM-DD, Europe/Zurich); what is left after it is lost."),
+      exam_date: z.string().nullable(),
+      status: z.enum(["upcoming", "active"]),
+    })).describe("Passes not yet finished, soonest end first."),
+  }).nullable().describe("Exam pass: dated credits usable in the weeks before an exam. null when billing is off or the account never bought one."),
   account_usage: accountUsage.describe("Balance split between Pro and pack credits, this month's consumption, when Pro credits reset, and the latest movements: the same as the Usage page of the app."),
   usage_limits: usageLimits.describe("Every limit that can stop a generation, and how many of each kind can still be launched. Check it before suggesting a paid action."),
   app_link: z.string(),
@@ -113,7 +125,8 @@ export default defineTool({
     "(mock exams count as generations; drills and answer checks count as assistance). " +
     "usage_limits gives every limit that can stop a generation (credits, daily quotas, daily compute, monthly capacity, storage) with its reset time, " +
     "and how many of each kind the student can still launch: the same numbers the app shows and the paid tools enforce. " +
-    "account_usage splits the balance between Pro and pack credits, gives this month's consumption, when Pro credits reset, and the latest credit movements. Read-only and free.",
+    "account_usage splits the balance between Pro and pack credits, gives this month's consumption, when Pro credits reset, and the latest credit movements. " +
+    "exam_pass gives the dated exam pass credits and the last day they can be used. Read-only and free.",
   kind: "read",
   annotations: READ_ONLY_HINTS,
   userSummary: "getAccountStatus",
@@ -124,6 +137,8 @@ export default defineTool({
     const owner = await isOwner(ctx.principal.userId);
     const purchased = on ? await purchasedBalanceCenti() : 0;
     const sub = on ? await subscriptionCreditsCenti() : 0;
+    const passCenti = on ? await passBalanceCenti(ctx.principal.userId) : 0;
+    const passes = on ? await accountPasses(ctx.principal.userId) : [];
     const usage = await getUsageLimits(ctx.principal.userId);
     const left = (k: keyof typeof usage.generations) => {
       const g = usage.generations[k];
@@ -137,7 +152,15 @@ export default defineTool({
     return {
       billing_enabled: on,
       owner_mode: owner,
-      credits: on ? { balance: fromCenti(purchased + sub), purchased: fromCenti(purchased), subscription_this_month: fromCenti(sub) } : null,
+      credits: on ? { balance: fromCenti(purchased + sub + passCenti), purchased: fromCenti(purchased), subscription_this_month: fromCenti(sub) } : null,
+      exam_pass: passes.length > 0
+        ? {
+            credits_left: fromCenti(passCenti),
+            passes: passes.filter((p) => p.status !== "expired").sort((a, b) => a.endsAt.localeCompare(b.endsAt)).map((p) => ({
+              credits_left: p.remaining, starts_at: `${p.startsAt.replace(" ", "T")}Z`, last_day: p.lastDay, exam_date: p.examDate, status: p.status as "upcoming" | "active",
+            })),
+          }
+        : null,
       costs: { mock_exam: fromCenti(creditCost("exam")), drill: fromCenti(creditCost("assist")), check_answer: fromCenti(creditCost("assist")) },
       // Lus comme au débit (creditCost, donc CREDITS_COST_JSON ; costForJob pour la taille standard du QCM).
       costs_by_type: {

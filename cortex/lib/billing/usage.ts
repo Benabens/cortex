@@ -444,6 +444,8 @@ async function assertSpendCapUnchecked(): Promise<void> {
  * et borne toujours la boucle. Prix du 23/11 (Opus 5.5) : le prix couvre le p95 à 45 %, le
  * plafond (0,9 $ par crédit, plus du double de ce p95) laisse donc finir un job lent sans
  * changer de valeur. JOB_SPEND_CAP_USD_PER_CREDIT la règle, `unlimited` la lève.
+ * La part d'un débit prise sur un pass examens est bornée plus bas, à ce que ses crédits ont
+ * rapporté (lib/billing/exam-pass, passSpendCapUsd) ; achetés et abonnement gardent ce plafond.
  */
 export function spendCapUsdPerCredit(): number | null {
   return floatLimit("JOB_SPEND_CAP_USD_PER_CREDIT", 0.9);
@@ -455,12 +457,16 @@ export async function reservationCapUsd(ref: string): Promise<number | null> {
   if (ref.startsWith("exam-topics:")) return freeToolLimits().runUsd;
   const perCredit = spendCapUsdPerCredit();
   if (perCredit === null) return null;
-  const debit = await authGet<{ delta: number | string; sub_amount: number | string | null }>(
-    `SELECT ${DELTA_CENTI} AS delta, sub_amount FROM credit_transactions WHERE ref = ? AND ${GENERATION_DEBIT_SQL}`, ref,
+  const debit = await authGet<{ delta: number | string; sub_amount: number | string | null; pass_amount: number | string | null }>(
+    `SELECT ${DELTA_CENTI} AS delta, sub_amount, pass_amount FROM credit_transactions WHERE ref = ? AND ${GENERATION_DEBIT_SQL}`, ref,
   );
   if (!debit) return null;
+  // Les trois poches du débit (lib/billing/reserve). Achetés (delta) et abonnement : au plafond par
+  // crédit. Pass examens : à la valeur ENCAISSÉE de ses crédits (lib/billing/exam-pass), plus basse.
+  const { passSpendCapUsd } = await import("./exam-pass");
+  const passUsd = Number(debit.pass_amount ?? 0) > 0 ? await passSpendCapUsd(ref, perCredit) : 0;
   const centi = Math.max(0, -Number(debit.delta)) + Math.max(0, Number(debit.sub_amount ?? 0));
-  return (centi / 100) * perCredit;
+  return (centi / 100) * perCredit + passUsd;
 }
 
 /** Ligne de débit d'une réservation de génération ou d'aide (reserve.ts) : la seule qui porte la preuve de paiement. */

@@ -6,8 +6,9 @@ import { checkSolution, type CheckResult } from "@/lib/check-solution";
 import type { JobError } from "@/lib/i18n/job-text";
 import { UserFacingError, userError } from "@/lib/i18n/user-error";
 import { uploadsDir } from "@/lib/paths";
+import { storage } from "@/lib/storage";
 import path from "node:path";
-import { ASSIST_FROM_WEB, assistJobFailed, getJob, insertReservedJob, loadJobCheckpoint, logJob, ReservationRefused, saveJobCheckpoint, setJob, startWorker, type Job } from "@/lib/jobs";
+import { ASSIST_FROM_WEB, assistJobFailed, getJob, insertReservedJob, loadJobCheckpoint, logJob, ownsJob, ReservationRefused, saveJobCheckpoint, setJob, startWorker, type Job } from "@/lib/jobs";
 
 /**
  * CORRECTION EN JOB (connecteur MCP) : check_answer appelait le modèle (opus, délai de 200 s)
@@ -89,13 +90,15 @@ async function runCheck(job: Pick<Job, "id" | "target">, creditRef: string | nul
   try { target = JSON.parse(job.target ?? "{}") as Partial<CheckTarget>; } catch { /* cible illisible */ }
   let statement = String(target.statement ?? "").trim();
   const answer = String(target.answer ?? "").trim();
-  const imageRel = typeof target.image === "string" && IMAGE_NAME.test(target.image)
-    ? path.relative(process.cwd(), path.join(uploadsDir(), target.image)) : null;
+  const image = typeof target.image === "string" && IMAGE_NAME.test(target.image) ? path.join(uploadsDir(), target.image) : null;
+  const imageRel = image ? path.relative(process.cwd(), image) : null;
   if (!statement || (!answer && !imageRel) || !creditRef) return { ok: false, error: new Error("Correction sans énoncé, sans réponse ou sans réservation."), backCenti: 0 };
+  // Job repris ou annulé ailleurs : un autre worker peut livrer cette correction, elle ne se rend pas d'ici.
+  const held = () => ownsJob(job.id).catch(() => true);
   // Ce qu'il fallait corriger a disparu entre le lancement et le worker : rien à corriger, l'aide est rendue.
   const vanished = async (code: "exam_part_not_found" | "sheet_exercise_not_found") => {
     const { refundGeneration } = await import("@/lib/billing/credits");
-    const backCenti = await refundGeneration(`assist ${KIND}`, creditRef).catch(() => 0);
+    const backCenti = await held() ? await refundGeneration(`assist ${KIND}`, creditRef).catch(() => 0) : 0;
     return { ok: false as const, error: new UserFacingError(userError(code), 404), backCenti };
   };
   let rubric: { rubric: { label: string; points: number }[]; reference: string } | null = null;
@@ -111,6 +114,9 @@ async function runCheck(job: Pick<Job, "id" | "target">, creditRef: string | nul
   if (sheetEx) statement = sheetEx.statement;
   const { runWithLlmAuthorization } = await import("@/lib/llm/authorization");
   try {
+    // Le worker n'a pas les fichiers du cours (run-job FILELESS) : la photo, reçue peut-être par un
+    // autre conteneur, vient du seau. Elle seule ; disque local : aucun effet.
+    if (image) await storage().withLocalDir([image], async () => {});
     const raw = await runWithLlmAuthorization({ kind: "assist", ref: creditRef }, () =>
       checkSolution({ statement, answer, imageRel, ...(rubric ? { rubric: rubric.rubric, reference: rubric.reference } : {}), ...(sheetEx ? { official: sheetEx.solution ?? sheetEx.guardAgainst, statementFromCourse: true } : {}) }));
     const check = sheetEx ? await (await import("@/lib/method/exercises")).judgedAttempt(sheetEx, answer, raw) : raw;
@@ -118,7 +124,7 @@ async function runCheck(job: Pick<Job, "id" | "target">, creditRef: string | nul
     return { ok: true, check };
   } catch (e) {
     const { refundAssistFailure } = await import("@/lib/billing/reserve");
-    const backCenti = await refundAssistFailure(KIND, creditRef, e).catch(() => 0);
+    const backCenti = await held() ? await refundAssistFailure(KIND, creditRef, e).catch(() => 0) : 0;
     return { ok: false, error: e, backCenti };
   }
 }

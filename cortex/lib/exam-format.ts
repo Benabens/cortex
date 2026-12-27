@@ -53,7 +53,13 @@ export type DocumentRule = (typeof DOCUMENT_RULES)[number];
 /** Format DÉCLARÉ par l'étudiant (fiche du cours, app ou connecteur). */
 export type DeclaredFormat = {
   kind: ExamKind;
+  /** Questions ou exercices ; pour un format MIXTE, les QCM seulement (les ouvertes : `openCount`). */
   questionCount: number | null;
+  /**
+   * Questions ouvertes d'un format MIXTE. Absent = rien de déclaré : celles des annales, sinon le défaut
+   * du plan (formats enregistrés avant le 27/12/2026 : même comportement). Jamais posé hors d'un mixte.
+   */
+  openCount?: number;
   durationMin: number | null;
   /** null = la langue du cours. */
   language: string | null;
@@ -149,6 +155,8 @@ export const QCM_DEFAULT = 20;
  */
 export const QCM_MAX = 40;
 const MIXED_OPEN_DEFAULT = 2;
+/** Plus d'ouvertes qu'ici dans un examen blanc : le plan les ramène à cette borne (et la déclaration la respecte). */
+export const OPEN_COUNT_MAX = 6;
 export const EXERCISES_MAX = 12;
 export const BLOCKS_MAX = 10;
 const BLOCKS_DEFAULT = 5;
@@ -180,7 +188,7 @@ export function planMockExam(format: ExamFormat, req: MockExamRequest): MockExam
     case "mixed": {
       const qcmCount = clamp(asked ?? (positive(format.questionCount) ? format.questionCount : QCM_DEFAULT), 1, QCM_MAX);
       const openCount = format.kind === "mixed"
-        ? (typeof format.openCount === "number" && format.openCount >= 0 ? Math.min(6, format.openCount) : MIXED_OPEN_DEFAULT)
+        ? (typeof format.openCount === "number" && format.openCount >= 0 ? Math.min(OPEN_COUNT_MAX, format.openCount) : MIXED_OPEN_DEFAULT)
         : 0;
       return { generator: "qcm", qcmCount, openCount };
     }
@@ -219,13 +227,16 @@ export function parseDeclaredFormat(input: unknown): DeclaredFormat | null {
   if (!(EXAM_KINDS as readonly string[]).includes(kind)) {
     throw new InvalidFormatError(userError("exam_format_kind_unknown", { kind: String(o.kind ?? "") }));
   }
-  const int = (raw: unknown, code: "exam_format_question_count_invalid" | "exam_format_duration_invalid", lo: number, hi: number): number | null => {
+  const int = (raw: unknown, code: "exam_format_question_count_invalid" | "exam_format_open_count_invalid" | "exam_format_duration_invalid", lo: number, hi: number): number | null => {
     if (raw === undefined || raw === null || raw === "") return null;
     const n = Number(raw);
     if (!Number.isInteger(n) || n < lo || n > hi) throw new InvalidFormatError(userError(code, { lo, hi }));
     return n;
   };
   const questionCount = int(o.questionCount ?? o.question_count, "exam_format_question_count_invalid", 1, 200);
+  // Ouvertes d'un mixte : déclarées à part des QCM. Refusé pour un autre type : jamais perdu en silence.
+  const openCount = int(o.openCount ?? o.open_count, "exam_format_open_count_invalid", 1, OPEN_COUNT_MAX);
+  if (openCount !== null && kind !== "mixed") throw new InvalidFormatError(userError("exam_format_open_count_kind"));
   const durationMin = int(o.durationMin ?? o.duration_min, "exam_format_duration_invalid", 5, 600);
   const rawLang = o.language;
   let language: string | null = null;
@@ -255,7 +266,7 @@ export function parseDeclaredFormat(input: unknown): DeclaredFormat | null {
     if (!(ANNALES_GENRES as readonly string[]).includes(g)) throw new InvalidFormatError(userError("exam_format_genre_unknown", { genre: String(rawGenre) }));
     genre = g as AnnalesGenre;
   }
-  return { kind: kind as ExamKind, questionCount, durationMin, language, ...(answerMode ? { answerMode } : {}), ...(documents ? { documents } : {}), ...(genre ? { genre } : {}) };
+  return { kind: kind as ExamKind, questionCount, ...(openCount ? { openCount } : {}), durationMin, language, ...(answerMode ? { answerMode } : {}), ...(documents ? { documents } : {}), ...(genre ? { genre } : {}) };
 }
 
 /** Réponse unique quand rien ne dit le contraire (sans annale, sans déclaration, sources muettes). */
@@ -701,7 +712,8 @@ function fromDeclared(declared: DeclaredFormat, annalesProfile: FormatProfile | 
     basis: "declared", ...(borrowed ? { withAnnales: true as const } : {}),
     kind: declared.kind,
     questionCount: declared.questionCount ?? (same ? a!.questionCount : null),
-    openCount: declared.kind === "mixed" && a?.kind === "mixed" ? a.openCount : null,
+    // Les ouvertes déclarées l'emportent ; sinon celles des annales (comportement des formats déjà enregistrés).
+    openCount: declared.kind === "mixed" ? declared.openCount ?? (a?.kind === "mixed" ? a.openCount : null) : null,
     durationMin: declared.durationMin ?? a?.durationMin ?? null,
     language, discipline, evidence: [],
     ...(blocks ? { blocks } : {}),
@@ -716,7 +728,8 @@ function fromDeclared(declared: DeclaredFormat, annalesProfile: FormatProfile | 
  * La déclaration annonce la même épreuve que l'annale : même type (un QCM déclaré n'a pas les
  * ouvertes d'une annale mixte, que son total compte) et même nombre de questions, ou aucun.
  */
-const sameCountOf = (declared: DeclaredFormat, a: ExamFormat) => declared.kind === a.kind && (declared.questionCount === null || declared.questionCount === a.questionCount);
+const sameCountOf = (declared: DeclaredFormat, a: ExamFormat) =>
+  declared.kind === a.kind && (declared.questionCount === null || declared.questionCount === a.questionCount) && (declared.openCount === undefined || declared.openCount === a.openCount);
 
 const ANSWER_LABEL: Record<AnswerMode, string> = { single: "à réponse unique", multiple: "à réponses multiples", mixed: "à réponse unique ou multiple" };
 
@@ -726,6 +739,7 @@ function describe(f: Omit<ExamFormat, "summary">): string {
   const parts = [choices ? (f.kind === "mixed" ? `${choices} + questions ouvertes` : choices) : KIND_LABEL[f.kind]];
   if (f.kind === "composite") parts[0] = `${f.questionCount ? `${f.questionCount} ` : ""}questions composées (scénario + ${f.blocks ? `${f.blocks.partsMin} à ${f.blocks.partsMax}` : "plusieurs"} sous-questions)`;
   else if (f.kind === "mixed" && f.questionCount) parts.push(mixedCountLabel(f.questionCount, f.openCount));
+  else if (f.kind === "mixed" && positive(f.openCount)) parts.push(`${f.openCount} question${f.openCount > 1 ? "s" : ""} ouverte${f.openCount > 1 ? "s" : ""}`);
   else if (f.questionCount) parts.push(`${f.questionCount} ${f.kind === "exercises" || f.kind === "essay" || f.kind === "oral" ? "sujet(s)" : "questions"}`);
   if (f.durationMin) parts.push(`${f.durationMin} min`);
   if (f.totalPoints) parts.push(`${f.totalPoints} points`);
@@ -897,7 +911,7 @@ export function requestedFormat(format: ExamFormat, kind: ExamKind | null | unde
   return {
     ...format, basis: "declared", kind,
     questionCount: sameType ? format.questionCount : null,
-    openCount: kind === "qcm" ? 0 : null,
+    openCount: kind === "qcm" ? 0 : kind === "mixed" && sameType ? format.openCount : null,
     blocks: kind === "composite" ? (sameType && format.blocks ? format.blocks : { sections: [], ...PARTS_DEFAULT, totalPoints: null }) : null,
     summary: `${KIND_LABEL[kind]} (demandé pour cet examen, en ${format.language})`,
   };

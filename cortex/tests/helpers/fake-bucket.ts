@@ -5,15 +5,19 @@ import type { ObjectBucket, S3Object } from "../../lib/storage/bucket";
 /**
  * Faux seau S3 en mémoire : une Map clé → {corps, date, type}. `clock` pilote
  * LastModified (défaut : l'heure réelle, tronquée à la seconde comme un vrai seau) ; `calls` trace les opérations (les tests comptent les envois).
- * Un objet absent lève une erreur NoSuchKey, comme le SDK.
+ * Un objet absent lève une erreur NoSuchKey, comme le SDK. `ifAbsent` sur une clé prise : 412, comme S3 ;
+ * `conditional: false` imite un seau qui ignore If-None-Match.
  */
-export function fakeBucket(clock?: { now: Date }) {
+export function fakeBucket(clock?: { now: Date }, { conditional = true } = {}) {
   const objects = new Map<string, { body: Buffer; at: Date; contentType?: string }>();
   const calls: string[] = [];
   const bodies: ("buffer" | "file")[] = [];
   const notFound = (key: string) => Object.assign(new Error(`NoSuchKey: ${key}`), { name: "NoSuchKey" });
   const bucket: ObjectBucket = {
-    async put(key, body, contentType) {
+    async put(key, body, contentType, opts) {
+      if (opts?.ifAbsent && conditional && objects.has(key)) {
+        throw Object.assign(new Error(`PreconditionFailed: ${key}`), { name: "PreconditionFailed", $metadata: { httpStatusCode: 412 } });
+      }
       bodies.push(Buffer.isBuffer(body) ? "buffer" : "file");
       const bytes = Buffer.isBuffer(body) ? Buffer.from(body) : fs.readFileSync(body.path);
       if (!Buffer.isBuffer(body) && bytes.length !== body.size) throw new Error("taille annoncée ≠ taille réelle");

@@ -13,8 +13,9 @@ import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { COURSE_MATTER_RULE } from "@/lib/course-grounding";
 import { courseLanguageName, currentExamGenre, readStoredProfile } from "@/lib/exam-format";
 import { courseMatter, excludedSourceIds, readableTitle } from "@/lib/source-scope";
-import { annaleKind, balanceWeights, exerciseMark, exerciseShares, fairBudgets, fairSamples, splitExercises, topicWeights, type AnnaleForWeights, type AnnaleKind } from "@/lib/annale-exercises";
+import { annaleKind, annaleTopicWeights, balanceWeights, exerciseMark, exerciseShares, fairBudgets, fairSamples, splitExercises, type AnnaleForWeights, type AnnaleKind } from "@/lib/annale-exercises";
 import { isSolutionName, pickEnonces } from "@/lib/exam-names";
+import { isPastExamFiledAsSheet } from "@/lib/method/exercises";
 import { corpusOrderBy } from "@/lib/corpus-order";
 import { citedKeys, readSupports, supportKind, supportMarksRule, uncoveredNote, uncoveredSupports, type ReadKind, type ShownSupport, type SupportDoc, type UncoveredTheme } from "@/lib/program-supports";
 
@@ -210,10 +211,10 @@ const PLAN_BUDGET_WITH_ANNALES = 4000;
 async function programSupports(excluded: Set<number>, planBudget: number): Promise<{ series: string; plan: string; shown: ShownSupport[] }> {
   const supportsOf = async (types: string[], kind: ReadKind, cap: number) => {
     const ph = types.map(() => "?").join(",");
-    let rows: { sid: number; text: string; title: string; path: string }[] = [];
+    let rows: { sid: number; type: string; text: string; title: string; path: string }[] = [];
     try {
-      rows = await q.all<{ sid: number; text: string; title: string; path: string }>(
-        `SELECT s.id AS sid, i.text AS text, s.title AS title, s.path AS path FROM items i JOIN sources s ON s.id = i.source_id
+      rows = await q.all<{ sid: number; type: string; text: string; title: string; path: string }>(
+        `SELECT s.id AS sid, s.type AS type, i.text AS text, s.title AS title, s.path AS path FROM items i JOIN sources s ON s.id = i.source_id
            WHERE s.type IN (${ph}) ORDER BY s.recency_weight DESC, ${await corpusOrderBy({ sources: "s", items: "i" })}`,
         ...types
       );
@@ -222,13 +223,15 @@ async function programSupports(excluded: Set<number>, planBudget: number): Promi
     } catch (e) {
       console.error("[program] supports illisibles pour la carte d'examen :", (e as Error).message);
     }
-    const bySource = new Map<number, SupportDoc>();
+    const bySource = new Map<number, SupportDoc & { doc: { type: string; title: string; path: string } }>();
     for (const r of rows) {
       const cur = bySource.get(Number(r.sid));
       if (cur) cur.text += `\n${r.text}`;
-      else bySource.set(Number(r.sid), { sid: Number(r.sid), title: readableTitle(r.title), text: r.text, solution: isSolutionName(r.path) || isSolutionName(r.title) });
+      else bySource.set(Number(r.sid), { sid: Number(r.sid), title: readableTitle(r.title), text: r.text, solution: isSolutionName(r.path) || isSolutionName(r.title), doc: { type: r.type, title: r.title, path: r.path } });
     }
-    return readSupports([...bySource.values()], kind, cap);
+    // Une annale rangée en série n'est pas un thème du programme (même règle que les séries déclarées faites).
+    const docs = [...bySource.values()].filter((d) => kind !== "series" || !isPastExamFiledAsSheet(d.doc, d.text));
+    return readSupports(docs, kind, cap);
   };
   const plan = await supportsOf(["note", "course_pdf", "course"], "chapter", planBudget);
   const series = await supportsOf(["serie", "exercise"], "series", 6000);
@@ -395,10 +398,18 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
   const modelWeights = balanceWeights(cleaned.map((t) => ({ unseen: Number(t.exam_weight) || 0 })));
   // Poids CALCULÉS quand le modèle a rattaché des exercices d'annale (barème, part par épreuve,
   // genre de l'examen préparé : lib/annale-exercises) ; sinon, ceux qu'il estime, ramenés à ~100.
-  const computed = topicWeights(
+  const verdict = annaleTopicWeights(
     cleaned.map((t) => ({ exercises: t.exercises, modelWeight: Number(t.exam_weight) || 0 })),
-    exerciseShares(corpus.annales.weights, corpus.annales.prepared),
+    corpus.annales.weights,
+    corpus.annales.prepared,
   );
+  const computed = verdict.weights;
+  const exercisesRead = corpus.annales.weights.reduce((n, a) => n + (a.exercises.length > 1 ? a.exercises.length : 0), 0);
+  if (corpus.annales.weights.length && !computed) {
+    step(`Poids des notions : ${exercisesRead} exercice(s) reconnu(s) dans ${corpus.annales.weights.length} épreuve(s), ${Math.round(verdict.citedShare)} % de l'examen rattaché à une notion : poids du modèle gardés.`, 78);
+  } else if (computed && verdict.blocks.length) {
+    step(`${verdict.blocks.length} épreuve(s) sans exercice reconnu (${verdict.blocks.join(", ")}) : leur part ne va à aucune notion en particulier.`, 78);
+  }
   if (computed?.uncited.length) step(`${computed.uncited.length} exercice(s) d'annale sans notion (${computed.uncited.slice(0, 6).join(", ")}) : leur part revient aux autres notions.`, 78);
   const upSql = `INSERT INTO topics (label, method, exo_type, trap, category, archetype, exam_weight, exam_count, source, description, supports)
      VALUES (?,?,?,?,?,?,?,?,?,?,?)

@@ -1,4 +1,5 @@
 import { AssistRefused, assistCall } from "@/lib/billing/reserve";
+import { paidAid } from "@/lib/drain";
 import { BAD_OUTPUT_CODES, OWN_LLM_CODES, llmErrorCode, llmUserError } from "@/lib/llm";
 import { errorText } from "@/lib/i18n/user-error";
 import { log } from "@/lib/metrics";
@@ -15,7 +16,7 @@ import { ToolError, codeForStatus } from "./tool";
  */
 export async function runAssist<T>(kind: string, fn: () => Promise<T>, included = false): Promise<T> {
   try {
-    return await assistCall(kind, fn, included);
+    return await assistCall(kind, paidAid(kind, fn), included);
   } catch (e) {
     if (e instanceof AssistRefused) throw new ToolError(codeForStatus(e.status), errorText("en", e), undefined, e.code);
     const code = llmErrorCode(e);

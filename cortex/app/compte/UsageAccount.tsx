@@ -9,8 +9,8 @@ import { body, groupTitle, note } from "./section";
 import { useTranslations } from "use-intl/react";
 
 /**
- * SOLDE ET MOUVEMENTS — en tête de « Mon usage » : les deux poches séparées (crédits Pro du mois,
- * crédits de packs), la jauge du mois avec sa remise à zéro, puis chaque mouvement du ledger
+ * SOLDE ET MOUVEMENTS — en tête de « Mon usage » : les poches séparées (crédits Pro du mois,
+ * crédits de packs, pass examens daté quand il y en a un), la jauge du mois avec sa remise à zéro, puis chaque mouvement du ledger
  * (GET /api/usage `account` + `history`, suite par GET /api/usage/history?cursor=). Vue pure :
  * `onMore` charge la page suivante, le parent garde la liste.
  */
@@ -32,6 +32,8 @@ export function UsageBalanceView({ account }: { account: UsageAccount }) {
   const { balance, month } = account;
   if (!balance || !month) return null;
   const pro = month.pro;
+  // Pass en cours ou à venir avec des crédits : poche datée, avec son dernier jour (ou son premier).
+  const passes = (account.passes ?? []).filter((p) => p.status !== "expired" && p.remaining > 0);
   const ratio = pro && pro.granted > 0 ? Math.min(1, pro.used / pro.granted) : 0;
   return (
     <div className="grid gap-3" data-usage-balance={pro ? "pro" : "packs"}>
@@ -39,7 +41,7 @@ export function UsageBalanceView({ account }: { account: UsageAccount }) {
         <h3 className={groupTitle}>{t("title")}</h3>
         <p className={note}>{t("total", { total: credits(balance.total) })}</p>
       </div>
-      <dl className="grid grid-cols-1 border-t border-line sm:grid-cols-2">
+      <dl className={cn("grid grid-cols-1 border-t border-line", passes.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
         <div className="grid gap-1 py-3 sm:pr-6" data-pocket="pro">
           <dt className={body}>{t("proTitle")}</dt>
           <dd>
@@ -47,13 +49,26 @@ export function UsageBalanceView({ account }: { account: UsageAccount }) {
             <span className="ml-1.5 text-[0.75rem] text-ink-3">{pro ? t("ofGranted", { granted: f.number(pro.granted) }) : t("noPro")}</span>
           </dd>
         </div>
-        <div className="grid gap-1 border-t border-line py-3 sm:border-l sm:border-t-0 sm:pl-6" data-pocket="packs">
+        <div className={cn("grid gap-1 border-t border-line py-3 sm:border-l sm:border-t-0 sm:pl-6", passes.length > 0 && "sm:pr-6")} data-pocket="packs">
           <dt className={body}>{t("packsTitle")}</dt>
           <dd>
             <span className={cn("font-data text-[1.375rem] font-medium leading-[1.25]", balance.packs < 0 ? "text-warning" : "text-ink-1")}>{f.number(balance.packs)}</span>
             <span className="ml-1.5 text-[0.75rem] text-ink-3">{t("packsNote")}</span>
           </dd>
         </div>
+        {passes.length > 0 && (
+          <div className="grid gap-1 border-t border-line py-3 sm:border-l sm:border-t-0 sm:pl-6" data-pocket="pass">
+            <dt className={body}>{t("passTitle")}</dt>
+            {passes.map((p) => (
+              <dd key={p.id}>
+                <span className="font-data text-[1.375rem] font-medium leading-[1.25] text-ink-1">{f.number(p.remaining)}</span>
+                <span className="ml-1.5 text-[0.75rem] text-ink-3">
+                  {p.status === "upcoming" ? t("passFrom", { date: f.date(p.startsAt) }) : t("passUntil", { date: f.date(p.lastDay) })}
+                </span>
+              </dd>
+            ))}
+          </div>
+        )}
       </dl>
       <div className="grid gap-1.5 border-t border-line pt-3">
         {pro ? (
@@ -88,6 +103,20 @@ export function UsageBalanceView({ account }: { account: UsageAccount }) {
       </div>
     </div>
   );
+}
+
+/** D'où vient une dépense : une seule poche → son nom ; plusieurs → la part de chacune. */
+function SpendSplit({ e }: { e: UsageEntry }) {
+  const t = useTranslations("account.usage.history");
+  const f = useFmt();
+  const pass = e.fromPass ?? 0;
+  const pockets = [e.fromPro > 0, e.fromPacks > 0, pass > 0].filter(Boolean).length;
+  if (pockets === 0) return null;
+  const line = pockets === 1
+    ? (e.fromPro > 0 ? t("fromPro") : pass > 0 ? t("fromPass") : null)
+    : pass === 0 ? t("split", { pro: f.number(e.fromPro), packs: f.number(e.fromPacks) })
+    : [e.fromPro > 0 && t("partPro", { n: f.number(e.fromPro) }), t("partPass", { n: f.number(pass) }), e.fromPacks > 0 && t("partPacks", { n: f.number(e.fromPacks) })].filter(Boolean).join(" · ");
+  return line ? <p className={note}>{line}</p> : null;
 }
 
 function signed(n: number, f: ReturnType<typeof useFmt>): string {
@@ -134,10 +163,7 @@ export function UsageHistoryView({ entries, hasMore, loading, failed, onMore }: 
                 </div>
                 <div className="text-right">
                   <p className={cn("font-data font-medium", e.credits > 0 ? "text-success" : "text-ink-1")}>{signed(e.credits, f)}</p>
-                  {e.fromPro > 0 && e.fromPacks > 0 && (
-                    <p className="text-[0.75rem] text-ink-3">{t("split", { pro: f.number(e.fromPro), packs: f.number(e.fromPacks) })}</p>
-                  )}
-                  {e.fromPro > 0 && e.fromPacks === 0 && <p className="text-[0.75rem] text-ink-3">{t("fromPro")}</p>}
+                  <SpendSplit e={e} />
                 </div>
                 {e.refund && (
                   <p className="col-span-2 text-[0.75rem] text-success" data-refund>

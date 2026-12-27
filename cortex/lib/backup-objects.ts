@@ -25,6 +25,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { BackupS3Config, BackupStore, RemoteBackup } from "@/lib/backup-s3";
 import { isNotFound, type ObjectBucket } from "@/lib/storage/bucket";
+import { TRANSIT_PREFIX } from "@/lib/storage/keys";
 import { contentTypeOf } from "@/lib/storage/s3";
 
 /** Dossier réservé du stockage de sauvegarde : jamais un dossier de sauvegarde. */
@@ -86,7 +87,9 @@ export async function snapshotObjects(opts: SnapshotOptions): Promise<SnapshotRe
   const objects: ObjectEntry[] = [];
   const out: SnapshotResult = { index: { version: 1, objects }, downloaded: 0, uploaded: 0, bytesUploaded: 0 };
   // Un marqueur de dossier (clé finissant par « / », posé par certaines consoles) n'est pas un fichier.
-  const sources = (await opts.source.list(opts.sourcePrefix)).filter((o) => o.key.length > opts.sourcePrefix.length && !o.key.endsWith("/"));
+  // Un original en transit (compte gratuit) non plus : il part sous 24 à 48 h, une copie de 14 jours le garderait.
+  const sources = (await opts.source.list(opts.sourcePrefix)).filter((o) =>
+    o.key.length > opts.sourcePrefix.length && !o.key.endsWith("/") && !o.key.startsWith(opts.sourcePrefix + TRANSIT_PREFIX));
   const known = new Map((opts.previous?.objects ?? []).map((e) => [e.key, e]));
   // Un contenu présent mais cité par aucune sauvegarde retenue est un orphelin ancien : le
   // réutiliser tel quel laisserait sa vieille date, et une purge concurrente l'effacerait

@@ -7,7 +7,7 @@ import { coursePaths, getCourse } from "@/lib/courses";
 import { log } from "@/lib/metrics";
 import { purgePdfPages } from "@/lib/page-cache";
 import { originalsPolicy, type OriginalsHome } from "@/lib/originals/policy";
-import { forgetOriginal, isIndexed, localOriginal, localOriginals, markCurrent, markLocal, recordTransit, type OriginalOrigin } from "@/lib/originals/registry";
+import { forgetOriginal, isIndexed, localOriginal, localOriginals, markCurrent, markLocal, recordTransit, type LocalOriginal, type OriginalOrigin } from "@/lib/originals/registry";
 import { storage } from "@/lib/storage";
 import { refusal, type Refusal } from "@/lib/i18n/user-error";
 
@@ -23,6 +23,8 @@ import { refusal, type Refusal } from "@/lib/i18n/user-error";
  *  - FREE_TRANSIT_HOURS heures après son arrivée au plus (défaut 24 ; 0 = dès la lecture du texte,
  *    annales comprises), par le balayage de lib/originals/retention. Seule exception : un lot de
  *    `cortex push` qui attend encore son indexation (48 h au plus, lib/push/batch).
+ * Transit partagé (STORAGE_TRANSIT=bucket, lib/storage/transit) : mêmes règles, l'original passe par un
+ * préfixe à part du seau, pour survivre à un déploiement et être lu par un autre conteneur.
  * Un compte devenu Premium pendant le transit : l'original part au cloud au lieu d'être supprimé.
  * Les cours historiques (contenu du dépôt) ne sont jamais concernés.
  */
@@ -127,7 +129,17 @@ export async function storeOriginal(
     }
     if (!dedupe) continue;
     const existing = await storage().read(abs);
-    if (existing && sha256(existing) === digest) return { name: candidate, duplicate: true, home, restored: false };
+    if (existing && sha256(existing) === digest) {
+      // En transit sans ligne (conteneur mort entre l'envoi et l'inscription, envoi rejoué) : inscrit, sinon il
+      // partirait sans que l'index garde la trace de l'original.
+      if (home === "local" && coursePath && known?.state !== "transit" && (await storage().isTransit(abs))) {
+        await recordTransit({
+          path: coursePath, name: meta.originalName ?? name, rel: meta.rel ?? null, sha256: digest, size: data.length,
+          origin: meta.origin ?? "upload", url: meta.url ?? null,
+        });
+      }
+      return { name: candidate, duplicate: true, home, restored: false };
+    }
   }
   return null;
 }
@@ -212,9 +224,29 @@ export async function discardOriginal(courseId: string, abs: string): Promise<vo
  */
 export async function pendingTransit(since: string, read: Set<string> = new Set()): Promise<number> {
   const rows = (await localOriginals("transit")).filter((r) => r.arrivedAt >= since && (r.stale || !read.has(r.path)));
-  let n = 0;
-  for (const r of rows) if (r.stale || !(await isIndexed(r.path))) n++;
-  return n;
+  const late: string[] = [];
+  for (const r of rows) if (r.stale || !(await isIndexed(r.path))) late.push(r.path);
+  // Reçu par un autre conteneur : l'ingestion lit le disque, l'original y est amené (transit partagé).
+  const courseId = currentCourse();
+  await storage().refreshLocal(late.flatMap((p) => absoluteOf(courseId, p) ?? []));
+  return late.length;
+}
+
+/** La ligne du registre est encore celle qu'on a jugée (aucun renvoi depuis). */
+async function sameRow(row: LocalOriginal): Promise<boolean> {
+  const r = await localOriginal(row.path);
+  return r?.state === "transit" && r.sha256 === row.sha256 && r.arrivedAt === row.arrivedAt;
+}
+
+/**
+ * Le fichier est encore celui de la ligne. Une nouvelle version est écrite avant d'être inscrite : pendant cet
+ * instant, son contenu seul la trahit. Jamais inscrite (conteneur mort), elle part à sa propre échéance (`limit`).
+ */
+async function sameFile(row: LocalOriginal, abs: string, limit: number): Promise<boolean> {
+  const data = await storage().read(abs);
+  if (!data || sha256(data) === row.sha256) return true;
+  const file = await storage().stat(abs);
+  return !!file && file.mtimeMs < limit;
 }
 
 /**
@@ -252,7 +284,7 @@ export async function settleOriginals(opts: { after: "ingest" | "prepare" | "exp
     if (home === "cloud" && !attachment) {
       // Devenu Premium pendant le transit : l'original rejoint le cloud au lieu d'être supprimé.
       const data = await storage().read(abs);
-      if (data) {
+      if (data && (await sameRow(row))) {
         await storage().put(abs, data);
         await forgetOriginal(row.path);
         out.promoted++;
@@ -274,6 +306,7 @@ export async function settleOriginals(opts: { after: "ingest" | "prepare" | "exp
     // Arrivé pendant le job, pas encore lu (seule une ingestion qui l'a lu peut le déclarer illisible) :
     // il attend la prochaine ingestion, ou l'échéance.
     if (!indexed && !expired && !(opts.after === "ingest" && wanted)) continue;
+    if (!(await sameRow(row)) || !(await sameFile(row, abs, now - ttlMs))) continue; // remplacé entre-temps : la nouvelle version n'est pas lue
     await storage().remove(abs);
     // Les pages rendues d'une annale en sont une copie : elles partent avec elle.
     if (row.path.startsWith("refs/")) purgePdfPages(courseId, path.basename(abs));

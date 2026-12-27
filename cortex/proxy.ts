@@ -49,7 +49,10 @@ const PUBLIC_PREFIXES = ["/api/auth", "/api/e2e-llm", "/login", "/verify-request
 // /robots.txt doit être lisible SANS session : redirigé vers /login, il n'atteindrait
 // jamais les moteurs et l'app resterait crawlable (cf. app/robots.ts, lib/seo).
 const ADMIN_PATHS = ["/admin", "/api/admin"];
-const PUBLIC_FILES = new Set(["/api/ph", "/icon.svg", "/apple-icon.png", "/manifest.webmanifest", "/robots.txt", PUSH_CLI_PATH, ...MCP_ICON_PATHS]);
+// Relances (lib/relances/routes, webhook) : liens des mails et retours de Resend, sans session ;
+// le jeton signé (ou la signature du webhook) est l'autorisation.
+const RELANCES_PUBLIC = ["/api/relances/clic", "/api/relances/desinscription", "/api/relances/webhook", "/desinscription"];
+const PUBLIC_FILES = new Set(["/api/ph", "/icon.svg", "/apple-icon.png", "/manifest.webmanifest", "/robots.txt", PUSH_CLI_PATH, ...MCP_ICON_PATHS, ...RELANCES_PUBLIC]);
 
 /**
  * CONNECTEUR MCP (docs/MCP.md) : un client MCP n'a pas de cookie de session. Le
@@ -166,9 +169,10 @@ async function guarded(req: NextRequest): Promise<NextResponse> {
 /** Chemins JAMAIS soumis au rate-limit : le healthcheck de la plateforme (le
  *  limiter provoquerait une boucle de redémarrage), le webhook de paiement
  *  (Stripe réessaie et le client ne serait pas crédité), le webhook Railway (l'alerte
- *  d'un incident arrive justement quand le trafic monte ; jeton long, sans autre pouvoir)
+ *  d'un incident arrive justement quand le trafic monte ; jeton long, sans autre pouvoir), le webhook
+ *  Resend des relances (signé, Resend réessaie)
  *  et les assets Next. */
-const RL_EXEMPT = ["/api/health", "/api/billing/webhook", "/api/ops/railway-webhook", "/_next", "/favicon"];
+const RL_EXEMPT = ["/api/health", "/api/billing/webhook", "/api/ops/railway-webhook", "/api/relances/webhook", "/_next", "/favicon"];
 
 export default function proxy(req: NextRequest) {
   // Le rate-limit protège aussi une instance SANS auth (démo ouverte) : il est

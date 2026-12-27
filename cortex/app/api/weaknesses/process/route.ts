@@ -79,12 +79,13 @@ async function handlePOST(req: NextRequest) {
     // l'appel au modèle, APRÈS validation de la demande : le prix d'une aide, rendu seulement si
     // l'appel n'est pas parti ou si la réponse est inutilisable (lib/billing/reserve).
     const { assistCall } = await import("@/lib/billing/reserve");
+    const { paidAid } = await import("@/lib/drain");
     // L'image doit être sur le disque pour l'outil Read (stockage objet : rapatriée).
-    const text = await assistCall("weakness-process", () => storage().withLocalDir(imageRel && image ? [image] : [], () => completeText({
+    const text = await assistCall("weakness-process", paidAid("weakness-process", () => storage().withLocalDir(imageRel && image ? [image] : [], () => completeText({
       prompt: buildPrompt({ topic: row.topic, description: row.description, imageRel }),
       model: chosenModel,
       timeoutMs: 190_000,
-    })));
+    }))));
     const parsed = extractJson<Analysis>(text);
     if (!parsed?.topic || !Array.isArray(parsed.concepts)) {
       throw new Error("Réponse IA incomplète.");

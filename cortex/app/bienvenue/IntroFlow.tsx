@@ -9,6 +9,8 @@ import { Wordmark } from "@/components/shell/Logo";
 import { Button } from "@/components/ui/Button";
 import { ProgressBar } from "@/components/ui/primitives";
 import { MCP_CHATGPT_PLUGIN_URL, MCP_CLAUDE_DIRECTORY_URL } from "@/lib/mcp/identity";
+import { offersConsentPatch, postRelancesPatch, useRecordTimeZone } from "@/lib/relances/student-client";
+import { OffersConsent } from "./OffersConsent";
 import s from "./intro.module.css";
 
 type Screen = "welcome" | "choose" | "connect" | "start";
@@ -90,6 +92,12 @@ export function IntroFlow({ name, mcpUrl, links }: {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const shown = useRef(false);
   const firstScreen = useRef(true);
+  // Offres : jamais pré-cochée ; rien n'est écrit tant qu'elle n'a pas été cochée.
+  const [offers, setOffers] = useState(false);
+  const offersEverChecked = useRef(false);
+  const offersQueue = useRef<Promise<unknown>>(Promise.resolve()); // un envoi à la fois : le serveur garde le dernier clic
+  // Fuseau du navigateur : enregistré sans rien demander (le moteur retombe sur Paris sans lui).
+  useRecordTimeZone(null);
 
   // Sans connecteur (MCP coupé sur l'instance), il n'y a pas de choix à proposer : l'app directement.
   const total = mcpUrl ? 3 : 1;
@@ -133,6 +141,13 @@ export function IntroFlow({ name, mcpUrl, links }: {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [skip]);
+
+  const changeOffers = (checked: boolean) => {
+    setOffers(checked);
+    const patch = offersConsentPatch(checked, offersEverChecked.current);
+    if (checked) offersEverChecked.current = true;
+    if (patch) offersQueue.current = offersQueue.current.then(() => postRelancesPatch(patch));
+  };
 
   const next = () => {
     if (!mcpUrl) startInApp();
@@ -180,6 +195,7 @@ export function IntroFlow({ name, mcpUrl, links }: {
             {stepLabel}
           </h1>
           <p className={s.lead}>{t("lead")}</p>
+          <OffersConsent className={s.consent} checked={offers} onChange={changeOffers} />
           <Button type="button" variant="primary" size="lg" className={s.start} onClick={next} disabled={leaving}>
             {t("start")}
             <ArrowRight className="size-4" strokeWidth={2} aria-hidden="true" />

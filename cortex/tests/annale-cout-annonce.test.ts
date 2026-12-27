@@ -32,7 +32,7 @@ const ENV: Record<string, string> = {
 Object.assign(process.env, ENV);
 
 /** Arrêt gracieux simulé : un job lancé reste en file, différé — aucun vrai worker n'est démarré. */
-const drainForTests = () => { (globalThis as { __cortexDrain?: unknown }).__cortexDrain = { draining: true, workers: new Map(), handler: null, signals: 0 }; };
+const drainForTests = () => { (globalThis as { __cortexDrain?: unknown }).__cortexDrain = { draining: true, workers: new Map(), handler: null, signals: 0, starts: new Set() }; };
 
 before(async () => {
   drainForTests();

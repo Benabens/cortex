@@ -206,9 +206,10 @@ export async function purchasedBalanceCenti(userId = currentUser()): Promise<num
   return Number(r?.total ?? 0);
 }
 
-/** Solde TOTAL en CENTIÈMES (achetés + abonnement du mois) — unité des gates. */
+/** Solde TOTAL en CENTIÈMES (achetés + abonnement du mois + pass examens en cours) — unité des gates. */
 export async function getBalanceCenti(userId = currentUser()): Promise<number> {
-  return (await purchasedBalanceCenti(userId)) + (await subscriptionCreditsCenti(userId));
+  const { passBalanceCenti } = await import("./exam-pass");
+  return (await purchasedBalanceCenti(userId)) + (await subscriptionCreditsCenti(userId)) + (await passBalanceCenti(userId));
 }
 
 /** Solde en CRÉDITS (affichage, API). */
@@ -482,6 +483,24 @@ export function insufficient(balanceCenti: number, costCenti: number, subCenti =
 }
 
 /**
+ * Lignes de remboursement d'une génération au ledger, une seule liste pour tous les lecteurs
+ * (historique d'usage, bilan ops) : la marque `refund:<ref>[:…]` (part achetée), puis ses parts
+ * `offered:` (abonnement en crédits offerts), `offered-pass:` (pass en crédits offerts) et
+ * `pass-debt:` (pass dont le remboursement efface la dette d'un pass remboursé chez Stripe).
+ */
+export const REFUND_LINE_PREFIXES = ["refund:", "offered:refund:", "offered-pass:refund:", "pass-debt:refund:"] as const;
+
+/** Marque `refund:<ref>[:…]` d'une ligne de remboursement (sans son préfixe de part), null si ce n'en est pas une. */
+export function refundMarkerOf(ref: string | null): string | null {
+  if (!ref) return null;
+  const p = REFUND_LINE_PREFIXES.find((x) => ref.startsWith(x));
+  return p ? ref.slice(p.length - "refund:".length) : null;
+}
+
+/** SQL : vrai pour une ligne de remboursement (`ref` de credit_transactions). */
+export const REFUND_LINE_SQL = `(${REFUND_LINE_PREFIXES.map((x) => `substr(ref, 1, ${x.length}) = '${x}'`).join(" OR ")})`;
+
+/**
  * Rembourse une génération qui n'a rien produit (idempotent : ref refund:<ref>),
  * CHAQUE PART DANS SA POCHE : la part achetée revient au ledger (exactement ce
  * qui a été prélevé, pas le tarif courant) ; la part d'abonnement revient à
@@ -548,6 +567,10 @@ export async function refundGeneration(
       const subBack = part(subDebit);
       const label = `${share < 1 ? `remboursement partiel ${kind}` : `remboursement ${kind}`}${offered ? " (crédits offerts)" : ""}`;
       const t = nowStr();
+      // Part prise sur un pass examens : d'abord la dette d'un pass remboursé, puis au pass s'il court,
+      // sinon (pass fini, ou après une dépense réelle) en crédits OFFERTS (lib/billing/exam-pass).
+      const { refundPassInTx } = await import("./exam-pass");
+      const passBack = await refundPassInTx(tx, { ref, marker, userId: u, share, now: t, offered, label });
       await tx.run(
         `INSERT INTO credit_transactions (user_id, delta, reason, ref, unit, share_milli, offered, created_at) VALUES (?,?,?,?,'centi',?,?,?)`,
         u, purchasedBack, label, marker, Math.round(share * 1000), offered ? 1 : null, t,
@@ -561,7 +584,7 @@ export async function refundGeneration(
       } else if (subOk) {
         await tx.run(`UPDATE subscriptions SET remaining = remaining + ?, updated_at = ? WHERE user_id = ?`, subBack, t, u);
       }
-      return purchasedBack + (subOk ? subBack : 0);
+      return purchasedBack + (subOk ? subBack : 0) + passBack;
     });
   } catch (e) {
     log("warn", "credits.refund_failed", { message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
@@ -580,8 +603,8 @@ export async function ledgerBalanceCenti(userId: string): Promise<number> {
 }
 
 export async function listTransactions(userId = currentUser(), limit = 50) {
-  return authAll<{ delta: number; reason: string; ref: string | null; sub_amount: number; created_at: string }>(
-    `SELECT ${DELTA_CENTI} AS delta, reason, ref, sub_amount, created_at FROM credit_transactions WHERE user_id = ? ORDER BY id DESC LIMIT ?`,
+  return authAll<{ delta: number; reason: string; ref: string | null; sub_amount: number; pass_amount: number; created_at: string }>(
+    `SELECT ${DELTA_CENTI} AS delta, reason, ref, sub_amount, pass_amount, created_at FROM credit_transactions WHERE user_id = ? ORDER BY id DESC LIMIT ?`,
     userId, limit,
   );
 }

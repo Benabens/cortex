@@ -860,3 +860,34 @@ test("autorisation révoquée depuis le compte : le jeton n'ouvre plus /mcp", as
   }));
   assert.equal(res.status, 401);
 });
+
+// ───────────────────────────── pass examens ─────────────────────────────
+
+test("get_account_status : un pass examens en cours → ses crédits dans le solde et exam_pass (reste, dernier jour) ; un client au schéma d'avant l'accepte", async () => {
+  const { handleStripeEvent } = await import("../lib/billing/stripe-events");
+  const now = new Date();
+  const exam = new Date(now.getTime() + 20 * 86_400_000).toISOString().slice(0, 10);
+  await handleStripeEvent({
+    id: "evt_mcp_pass", type: "checkout.session.completed", livemode: false, created: Math.floor(now.getTime() / 1000),
+    data: { object: {
+      id: "cs_mcp_pass", mode: "payment", payment_status: "paid", amount_total: 3900, currency: "eur", payment_intent: "pi_mcp_pass",
+      customer: "cus_carol", metadata: { app: "cortex", cortexUserId: CAROL, plan: "pass_examens", examDate: exam },
+    } },
+  } as never);
+  const { access } = await tokenFor(CAROL);
+  const { client } = await connect(access);
+  const r = await call(client, "get_account_status");
+  const o = r.structuredContent as { credits: { balance: number; purchased: number; subscription_this_month: number; exam_pass?: number }; exam_pass: { credits_left: number; passes: Array<{ credits_left: number; last_day: string; starts_at: string; status: string }> } | null };
+  assert.ok(o.exam_pass, JSON.stringify(o));
+  assert.ok(o.exam_pass.credits_left > 0);
+  assert.equal(o.exam_pass.passes[0].last_day, exam);
+  assert.equal(o.exam_pass.passes[0].status, "active");
+  assert.equal(o.credits.balance, o.credits.purchased + o.credits.subscription_this_month + o.exam_pass.credits_left, "le solde compte le pass");
+  const { AjvJsonSchemaValidator } = await import("@modelcontextprotocol/client/validators/ajv");
+  const tool = (await client.listTools()).tools.find((t) => t.name === "get_account_status")!;
+  const older = structuredClone(tool.outputSchema) as { properties: Record<string, unknown>; required?: string[] };
+  delete older.properties.exam_pass;
+  older.required = (older.required ?? []).filter((k) => k !== "exam_pass");
+  assert.equal(new AjvJsonSchemaValidator().getValidator(older as never)(r.structuredContent).valid, true);
+  await client.close();
+});

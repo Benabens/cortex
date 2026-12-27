@@ -1,21 +1,26 @@
 /**
  * SAUVEGARDE QUOTIDIENNE — déclenchée depuis le serveur lui-même (aucun cron
  * externe chez Railway), UNE fois par jour UTC, même avec plusieurs instances
- * (redéploiement chevauchant) : le jour courant est réclamé par un UPSERT
- * conditionnel sur `app_meta` — une seule instance obtient la ligne.
+ * (redéploiement chevauchant) : seul le compte rendu du script PROUVE que le jour
+ * est fait ; une réclamation (lib/claim-once) réserve le travail à une instance.
  *
- * Échec du job → le marqueur est rendu, le tick suivant (toutes les 30 min)
+ * Échec du job → la réclamation est rendue, le tick suivant (toutes les 30 min)
  * réessaie ; succès → plus rien jusqu'au lendemain. Sans BACKUP_S3_* le
  * planificateur ne démarre pas (rien à pousser hors site).
  */
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { authAll, authGet, authRun } from "@/db/auth-store";
+import { authGet, authRun } from "@/db/auth-store";
 import { backupS3Config, type Env } from "./backup-s3";
+import { claimOnce, releaseClaim } from "./claim-once";
+import { isDraining, trackTask } from "./drain";
 import { captureError, captureErrorThrottled } from "./observability";
 import { railwayEnvironmentName } from "./railway-env";
 
-const KEY = "backup:daily";
+/** Réclamation de la sauvegarde en cours. (`backup:daily`, le marqueur d'avant, n'est plus lu.) */
+const CLAIM_KEY = "backup:daily_claim";
+/** Reprise d'une réclamation sans suite : bien plus long qu'un dump, pour que deux instances ne purgent jamais ensemble. */
+export const BACKUP_CLAIM_STALE_MS = 2 * 3600_000;
 /** Compte rendu de la dernière sauvegarde réussie : {day, folder, postgres}. */
 const RESULT_KEY = "backup:daily_result";
 export const BACKUP_TICK_MS = 30 * 60_000;
@@ -54,42 +59,16 @@ export function backupHourUtc(env: Env = process.env): number {
   return Number.isInteger(n) && n >= 0 && n <= 23 ? n : 3;
 }
 
-/** Réclame le jour : vrai pour UNE seule instance par jour. */
-export async function claimDailyBackup(dayKey: string): Promise<boolean> {
-  const rows = await authAll<{ key: string }>(
-    `INSERT INTO app_meta (key, value) VALUES (?, ?)
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE app_meta.value <> excluded.value
-     RETURNING key`,
-    KEY, dayKey,
-  );
-  return rows.length === 1;
-}
-
-/** Rend le jour après un échec (le prochain tick pourra réessayer). */
-export async function releaseDailyBackup(dayKey: string): Promise<void> {
-  await authRun(`UPDATE app_meta SET value = ? WHERE key = ? AND value LIKE ?`, `${dayKey}:failed`, KEY, `${dayKey}%`);
-}
-
-/**
- * Le jour est marqué « fait » mais rien ne le PROUVE : pas de compte rendu pour
- * ce jour, ou compte rendu sans dump alors que la base est Postgres (cas de la
- * première sauvegarde de prod). UNE instance reprend la main : l'UPDATE
- * conditionnel ne réussit que pour elle.
- */
-async function reclaimUnproven(dayKey: string, expectDump: boolean): Promise<boolean> {
+/** Le compte rendu PROUVE la sauvegarde du jour (avec un dump, quand la base est Postgres). */
+async function provenFor(day: string, expectDump: boolean): Promise<BackupResult | null> {
   const r = await lastBackupResult();
-  const proven = !!r && r.day === dayKey && (!expectDump || r.postgres);
-  if (proven) return false;
-  const rows = await authAll<{ key: string }>(
-    `UPDATE app_meta SET value = ? WHERE key = ? AND value = ? RETURNING key`, `${dayKey}:redo`, KEY, dayKey,
-  );
-  return rows.length === 1;
+  return r && r.day === day && (!expectDump || r.postgres) ? r : null;
 }
 
-export type TickOutcome = "skipped:not-configured" | "skipped:too-early" | "skipped:done" | "ok" | "failed";
+export type TickOutcome = "skipped:not-configured" | "skipped:too-early" | "skipped:done" | "skipped:draining" | "ok" | "failed";
 
 export async function dailyBackupTick(opts: {
-  now?: Date; env?: Env; run: () => Promise<number>; log?: (m: string) => void;
+  now?: Date; env?: Env; run: (signal: AbortSignal) => Promise<number>; log?: (m: string) => void;
   /** la base exige un dump (défaut : DB_DRIVER=postgres avec une URL postgres(ql)://) */
   expectDump?: boolean;
 }): Promise<TickOutcome> {
@@ -100,31 +79,38 @@ export async function dailyBackupTick(opts: {
   if (!backupS3Config(env)) return "skipped:not-configured";
   if (now.getUTCHours() < backupHourUtc(env)) return "skipped:too-early";
   const day = backupDayKey(now);
-  if (!(await claimDailyBackup(day))) {
-    // Marqué fait : vérifier que c'est PROUVÉ (compte rendu du jour, avec dump si requis).
-    if (!(await reclaimUnproven(day, expectDump))) return "skipped:done";
-    log(`[backup] sauvegarde du ${day} marquée faite mais sans preuve${expectDump ? " (dump Postgres attendu)" : ""} : relance`);
-  }
+  if (isDraining()) return "skipped:draining"; // un dump commencé maintenant mourrait avec le conteneur
+  if (await provenFor(day, expectDump)) return "skipped:done";
+  const claim = await claimOnce(CLAIM_KEY, BACKUP_CLAIM_STALE_MS);
+  if (claim.state !== "won") return "skipped:done"; // une autre instance s'en occupe
+  const release = () => releaseClaim(CLAIM_KEY, claim.token);
+  // Relu sous la réclamation : l'instance qui l'a rendue vient peut-être de finir.
+  if (await provenFor(day, expectDump)) { await release(); return "skipped:done"; }
   log(`[backup] sauvegarde quotidienne du ${day} : démarrage`);
+  const abort = new AbortController();
+  // Arrêt du conteneur pendant le dump : réclamation rendue, le suivant reprend à son premier tick.
+  const untrack = trackTask(`sauvegarde du ${day}`, async () => { abort.abort(); await release(); });
   let code: number;
   try {
-    code = await opts.run();
+    code = await opts.run(abort.signal);
   } catch (e) {
     log(`[backup] sauvegarde quotidienne : exception ${(e as Error).message}`);
     code = -1;
+  } finally {
+    untrack();
   }
+  if (abort.signal.aborted) return "failed"; // coupée par l'arrêt (déjà journalisé) : pas une panne à signaler
   if (code === 0) {
-    const r = await lastBackupResult();
-    if (r && r.day === day && (!expectDump || r.postgres)) {
-      // Après une relance (« :redo »), le marqueur revient à l'état « fait » du jour.
-      await authRun(`UPDATE app_meta SET value = ? WHERE key = ? AND value LIKE ?`, day, KEY, `${day}%`);
+    const r = await provenFor(day, expectDump);
+    if (r) {
+      await release();
       log(`[backup] sauvegarde quotidienne du ${day} : OK (${r.folder}${r.postgres ? ", dump Postgres" : ""})`);
       return "ok";
     }
     log(`[backup] sauvegarde quotidienne du ${day} : terminée SANS preuve${expectDump ? " (aucun dump Postgres)" : " (aucun compte rendu)"} — considérée en ÉCHEC`);
     code = -2;
   }
-  await releaseDailyBackup(day);
+  await release();
   log(`[backup] sauvegarde quotidienne du ${day} : ÉCHEC (code ${code}) — nouvel essai au prochain tick`);
   // Audit fuites I13 : sans alerte, on découvrait l'absence de sauvegarde le jour de la restauration.
   // Le tick retente toutes les 30 min : une alerte par 6 h au plus tant que ça échoue.
@@ -147,13 +133,14 @@ export async function checkBackupFreshness(now = new Date(), upSinceMs = Date.no
 }
 
 /** Lance `scripts/backup.ts --push --prune --no-local` dans un process enfant ; résout avec le code de sortie. */
-export function runBackupChild(): Promise<number> {
+export function runBackupChild(signal?: AbortSignal): Promise<number> {
   return new Promise((resolve) => {
     const tsx = path.join(process.cwd(), "node_modules", ".bin", "tsx");
     const child = spawn(tsx, ["scripts/backup.ts", "--push", "--prune", "--no-local"], {
       cwd: process.cwd(),
       env: process.env,
       stdio: ["ignore", "inherit", "inherit"],
+      signal,
     });
     child.on("error", () => resolve(-1));
     child.on("exit", (code) => resolve(code ?? -1));

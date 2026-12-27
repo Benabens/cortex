@@ -14,6 +14,7 @@ import { numberSubquestions } from "@/lib/subq-numbers";
 import { examBudgetFor } from "@/lib/exam-format";
 import { dueConcepts, markTested } from "@/lib/schedule";
 import { loadJobCheckpoint, saveJobCheckpoint } from "@/lib/jobs";
+import { markDelivered, type Counts, type Delivered, type DeliveredResult } from "@/lib/job-delivery";
 import { examsDir } from "@/lib/paths";
 import { storage } from "@/lib/storage";
 import { referencePaths } from "@/lib/sources";
@@ -385,7 +386,7 @@ async function ensureExamCols() {
 }
 
 /** Enregistre un examen rédigé : DB + artefact (PDF LaTeX, sinon HTML lisible) + répétition espacée. */
-export async function persistExam(given: ExamSpec, report?: VerifyReport): Promise<{ id: number; url: string; texError?: string }> {
+export async function persistExam(given: ExamSpec, report?: VerifyReport, counts: Counts = {}): Promise<{ id: number; url: string; texError?: string }> {
   if (!given?.questions?.length) throw new Error("ExamSpec vide ou invalide (aucune question).");
   await ensureExamCols();
   // Exercices rangés dans l'ordre de l'examen (celui du PDF), sous-questions numérotées d'après
@@ -395,37 +396,40 @@ export async function persistExam(given: ExamSpec, report?: VerifyReport): Promi
   const spec: ExamSpec = { ...given, questions: order.map((i, pos) => numberSubquestions(given.questions[i], pos + 1)) };
 
   const weaknessIds = (await q.all<{ id: number }>(`SELECT id FROM weaknesses`)).map((r) => r.id);
-  const id = await q.insert(
-    `INSERT INTO exams (format_template, targeted_weakness_ids, status) VALUES (?,?,?)`,
-    "final",
-    JSON.stringify(weaknessIds),
-    "ready"
-  );
-
-  for (const [pos, question] of spec.questions.entries()) {
-    const r = report?.results?.find((x) => x.index === order[pos]);
-    const verified = r ? r.verified : null;
-    await q.run(
-      `INSERT INTO exam_questions (exam_id, concept, statement_html, solution_html, source_inspiration, verified, verify_issue, verify_method)
-       VALUES (?,?,?,?,?,?,?,?)`,
-      id, question.concept, question.statement_tex, question.solution_tex, question.source_inspiration ?? null, verified, r?.issue ?? null, r?.method ?? null
+  // L'examen, ses exercices et la marque « livré » du job, ensemble : une reprise ne l'enregistre pas deux fois.
+  const written = await q.tx(async () => {
+    const id = await q.insert(
+      `INSERT INTO exams (format_template, targeted_weakness_ids, status) VALUES (?,?,?)`,
+      "final",
+      JSON.stringify(weaknessIds),
+      "ready"
     );
-  }
-
-  const dateLabel = nowStr().slice(0, 10);
-  const { file, texError } = await buildExamArtifact(spec, id, dateLabel);
-  await q.run(`UPDATE exams SET html_path = ? WHERE id = ?`, file, id);
-  if (report) {
-    await q.run(
-      `UPDATE exams SET verify_summary = ? WHERE id = ?`,
-      // Génération seule : pas de compte « non vérifiés », même dans la base (export du compte).
-      `ok=${report.ok} corrigés=${report.fixed} durcis=${report.regenerated} retirés=${report.removed}${genLightEnabled() ? "" : ` non-vérifiés=${report.unverified}`}`,
-      id
-    );
-  }
-
+    for (const [pos, question] of spec.questions.entries()) {
+      const r = report?.results?.find((x) => x.index === order[pos]);
+      const verified = r ? r.verified : null;
+      await q.run(
+        `INSERT INTO exam_questions (exam_id, concept, statement_html, solution_html, source_inspiration, verified, verify_issue, verify_method)
+         VALUES (?,?,?,?,?,?,?,?)`,
+        id, question.concept, question.statement_tex, question.solution_tex, question.source_inspiration ?? null, verified, r?.issue ?? null, r?.method ?? null
+      );
+    }
+    // Génération seule : pas de compte « non vérifiés », même dans la base (export du compte).
+    const summary = report ? `ok=${report.ok} corrigés=${report.fixed} durcis=${report.regenerated} retirés=${report.removed}${genLightEnabled() ? "" : ` non-vérifiés=${report.unverified}`}` : null;
+    const d: Delivered = { kind: "exam", id, spec, summary, dateLabel: nowStr().slice(0, 10), counts };
+    await markDelivered(d);
+    return d;
+  });
+  const out = await finishWritten(written);
   await markTested([...spec.questions.map((question) => question.concept), ...(await dueConcepts(6))]);
-  return { id, url: `/exam/${file}${courseQ()}`, texError };
+  return { id: out.id, url: out.url, texError: out.texError };
+}
+
+/** L'artefact d'un examen ou d'un exercice enregistré (PDF, sinon HTML). Rejouable : la reprise d'un job y repasse (lib/job-delivery). */
+export async function finishWritten(d: Extract<Delivered, { kind: "exam" | "exercise" }>): Promise<DeliveredResult> {
+  const { file, texError } = d.kind === "exam" ? await buildExamArtifact(d.spec, d.id, d.dateLabel) : await buildExerciseArtifact(d.question, d.id, d.dateLabel);
+  await q.run(`UPDATE exams SET html_path = ? WHERE id = ?`, file, d.id);
+  if (d.summary) await q.run(`UPDATE exams SET verify_summary = ? WHERE id = ?`, d.summary, d.id);
+  return { id: d.id, url: `/exam/${file}${courseQ()}`, texError, ...d.counts };
 }
 
 // ---------------- EXERCICE CIBLÉ : 1 exo qualité examen, sans garde ----------------
@@ -618,18 +622,21 @@ export async function generateTargetedExercise(
 export async function persistExercise(given: ExamQuestion, report?: VerifyReport, sourceTag?: string): Promise<{ id: number; url: string; texError?: string }> {
   await ensureExamCols();
   const question = numberSubquestions(given, 1);
-  const id = await q.insert(`INSERT INTO exams (format_template, status) VALUES ('exercise','ready')`);
-  const r = report?.results?.[0];
-  await q.run(
-    `INSERT INTO exam_questions (exam_id, concept, statement_html, solution_html, source_inspiration, verified, verify_issue, verify_method) VALUES (?,?,?,?,?,?,?,?)`,
-    id, question.concept, question.statement_tex, question.solution_tex, sourceTag ?? null, r?.verified ?? null, r?.issue ?? null, r?.method ?? null
-  );
-  const dateLabel = nowStr().slice(0, 10);
-  const { file, texError } = await buildExerciseArtifact(question, id, dateLabel);
-  await q.run(`UPDATE exams SET html_path = ? WHERE id = ?`, file, id);
-  if (report) await q.run(`UPDATE exams SET verify_summary = ? WHERE id = ?`, `ok=${report.ok} corrigés=${report.fixed} durcis=${report.regenerated}`, id);
+  const written = await q.tx(async () => {
+    const id = await q.insert(`INSERT INTO exams (format_template, status) VALUES ('exercise','ready')`);
+    const r = report?.results?.[0];
+    await q.run(
+      `INSERT INTO exam_questions (exam_id, concept, statement_html, solution_html, source_inspiration, verified, verify_issue, verify_method) VALUES (?,?,?,?,?,?,?,?)`,
+      id, question.concept, question.statement_tex, question.solution_tex, sourceTag ?? null, r?.verified ?? null, r?.issue ?? null, r?.method ?? null
+    );
+    const summary = report ? `ok=${report.ok} corrigés=${report.fixed} durcis=${report.regenerated}` : null;
+    const d: Delivered = { kind: "exercise", id, question, summary, dateLabel: nowStr().slice(0, 10), counts: {} };
+    await markDelivered(d);
+    return d;
+  });
+  const out = await finishWritten(written);
   await markTested([question.concept]);
-  return { id, url: `/exam/${file}${courseQ()}`, texError };
+  return { id: out.id, url: out.url, texError: out.texError };
 }
 
 /** Voie API directe (optionnelle, payante). */
@@ -1110,20 +1117,19 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
       : `Vérification terminée (${ok} ok, ${fixed} corrigés, ${regenerated} durcis, ${unverified} non-vérifiés)`, 88);
   }
   step("Compilation du PDF (LaTeX)…", 92);
-  const out = await persistExam(spec, report);
+  const counts = { produced: allQuestions.length, requested: qTotal, ...(missing > 0 ? { shortfallCause: generationShortfallCause(lastError, verifyDropped) } : {}) };
+  const out = await persistExam(spec, report, counts);
   // journal d'audit adversarial de l'architecte (preuve B1) — à côté des artefacts de l'examen
   if (Object.keys(auditAll).length) {
     try { fs.writeFileSync(path.join(examsDir(), `exam-${out.id}.audit.json`), JSON.stringify(auditAll, null, 2)); } catch {}
   }
-  // run COMPLET → checkpoint consommé ; run PARTIEL → on GARDE le checkpoint (relance = reprend
-  // les lots réussis, ne rebrûle que ceux qui ont timeout).
-  if (missing <= 0) {
-    try { fs.unlinkSync(CKPT()); } catch {}
-    if (typeof jobId === "number") await saveJobCheckpoint(jobId, null);
-  }
+  // run COMPLET → checkpoint disque consommé ; run PARTIEL → on le GARDE (relance = reprend
+  // les lots réussis, ne rebrûle que ceux qui ont timeout). Celui d'un job reste jusqu'à « done »
+  // (scripts/run-job.ts) : tué avant, le job repris ne refait que le PDF (lib/job-delivery).
+  if (missing <= 0) { try { fs.unlinkSync(CKPT()); } catch {} }
   if (out.texError) step(`⚠ Compilation LaTeX échouée → repli HTML lisible (${out.texError.slice(0, 180)})`, 97);
   step(`Terminé ✓ (${Math.round((Date.now() - t0) / 1000)}s)`, 100);
-  return { ...out, produced: allQuestions.length, requested: qTotal, ...(missing > 0 ? { shortfallCause: generationShortfallCause(lastError, verifyDropped) } : {}) };
+  return { ...out, ...counts };
 }
 
 /** Prompt pour le provider CLI (headless) : le brief complet + sortie JSON stricte. */

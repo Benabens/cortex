@@ -13,13 +13,13 @@ import type { UsageAccount, UsageEntry } from "../lib/billing/usage-history";
 const NOW = "2026-12-16T10:00:00Z";
 const account = (over: Partial<UsageAccount> = {}): UsageAccount => ({
   now: NOW, billing: true, owner: false,
-  balance: { pro: 12, packs: 14, total: 26 },
+  balance: { pro: 12, packs: 14, pass: 0, total: 26 },
   month: { since: "2026-12-11T00:00:00Z", pro: { used: 18, granted: 30, resetAt: "2027-01-11T00:00:00Z", ends: false }, packsUsed: 18 },
   ...over,
 });
 const entry = (over: Partial<UsageEntry> = {}): UsageEntry => ({
   id: 1, at: "2026-12-15T09:30:00Z", action: "exam", course: { id: "ml", short: "ML" },
-  credits: -30, fromPro: 0, fromPacks: 30, refund: null, origin: { channel: "web", client: null }, ...over,
+  credits: -30, fromPro: 0, fromPacks: 30, fromPass: 0, refund: null, origin: { channel: "web", client: null }, ...over,
 });
 
 async function balance(a: UsageAccount, locale: "fr" | "en" = "fr") {
@@ -42,7 +42,7 @@ test("Pro + packs : deux soldes séparés, jauge 18 / 30 et date de remise à z�
 });
 
 test("packs seuls : pas de jauge, et c'est dit : rien ne se remet à zéro", async () => {
-  const html = await balance(account({ balance: { pro: 0, packs: 7, total: 7 }, month: { since: "2026-12-01T00:00:00Z", pro: null, packsUsed: 3 } }));
+  const html = await balance(account({ balance: { pro: 0, packs: 7, pass: 0, total: 7 }, month: { since: "2026-12-01T00:00:00Z", pro: null, packsUsed: 3 } }));
   assert.doesNotMatch(html, /progressbar/);
   assert.match(text(html), /sans abonnement Pro/);
   assert.match(text(html), /rien ne se remet à zéro/);

@@ -35,8 +35,11 @@ export type PresignOptions = {
   cacheControl?: string;
 };
 
+/** `ifAbsent` : n'écrit que si la clé est libre (If-None-Match: *) ; prise → erreur reconnue par `isTaken`. */
+export type BucketPutOptions = { ifAbsent?: boolean };
+
 export interface ObjectBucket {
-  put(key: string, body: PutBody, contentType?: string): Promise<void>;
+  put(key: string, body: PutBody, contentType?: string, opts?: BucketPutOptions): Promise<void>;
   list(prefix: string): Promise<S3Object[]>;
   remove(keys: string[]): Promise<void>;
   /** Objet entier ; absent → erreur reconnue par `isNotFound`. */
@@ -62,6 +65,15 @@ export function isNotFound(e: unknown): boolean {
   return !!err && (err.name === "NoSuchKey" || err.name === "NotFound" || err.Code === "NoSuchKey" || err.$metadata?.httpStatusCode === 404);
 }
 
+/** L'erreur dit-elle « cette clé est déjà prise » ? (412, ou 409 quand deux envois se croisent.) */
+export function isTaken(e: unknown): boolean {
+  const err = e as { name?: string; $metadata?: { httpStatusCode?: number } } | null;
+  return !!err && (err.name === "PreconditionFailed" || err.name === "ConditionalRequestConflict" || err.$metadata?.httpStatusCode === 412);
+}
+
+/** Le seau ne connaît pas l'écriture conditionnelle (501). */
+const isNotImplemented = (e: unknown) => (e as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode === 501;
+
 /** Vrai seau S3 (SDK AWS v3). Import paresseux : le SDK n'est chargé que si un seau est configuré. */
 export function sdkBucket(cfg: BucketConfig): ObjectBucket {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -74,11 +86,18 @@ export function sdkBucket(cfg: BucketConfig): ObjectBucket {
   });
   const Bucket = cfg.bucket;
   return {
-    async put(key, body, contentType) {
-      // Flux : une archive de plusieurs Go ne passe jamais en mémoire.
-      const Body = Buffer.isBuffer(body) ? body : fs.createReadStream(body.path);
-      const ContentLength = Buffer.isBuffer(body) ? body.length : body.size;
-      await client.send(new s3.PutObjectCommand({ Bucket, Key: key, Body, ContentType: contentType, ContentLength }));
+    async put(key, body, contentType, opts) {
+      const send = (IfNoneMatch?: string) => {
+        // Flux : une archive de plusieurs Go ne passe jamais en mémoire.
+        const Body = Buffer.isBuffer(body) ? body : fs.createReadStream(body.path);
+        const ContentLength = Buffer.isBuffer(body) ? body.length : body.size;
+        return client.send(new s3.PutObjectCommand({ Bucket, Key: key, Body, ContentType: contentType, ContentLength, IfNoneMatch }));
+      };
+      if (!opts?.ifAbsent) { await send(); return; }
+      try { await send("*"); } catch (e) {
+        if (!isNotImplemented(e)) throw e;
+        await send(); // l'appelant a déjà regardé si la clé était libre (head)
+      }
     },
     async list(prefix) {
       const out: S3Object[] = [];

@@ -129,7 +129,7 @@ test("conteneur suivant : un job différé est démarrable, et la réconciliatio
   await inTenant(() => jobs.reconcileStaleJobs());
   assert.equal((await row(id))?.status, "queued", "un job différé reste en file");
   assert.ok(await inTenant(() => jobs.claimJobStart(id)), "la pompe du conteneur suivant peut le démarrer");
-  assert.equal((await row(id))?.worker_id, "spawn");
+  assert.match((await row(id))?.worker_id ?? "", /#/, "revendiqué par un démarrage identifié");
 });
 
 test("échéance du drain : le job encore en cours est arrêté et remis en file, différé, sans tentative consommée", async () => {
@@ -149,6 +149,36 @@ test("échéance du drain : le job encore en cours est arrêté et remis en file
   assert.equal(r?.worker_id, "deferred");
   assert.equal(r?.attempts, 1, "un déploiement n'est pas un échec : la tentative n'est pas consommée");
   assert.match(r?.current_step ?? "", /progression conservée/);
+});
+
+test("SIGTERM pendant un démarrage (revendiqué, pas encore lancé) : aucun worker, job rendu à la file avant la sortie", async () => {
+  const jobs = await import("../lib/jobs");
+  const { runningWorkers } = await import("../lib/drain");
+  const id = await inTenant(async () => { await jobs.ensureJobsSchema(); return jobs.createJob("qcm"); });
+  const shutdown = await install(300);
+  const run = q.run.bind(q);
+  q.run = async (sql, ...params) => {
+    const r = await run(sql, ...params);
+    if (/SET worker_id = \?, heartbeat_at = \?/.test(sql)) {
+      process.emit("SIGTERM"); // le signal tombe entre la revendication et le spawn
+      await new Promise((ok) => setTimeout(ok, 300));
+    }
+    return r;
+  };
+  let exitedFirst = false;
+  void shutdown.exited.then(() => { exitedFirst = true; });
+  try {
+    await inTenant(() => jobs.startWorker(id, COURSE));
+    assert.equal(exitedFirst, false, "le serveur attend le démarrage en cours");
+    assert.equal(runningWorkers().length, 0, "aucun worker lancé après le signal");
+  } finally {
+    q.run = run;
+    for (const w of runningWorkers()) { try { process.kill(-w.pid, "SIGKILL"); } catch { /* déjà mort */ } }
+  }
+  assert.equal(await shutdown.exited, 0);
+  const r = await row(id);
+  assert.deepEqual([r?.status, r?.worker_id, r?.pid, r?.attempts], ["queued", "deferred", null, 0]);
+  assert.deepEqual(shutdown.handedOff, []);
 });
 
 test("aucun job en cours : le serveur sort tout de suite", async () => {

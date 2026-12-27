@@ -122,6 +122,9 @@ async function wipe() {
   }
   await authRun(`DELETE FROM credit_transactions`);
   await authRun(`DELETE FROM llm_usage`);
+  await authRun(`DELETE FROM exam_pass_spends`);
+  await authRun(`DELETE FROM exam_passes`);
+  await authRun(`DELETE FROM stripe_payments WHERE source_id = 'cs_bilan'`);
   await authRun(`DELETE FROM app_meta WHERE key LIKE 'ops_digest:%' OR key LIKE 'ops_instant:%'`);
   await settle({ mail: { digest: "alerts" } });
 }
@@ -283,6 +286,28 @@ test("coût du modèle d'un job au-dessus de 80 % de son plafond (crédits × JO
   await run(TUESDAY);
   assert.equal(sent.length, 1);
   assert.match(sent[0].text, /qcm : 14,10 \$ pour un plafond de 16,20 \$ \(87 %\)/);
+});
+
+test("job payé par le pass examens : son plafond est celui que le bilan compare (valeur encaissée du pass, pas 0,9 $ le crédit)", async () => {
+  await calmDay();
+  const { authRun } = await import("../db/auth-store");
+  const id = await job({ owner: ALICE, course: "reseaux-fictif", type: "exam", status: "done", endedMinAgo: 40, minutes: 11, costUsd: 5.5 });
+  const ref = `job:${ALICE}:reseaux-fictif:${id}`;
+  const t = at(TUESDAY, 51);
+  // Débit pris tout entier sur un pass de 39 € (frais 1,52 €) : 12 × 37,48 / 72 ≈ 6,25 $ de plafond.
+  await authRun(`INSERT INTO credit_transactions (user_id, delta, reason, ref, unit, pass_amount, created_at) VALUES (?,0,?,?,'centi',1200,?)`, ALICE, "génération exam", ref, t);
+  await authRun(
+    `INSERT INTO exam_passes (session_id, user_id, payment_intent, granted_centi, remaining_centi, reversed_centi, exam_date, starts_at, ends_at, livemode, created_at)
+     VALUES ('cs_bilan', ?, 'pi_bilan', 7200, 6000, 0, NULL, ?, ?, 0, ?) ON CONFLICT (session_id) DO NOTHING`, ALICE, t, "2099-01-01 00:00:00", t,
+  );
+  await authRun(`INSERT INTO exam_pass_spends (ref, session_id, amount_centi, created_at) VALUES (?, 'cs_bilan', 1200, ?)`, ref, t);
+  await authRun(
+    `INSERT INTO stripe_payments (source_id, kind, payment_intent, user_id, currency, amount_cents, tax_cents, fee_cents, fee_estimated, livemode, paid_at, updated_at)
+     VALUES ('cs_bilan', 'pack', 'pi_bilan', ?, 'eur', 3900, 0, 152, 0, 0, ?, ?) ON CONFLICT (source_id) DO NOTHING`, ALICE, t, t,
+  );
+  await run(TUESDAY);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /exam : 5,50 \$ pour un plafond de 6,25 \$ \(88 %\)/);
 });
 
 test("job bloqué en cours depuis plus d'une heure → alerte", async () => {

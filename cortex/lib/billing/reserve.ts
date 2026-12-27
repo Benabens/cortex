@@ -8,6 +8,7 @@ import { log } from "@/lib/metrics";
 import { intLimit } from "./env";
 import { defaultProviderName } from "@/lib/llm/config";
 import { expectedJobCostUsd } from "./budget";
+import { spendPassInTx } from "./exam-pass";
 import { billingEnabled, creditCost, ensureLedgerUnit, ensureSignupCredits, isProAccount, lockAccountInTx as lockUser, openSubscriptionWindowInTx } from "./credits";
 import { quotaTrackingActive, type GateIssue, type QuotaBucket } from "./guards";
 import { SLOT_MAX_AGE_MS, launchVerdict, maxActiveJobsLimit, readCounterState, readSpendState, type LaunchSpec, type LimitsState } from "./limits";
@@ -28,7 +29,8 @@ import { refusal, UserFacingError, type Refusal } from "@/lib/i18n/user-error";
  *   1. débit par minute (rafale)            → 429
  *   2. quota du jour du bucket              → 429
  *   3. générations en cours (MAX_ACTIVE_JOBS, hors facturation) → 429
- *   4. solde ≥ coût (si facturation active) → 402
+ *   4. solde ≥ coût (si facturation active) → 402 ; débité pass examens d'abord, puis
+ *      abonnement, puis crédits achetés (lib/billing/exam-pass) ;
  *   5. budget IA lié au revenu (lib/billing/budget) : au-delà, 402 — sauf
  *      crédits achetés, toujours servis ;
  *   6. calcul du jour du compte (budget et fusible par compte), puis fusible
@@ -134,13 +136,16 @@ export async function reserveGeneration(o: ReserveOpts): Promise<Reservation> {
       // DEUX POCHES, sous le verrou utilisateur : abonnement (recharge de fenêtre
       // comprise, annuel seulement) d'abord, puis crédits achetés — décidés et
       // écrits dans la même transaction, aucune course entre les deux.
-      const { subCenti, rechargeWindow } = counters.credits;
+      const { subCenti, passCenti, rechargeWindow } = counters.credits;
       if (rechargeWindow) await openSubscriptionWindowInTx(tx, userId, rechargeWindow, t);
       if (cost > 0) {
-        const usedSub = Math.min(cost, subCenti);
+        // TROIS POCHES, dans l'ordre où elles expirent : pass examens (fin de sa fenêtre), abonnement
+        // (fin du mois), puis crédits achetés (permanents).
+        const usedPass = passCenti > 0 ? await spendPassInTx(tx, userId, o.ref, Math.min(cost, passCenti), t) : 0;
+        const usedSub = Math.min(cost - usedPass, subCenti);
         await tx.run(
-          `INSERT INTO credit_transactions (user_id, delta, reason, ref, sub_amount, unit, created_at) VALUES (?,?,?,?,?,'centi',?)`,
-          userId, -(cost - usedSub), `génération ${o.kind}`, o.ref, usedSub, t,
+          `INSERT INTO credit_transactions (user_id, delta, reason, ref, sub_amount, pass_amount, unit, created_at) VALUES (?,?,?,?,?,?,'centi',?)`,
+          userId, -(cost - usedPass - usedSub), `génération ${o.kind}`, o.ref, usedSub, usedPass, t,
         );
         if (usedSub > 0) {
           await tx.run(`UPDATE subscriptions SET remaining = remaining - ?, updated_at = ? WHERE user_id = ?`, usedSub, t, userId);

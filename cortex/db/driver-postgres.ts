@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { currentUser, tenantSchema } from "./context";
 import { currentCourse } from "./client";
 import { registerDriver, type QueryDriver, type RunResult, type SqlParam } from "./q";
+import { DDL_LOCK_TIMEOUT, catalogSql, parseCatalog, retryDdl, tenantGaps } from "./pg-ddl";
 import { allDdl } from "./tables";
 
 /**
@@ -98,6 +99,15 @@ function postgresLib(): typeof import("postgres") {
 }
 
 const pgPools = new Map<string, PostgresSql>();
+/** Opérations en cours par pool (cf. withPool) : un pool évincé n'est fermé qu'une fois libre. */
+const poolUse = new Map<PostgresSql, number>();
+/** Pools évincés du cache alors qu'une opération les tenait : fermés à la fin de la dernière. */
+const retiring = new Set<PostgresSql>();
+
+function retire(pool: PostgresSql): void {
+  if (poolUse.get(pool)) { retiring.add(pool); return; }
+  try { void pool.end({ timeout: 30 }).catch(() => {}); } catch { /* fermeture best-effort */ }
+}
 /**
  * Amorce de chaque schéma, en cours ou réussie (cf. ensureTenant). Retirer l'entrée suffit à
  * l'oublier, même en cours : elle ne se réinscrit jamais elle-même.
@@ -128,13 +138,16 @@ function poolFor(schema: string): PostgresSql {
     // Éviction LRU (Map = ordre d'insertion) au-delà du plafond. On NE retire
     // PAS le schéma de `bootstraps` : le DDL a bien été appliqué et il le
     // reste — le rejouer à chaque va-et-vient rendrait un balayage périodique
-    // très coûteux. `end({timeout})` laisse les requêtes en vol se terminer.
+    // très coûteux. Un pool encore tenu par une opération (amorce d'un cours neuf, transaction)
+    // n'est fermé qu'à la fin de celle-ci : `end()` refuse toute requête qui n'est pas déjà partie,
+    // et l'amorce en attente tombait sur « write CONNECTION_ENDED » (CI locale du 27/12/2026, e2e :
+    // POST /api/courses en 500 pendant que d'autres cours étaient touchés).
     while (pgPools.size > maxPools()) {
       const oldest = pgPools.keys().next().value as string | undefined;
       if (!oldest || oldest === schema) break;
-      const victim = pgPools.get(oldest);
+      const victim = pgPools.get(oldest)!;
       pgPools.delete(oldest);
-      try { void victim?.end({ timeout: 30 }); } catch { /* fermeture best-effort */ }
+      retire(victim);
     }
   } else {
     // Rafraîchit la position LRU.
@@ -165,8 +178,27 @@ export function pgSafeParams<T>(params: T[]): T[] {
   return changed ? out : params;
 }
 
-function postgresJsExec(schema: string): TenantExec {
+/**
+ * Une opération sur le pool du schéma, résolu À L'APPEL (jamais capturé : un TenantExec gardé
+ * pendant une attente reprend un pool neuf si le sien a été évincé) et tenu jusqu'à sa fin.
+ */
+async function withPool<T>(schema: string, fn: (sql: PostgresSql) => Promise<T>): Promise<T> {
   const pool = poolFor(schema);
+  poolUse.set(pool, (poolUse.get(pool) ?? 0) + 1);
+  try {
+    return await fn(pool);
+  } finally {
+    const left = (poolUse.get(pool) ?? 1) - 1;
+    if (left > 0) poolUse.set(pool, left);
+    else {
+      poolUse.delete(pool);
+      if (retiring.delete(pool)) retire(pool);
+    }
+  }
+}
+
+function postgresJsExec(schema: string): TenantExec {
+  // Dans une transaction : la connexion réservée par `begin`, tenue par withPool jusqu'au bout.
   const wrap = (sql: PostgresSql): TenantExec => ({
     async query(text, params) {
       const r = await sql.unsafe(text, pgSafeParams(params) as never[]);
@@ -179,7 +211,11 @@ function postgresJsExec(schema: string): TenantExec {
       return sql.begin(async (tsql) => fn(wrap(tsql as unknown as PostgresSql))) as Promise<never>;
     },
   });
-  return wrap(pool);
+  return {
+    query: (text, params) => withPool(schema, (sql) => wrap(sql).query(text, params)),
+    exec: (text) => withPool(schema, (sql) => wrap(sql).exec(text)),
+    begin: (fn) => withPool(schema, (sql) => wrap(sql).begin(fn)),
+  };
 }
 
 // ─────────────────────────── backend PGlite ───────────────────────────
@@ -377,16 +413,13 @@ export function forgetTenant(userId: string, courseId: string): void {
   if (name) bootstraps.delete(name);
 }
 
-/** CREATE SCHEMA + schéma applicatif complet, registre et contenu de départ. Idempotent. */
-async function applyTenantSchema(target: TenantExec, schema: string): Promise<void> {
-  await target.exec(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
-  // PGlite : le SET search_path a pu précéder la création → re-force.
-  if (isPglite()) _pgliteSchema = null;
-  for (const stmt of allDdl("postgres")) await target.exec(stmt);
-  // Recherche plein-texte : équivalent PG de fts_items (cf. lib/search.ts).
-  await target.exec(
-    `CREATE INDEX IF NOT EXISTS items_search_idx ON items USING GIN (to_tsvector('simple', coalesce(text_norm, '')))`
-  );
+/** Ce qui manque au schéma par rapport à db/tables.ts (une lecture du catalogue, aucun verrou). */
+async function missingDdl(target: TenantExec, schema: string): Promise<string[]> {
+  return tenantGaps(schema, parseCatalog((await target.query(catalogSql("= $1"), [schema])).rows).get(schema));
+}
+
+/** Registre et contenu de départ d'un tenant dont le schéma est à jour. Idempotent. */
+async function registerTenant(target: TenantExec, schema: string): Promise<void> {
   // Registre GLOBAL des tenants (schéma public) : permet au boot de prod de
   // re-migrer/réconcilier tous les tenants connus (le nom de schéma seul ne
   // suffit pas — pgIdent tronque user/cours). Best-effort : jamais bloquant.
@@ -408,19 +441,38 @@ async function applyTenantSchema(target: TenantExec, schema: string): Promise<vo
   try { await hydrateFromSeedTenant(target, schema); } catch { /* best-effort */ }
 }
 
-/** Applique le schéma du tenant, un seul process ou bundle à la fois. Appelé par ensureTenant seulement. */
+/** Une requête attend derrière l'amorce : environ 20 s au plus, puis l'erreur ; l'accès suivant réessaie. */
+const BOOTSTRAP_TRIES = 5;
+
+/**
+ * Met le schéma du tenant à jour, un seul process ou bundle à la fois. Appelé par ensureTenant seulement.
+ * À jour (le cas de presque tous les premiers accès) : aucune DDL, donc aucun verrou. Avant, chaque
+ * process rejouait tout, et le CREATE INDEX attendait, sans délai, la moindre écriture longue de
+ * l'ancien conteneur, toutes les écritures suivantes du tenant en file derrière lui.
+ */
 async function bootstrapTenant(ex: TenantExec, schema: string): Promise<void> {
+  const gaps = await missingDdl(ex, schema);
   if (isPglite()) {
-    await applyTenantSchema(ex, schema);
-  } else {
-    // `CREATE TABLE IF NOT EXISTS` n'est pas sûr face à deux transactions
-    // concurrentes sur une table encore absente (collision pg_type). Le lock
-    // transactionnel fonctionne aussi entre bundles/process Next distincts.
-    await ex.begin(async (tx) => {
-      await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`cortex-tenant:${schema}`]);
-      await applyTenantSchema(tx, schema);
-    });
+    for (const stmt of gaps) {
+      await ex.exec(stmt);
+      _pgliteSchema = null; // le SET search_path a pu précéder la création du schéma → re-force
+    }
+    return registerTenant(ex, schema);
   }
+  // L'hydratation d'un tenant neuf (SEED_NEW_TENANTS=1) reste sous le verrou.
+  if (!gaps.length && process.env.SEED_NEW_TENANTS !== "1") return registerTenant(ex, schema);
+  // `CREATE TABLE IF NOT EXISTS` n'est pas sûr face à deux transactions
+  // concurrentes sur une table encore absente (collision pg_type). Le lock
+  // transactionnel fonctionne aussi entre bundles/process Next distincts.
+  await retryDdl(`amorce de ${schema}`, () => ex.begin(async (tx) => {
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`cortex-tenant:${schema}`]);
+    // Relu sous le verrou : un autre process vient peut-être de tout poser. Le délai ne couvre que la
+    // DDL : ni l'attente de cet autre process, ni la copie du contenu de départ.
+    await tx.exec(DDL_LOCK_TIMEOUT);
+    for (const stmt of await missingDdl(tx, schema)) await tx.exec(stmt);
+    await tx.exec("SET LOCAL lock_timeout TO DEFAULT");
+    await registerTenant(tx, schema);
+  }), BOOTSTRAP_TRIES);
 }
 
 /**
@@ -453,6 +505,8 @@ async function executor(): Promise<TenantExec> {
   return ensureTenant(await resolveTenantSchema(currentUser(), currentCourse()));
 }
 
+const SCHEMA_DDL = new Set(allDdl("postgres"));
+
 const postgresDriver: QueryDriver = {
   dialect: "postgres",
 
@@ -483,6 +537,9 @@ const postgresDriver: QueryDriver = {
 
   async exec(sql: string): Promise<void> {
     const ex = await executor();
+    // q.ensureTable : cette DDL vient d'être vérifiée par l'amorce du tenant. La rejouer ne coûterait pas
+    // qu'un aller-retour : un CREATE INDEX IF NOT EXISTS attend les écritures en cours, sans délai.
+    if (SCHEMA_DDL.has(sql)) return;
     await ex.exec(sql);
   },
 
@@ -560,7 +617,9 @@ export async function pglitePublicQuery(text: string, params: SqlParam[]): Promi
 
 /** Ferme les pools (tests / arrêt propre). */
 export async function closePostgres(): Promise<void> {
-  for (const pool of pgPools.values()) await pool.end({ timeout: 2 });
+  for (const pool of [...pgPools.values(), ...retiring]) await pool.end({ timeout: 2 });
+  retiring.clear();
+  poolUse.clear();
   pgPools.clear();
   bootstraps.clear();
   // Le pool du store d'auth (schéma public) vit dans driver-postgres-auth : sans

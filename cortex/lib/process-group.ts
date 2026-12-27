@@ -19,10 +19,10 @@ export function pgidOf(pid: number): number | null {
   }
 }
 
-/** Ligne de commande d'un PID via `ps` (null si ps absent ou PID mort). */
+/** Ligne de commande ENTIÈRE (-ww) d'un PID via `ps` (null si ps absent ou PID mort). */
 export function commandOf(pid: number): string | null {
   try {
-    const out = execFileSync("ps", ["-o", "command=", "-p", String(pid)], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    const out = execFileSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
     return out || null;
   } catch {
     return null;

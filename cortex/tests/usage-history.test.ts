@@ -78,7 +78,7 @@ test("packs seuls : solde packs, pas de crédits Pro ni de remise à zéro, cons
   await ledger("u-packs", -800, "génération exercise", "job:u-packs:ml:1");
   const a = await history.getUsageAccount("u-packs");
   assert.equal(a.owner, false);
-  assert.deepEqual(a.balance, { pro: 0, packs: 2, total: 2 });
+  assert.deepEqual(a.balance, { pro: 0, packs: 2, pass: 0, total: 2 });
   assert.equal(a.month?.pro, null, "sans Pro : aucune remise à zéro");
   assert.equal(a.month?.packsUsed, 8);
 });
@@ -86,7 +86,7 @@ test("packs seuls : solde packs, pas de crédits Pro ni de remise à zéro, cons
 test("Pro seul : solde Pro du mois, jauge utilisés / 30, remise à zéro = fin de période payée", async () => {
   await pro("u-pro", 1200);
   const a = await history.getUsageAccount("u-pro");
-  assert.deepEqual(a.balance, { pro: 12, packs: 0, total: 12 });
+  assert.deepEqual(a.balance, { pro: 12, packs: 0, pass: 0, total: 12 });
   assert.equal(a.month?.pro?.used, 18);
   assert.equal(a.month?.pro?.granted, 30);
   assert.equal(a.month?.pro?.ends, false);
@@ -103,7 +103,7 @@ test("Pro et packs : deux soldes séparés, la part packs du mois ne compte que 
   // Une dépense du mois précédent ne compte pas dans le mois en cours.
   await ledger("u-both", -800, "génération exercise", "job:u-both:ml:0", { at: nowStr(-40 * DAY) });
   const a = await history.getUsageAccount("u-both");
-  assert.deepEqual(a.balance, { pro: 0, packs: 14, total: 14 });
+  assert.deepEqual(a.balance, { pro: 0, packs: 14, pass: 0, total: 14 });
   assert.equal(a.month?.pro?.used, 30);
   assert.equal(a.month?.packsUsed, 18);
 });

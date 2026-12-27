@@ -1,3 +1,4 @@
+import { markDelivered, type Counts, type DeliveredResult } from "@/lib/job-delivery";
 import { currentCourse } from "@/db/client";
 import { reportSourceFailure } from "@/lib/failure-report";
 import { nowStr, q } from "@/db/q";
@@ -815,7 +816,8 @@ export async function generateBlockExam(
   const lost = failed.filter((f) => !built.has(f.i)).sort((a, b) => a.i - b.i);
   // « Extrait 3 » n'est pas un nom de question : le nombre livré dit déjà le manque.
   const missing = lost.filter((f) => slots[f.i].section || !slots[f.i].extract).map((f) => slots[f.i].section ?? slots[f.i].theme.slice(0, 80));
-  const examId = await saveBlockExam(blocks, { requested: n, missing });
+  const cause = blocks.length < n ? dominantCause(lost.map((f) => f.cause)) : undefined;
+  const examId = await saveBlockExam(blocks, { requested: n, missing, cause });
   await opts.onExamReady?.(examId);
   step("Rendu du PDF (énoncé + corrigé)…", 0);
   const tPdf = Date.now();
@@ -829,7 +831,7 @@ export async function generateBlockExam(
   const verified = blocks.filter((b) => b.verified === 1).length;
   await q.run(`UPDATE exams SET status = 'ready', html_path = ?, verify_summary = ? WHERE id = ?`, art.file || null, blocksSummary(blocks.length, n, verified), examId);
   report(`Examen #${examId} prêt : ${blocks.length} questions composées ✓`, 100);
-  return { id: examId, count: blocks.length, requested: n, ...(blocks.length < n ? { shortfallCause: dominantCause(lost.map((f) => f.cause)) } : {}), ...(art.texError ? { texError: art.texError } : {}), ...(art.texWarning ? { texWarning: art.texWarning } : {}) };
+  return { id: examId, count: blocks.length, requested: n, ...(cause ? { shortfallCause: cause } : {}), ...(art.texError ? { texError: art.texError } : {}), ...(art.texWarning ? { texWarning: art.texWarning } : {}) };
 }
 
 /** « 4/4 questions composées vérifiées à l'aveugle », ou, quand une question manque, « 4 questions composées sur 5 demandées, … ». */
@@ -855,19 +857,32 @@ async function ensureBlockSchema(): Promise<void> {
 }
 
 /** `requested` et `missing` (sections tombées) : le manque est dit sur l'examen, pas seulement à la fin du job. */
-export async function saveBlockExam(blocks: ExamBlock[], ask: { requested: number; missing: string[] } = { requested: blocks.length, missing: [] }): Promise<number> {
+export async function saveBlockExam(blocks: ExamBlock[], ask: { requested: number; missing: string[]; cause?: ShortfallCause } = { requested: blocks.length, missing: [] }): Promise<number> {
   await ensureBlockSchema();
-  const examId = await q.insert(`INSERT INTO exams (format_template, status, requested_count, missing_json) VALUES ('blocks','generating',?,?)`, ask.requested, JSON.stringify(ask.missing));
-  for (const [i, b] of blocks.entries()) {
-    const blockId = await q.insert(`INSERT INTO exam_blocks (exam_id, idx, title, section, scenario, points, verified) VALUES (?,?,?,?,?,?,?)`, examId, i, b.title, b.section, b.scenario, b.points, b.verified);
-    for (const [k, p] of b.parts.entries()) {
-      await q.run(
-        `INSERT INTO block_parts (block_id, exam_id, idx, kind, prompt, code, options_json, correct, answer, criteria_json, points, explanation, code_checked) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        blockId, examId, k, p.kind, p.prompt, p.code || null, JSON.stringify(p.options), p.correct, p.answer, JSON.stringify(p.criteria), p.points, p.explanation, p.codeChecked ? 1 : 0,
-      );
+  // L'examen et la marque « livré » du job, ensemble : une reprise ne l'enregistre pas deux fois.
+  return q.tx(async () => {
+    const examId = await q.insert(`INSERT INTO exams (format_template, status, requested_count, missing_json) VALUES ('blocks','generating',?,?)`, ask.requested, JSON.stringify(ask.missing));
+    for (const [i, b] of blocks.entries()) {
+      const blockId = await q.insert(`INSERT INTO exam_blocks (exam_id, idx, title, section, scenario, points, verified) VALUES (?,?,?,?,?,?,?)`, examId, i, b.title, b.section, b.scenario, b.points, b.verified);
+      for (const [k, p] of b.parts.entries()) {
+        await q.run(
+          `INSERT INTO block_parts (block_id, exam_id, idx, kind, prompt, code, options_json, correct, answer, criteria_json, points, explanation, code_checked) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          blockId, examId, k, p.kind, p.prompt, p.code || null, JSON.stringify(p.options), p.correct, p.answer, JSON.stringify(p.criteria), p.points, p.explanation, p.codeChecked ? 1 : 0,
+        );
+      }
     }
-  }
-  return examId;
+    await markDelivered({ kind: "blocks", id: examId, summary: null, counts: { produced: blocks.length, requested: ask.requested, ...(ask.cause ? { shortfallCause: ask.cause } : {}) } });
+    return examId;
+  });
+}
+
+/** Fin d'un examen enregistré par un worker tué avant « done » : son PDF depuis la base, sans le modèle (lib/job-delivery). */
+export async function finishBlockExam(examId: number, counts: Counts): Promise<DeliveredResult> {
+  const art = await recompileBlocksPdf(examId).catch((e: Error) => ({ file: "", texError: e.message }));
+  const n = await q.get<{ n: number; v: number }>(`SELECT count(*) n, coalesce(sum(CASE WHEN verified = 1 THEN 1 ELSE 0 END), 0) v FROM exam_blocks WHERE exam_id = ?`, examId);
+  const count = Number(n?.n ?? 0);
+  await q.run(`UPDATE exams SET status = 'ready', verify_summary = ? WHERE id = ?`, blocksSummary(count, counts.requested ?? count, Number(n?.v ?? 0)), examId);
+  return { id: examId, url: `/mock/${examId}`, ...(art?.texError ? { texError: art.texError } : {}), ...counts };
 }
 
 // ───────────────────────────── lecture, correction ─────────────────────────────

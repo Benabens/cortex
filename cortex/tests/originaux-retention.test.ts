@@ -143,3 +143,16 @@ test("pièce jointe d'un gratuit (photo de copie) : en transit, supprimée aprè
   assert.equal(fs.existsSync(photo), false);
   assert.equal(await inCourse(c.id, () => registry.localOriginal("uploads/copie.png")), null);
 });
+
+test("purge du cloud : un original en transit pas encore inscrit au registre n'est pas pris pour un fichier du cloud", async () => {
+  await pay("transit-nu", at(400));
+  const { id, file } = await cloudSource("transit-nu");
+  const fresh = path.join(path.dirname(file), "arrive-a-l-instant.pdf");
+  const { storage } = await import("../lib/storage");
+  await storage().put(fresh, "%PDF", { localOnly: true });
+  await retention.sweepAccount(USER);
+  assert.equal(fs.existsSync(file), false, `le fichier du cloud de ${id} est purgé`);
+  assert.equal(fs.existsSync(fresh), true);
+  const { authRun } = await import("../db/auth-store");
+  await authRun(`DELETE FROM stripe_payments WHERE user_id = ?`, USER);
+});

@@ -6,8 +6,8 @@ import { createHash } from "node:crypto";
 import { RULE_LABELS, RULES, watchedRules, type AlertSettings, type RuleKey, type Thresholds } from "@/lib/admin/alert-settings";
 import { failureCheck, FINISHED, isStuck } from "@/lib/admin/job-rules";
 import { counted } from "@/lib/admin/present";
-import { DELTA_CENTI } from "@/lib/billing/credits";
-import { GENERATION_DEBIT_SQL } from "@/lib/billing/usage";
+import { DELTA_CENTI, REFUND_LINE_SQL, refundMarkerOf } from "@/lib/billing/credits";
+import { GENERATION_DEBIT_SQL, reservationCapUsd } from "@/lib/billing/usage";
 import { claimOnce, forgetClaims, releaseClaim, settleClaim } from "@/lib/claim-once";
 import { ensureCoursesLoaded, listCourses } from "@/lib/courses";
 import { JOB_TYPES } from "@/lib/jobs";
@@ -171,6 +171,8 @@ export async function readJobs(since: Date, report?: { skipped: number }): Promi
 type Ledger = {
   /** Débit (centièmes) de chaque réservation, avant remboursement. */
   billed: Map<string, number>;
+  /** Plafond ($) des débits pris (en partie) sur un pass examens, plus bas que crédits × plafond par crédit (lib/billing/exam-pass). */
+  passCapUsd: Map<string, number>;
   /** Remboursé (centièmes) par réservation. */
   refunded: Map<string, number>;
   /** Remboursements de la fenêtre : compte et montant. */
@@ -179,19 +181,25 @@ type Ledger = {
 
 async function readLedger(since: Date): Promise<Ledger> {
   const billed = new Map<string, number>();
+  const passCapUsd = new Map<string, number>();
   const refunded = new Map<string, number>();
   const refunds: Ledger["refunds"] = [];
   const byMarker = new Map<string, Ledger["refunds"][number]>();
   try {
-    for (const r of await authAll<{ ref: string; delta: number | string; sub_amount: number | string | null }>(
-      `SELECT ref, ${DELTA_CENTI} AS delta, sub_amount FROM credit_transactions WHERE ${GENERATION_DEBIT_SQL} AND created_at >= ?`, stamp(new Date(since.getTime() - 86_400_000)),
+    for (const r of await authAll<{ ref: string; delta: number | string; sub_amount: number | string | null; pass_amount: number | string | null }>(
+      `SELECT ref, ${DELTA_CENTI} AS delta, sub_amount, pass_amount FROM credit_transactions WHERE ${GENERATION_DEBIT_SQL} AND created_at >= ?`, stamp(new Date(since.getTime() - 86_400_000)),
     )) {
-      billed.set(r.ref, Math.max(0, -Number(r.delta)) + Math.max(0, Number(r.sub_amount ?? 0)));
+      billed.set(r.ref, Math.max(0, -Number(r.delta)) + Math.max(0, Number(r.sub_amount ?? 0)) + Math.max(0, Number(r.pass_amount ?? 0)));
+      // Même plafond que celui appliqué au job (lib/billing/usage reservationCapUsd).
+      if (Number(r.pass_amount ?? 0) > 0) {
+        const cap = await reservationCapUsd(r.ref);
+        if (cap !== null) passCapUsd.set(r.ref, cap);
+      }
     }
     for (const r of await authAll<{ user_id: string; ref: string; delta: number | string; created_at: string }>(
-      `SELECT user_id, ref, ${DELTA_CENTI} AS delta, created_at FROM credit_transactions WHERE (ref LIKE 'refund:%' OR ref LIKE 'offered:refund:%') AND created_at >= ? ORDER BY id`, stamp(since),
+      `SELECT user_id, ref, ${DELTA_CENTI} AS delta, created_at FROM credit_transactions WHERE ${REFUND_LINE_SQL} AND created_at >= ? ORDER BY id`, stamp(since),
     )) {
-      const marker = r.ref.startsWith("offered:") ? r.ref.slice("offered:".length) : r.ref;
+      const marker = refundMarkerOf(r.ref) ?? r.ref;
       const target = marker.slice("refund:".length).replace(/:(?:[a-z_]+)$/, "");
       const centi = Math.max(0, Number(r.delta));
       refunded.set(target, (refunded.get(target) ?? 0) + centi);
@@ -201,7 +209,7 @@ async function readLedger(since: Date): Promise<Ledger> {
       if (!byMarker.has(marker)) { byMarker.set(marker, one); refunds.push(one); }
     }
   } catch { /* registre absent (facturation jamais activée) */ }
-  return { billed, refunded, refunds };
+  return { billed, passCapUsd, refunded, refunds };
 }
 
 /** Coût du modèle ($) par réservation, sur la fenêtre (appels en vol compris à leur estimation). */
@@ -334,7 +342,7 @@ async function digestAlerts(f: Facts, now: Date, t: Thresholds): Promise<{ alert
       const billed = j.ref ? f.ledger.billed.get(j.ref) ?? 0 : 0;
       const cost = j.ref ? f.costs.get(j.ref) ?? 0 : 0;
       if (billed <= 0) continue;
-      const cap = (billed / 100) * f.capPerCredit;
+      const cap = f.ledger.passCapUsd.get(j.ref!) ?? (billed / 100) * f.capPerCredit;
       if (cost > t.costCapRatio * cap) over.push({ type: j.type, cost, cap });
     }
     // Les trois pires seulement : un mauvais jour ne fait pas un mail de cent lignes.
@@ -451,7 +459,10 @@ function unreadableLine(r: RuleReading): string | null {
 type TypeStats = {
   type: string; jobs: number; delivered: number; failed: number;
   /** Par job, dans le même ordre : coût du modèle ($), facturé net de remboursements (centièmes), débit initial (centièmes). */
-  costs: number[]; netCenti: number[]; debitCenti: number[]; durations: number[];
+  costs: number[]; netCenti: number[]; debitCenti: number[];
+  /** Plafond ($) du job quand il diffère de crédits × plafond par crédit (pass examens), sinon null. */
+  caps: Array<number | null>;
+  durations: number[];
   /** Au moins un job débité : sinon (propriétaire, facturation coupée), pas de marge. */
   billed: boolean;
 };
@@ -463,7 +474,7 @@ function weeklyStats(f: Facts, since: number): Weekly {
   const touched = new Set<string>();
   for (const j of f.jobs) {
     if (!FINISHED.has(j.status) || j.updated < since) continue;
-    const s = byType.get(j.type) ?? { type: j.type, jobs: 0, delivered: 0, failed: 0, costs: [], netCenti: [], debitCenti: [], durations: [], billed: false };
+    const s = byType.get(j.type) ?? { type: j.type, jobs: 0, delivered: 0, failed: 0, costs: [], netCenti: [], debitCenti: [], caps: [], durations: [], billed: false };
     s.jobs++;
     if (j.status === "done") s.delivered++;
     else { s.failed++; touched.add(j.owner); }
@@ -472,6 +483,7 @@ function weeklyStats(f: Facts, since: number): Weekly {
     const debit = j.ref ? f.ledger.billed.get(j.ref) ?? 0 : 0;
     s.costs.push(j.ref ? f.costs.get(j.ref) ?? 0 : 0);
     s.debitCenti.push(debit);
+    s.caps.push(j.ref ? f.ledger.passCapUsd.get(j.ref) ?? null : null);
     s.netCenti.push(Math.max(0, debit - (j.ref ? f.ledger.refunded.get(j.ref) ?? 0 : 0)));
     if (debit > 0) s.billed = true;
     byType.set(j.type, s);
@@ -502,7 +514,7 @@ function hints(types: TypeStats[], f: Facts, t: Thresholds): string[] {
     }
     if (s.jobs >= t.failMinJobs && s.failed / s.jobs > t.failRate) out.push(`${s.type} : ${pct(s.failed / s.jobs)} d'échecs sur la semaine, voir les codes dans Sentry.`);
     // Coût rapporté au plafond de CHAQUE job débité (crédits × JOB_SPEND_CAP_USD_PER_CREDIT).
-    const ratios = f.capPerCredit === null ? [] : s.debitCenti.flatMap((d, k) => (d > 0 ? [s.costs[k] / ((d / 100) * f.capPerCredit!)] : []));
+    const ratios = f.capPerCredit === null ? [] : s.debitCenti.flatMap((d, k) => (d > 0 ? [s.costs[k] / (s.caps[k] ?? (d / 100) * f.capPerCredit!)] : []));
     if (ratios.length && quantile(ratios, 0.95) > t.costCapRatio) out.push(`${s.type} : p95 du coût à ${pct(quantile(ratios, 0.95))} du plafond par job, des jobs risquent d'être coupés.`);
     if (s.durations.length >= t.slowMinJobs && quantile(s.durations, 0.95) > t.slowFactor * median(s.durations)) {
       out.push(`${s.type} : p95 de la durée ${mins(quantile(s.durations, 0.95))} pour une médiane de ${mins(median(s.durations))}, à regarder.`);

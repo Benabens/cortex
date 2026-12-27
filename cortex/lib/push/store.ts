@@ -4,6 +4,7 @@ import { addFileSource, type ReplacedSource, type SourceCategory } from "@/lib/c
 import { courseDigests, versionAt } from "@/lib/originals/digests";
 import { absoluteOf, discardOriginal } from "@/lib/originals/intake";
 import { arriving } from "@/lib/push/batch";
+import { alone, type StillAlone } from "@/lib/push/lock";
 import { storage } from "@/lib/storage";
 
 /**
@@ -74,22 +75,14 @@ export async function freedBy(courseId: string, pushed: Map<string, PushedFile>,
   return (await inPlaceOf(courseId, await ownVersion(courseId, pushed, f.rel), f))?.size ?? 0;
 }
 
-/** Un rangement à la fois par cours : deux envois simultanés du même contenu n'en font pas deux copies (un seul conteneur). */
-const locks = ((globalThis as { __cortexPushStore?: Map<string, Promise<unknown>> }).__cortexPushStore ??= new Map());
-async function alone<T>(userId: string, courseId: string, fn: () => Promise<T>): Promise<T> {
-  const key = `${userId}|${courseId}`;
-  const run = (locks.get(key) ?? Promise.resolve()).then(fn, fn);
-  const settled = run.catch(() => {});
-  locks.set(key, settled);
-  try { return await run; } finally { if (locks.get(key) === settled) locks.delete(key); }
-}
-
 /** Ce contenu est déjà dans le cours : le chemin y est relié, sa version précédente part. null s'il faut l'envoyer. */
-async function link(courseId: string, pushed: Map<string, PushedFile>, own: PushedFile | null, f: Stored): Promise<StoredPush | null> {
+async function link(courseId: string, pushed: Map<string, PushedFile>, own: PushedFile | null, f: Stored, check: StillAlone): Promise<StoredPush | null> {
   const holders = (await courseDigests(courseId, new Set([f.size]))).get(f.sha256) ?? [];
   if (!holders.length) return null;
   const at = own && holders.includes(own.path) ? own.path : holders[0];
+  check();
   if (own && own.path !== at) await retire(courseId, own.path);
+  check();
   // Un fichier de l'app reconnu au passage reste à l'app : push ne le remplacera pas.
   if ([...pushed.values()].some((p) => p.path === at && p.sha256 === f.sha256)) await remember({ ...f, path: at });
   else await q.run(`DELETE FROM push_files WHERE rel = ?`, f.rel);
@@ -98,24 +91,27 @@ async function link(courseId: string, pushed: Map<string, PushedFile>, own: Push
 
 /** Relie `f` à un contenu déjà présent dans le cours, sans aucun octet ; null s'il n'y est pas. */
 export async function linkPushed(userId: string, courseId: string, f: Stored): Promise<StoredPush | null> {
-  return alone(userId, courseId, async () => {
+  return alone(userId, courseId, async (check) => {
     const pushed = await pushedFiles();
-    return link(courseId, pushed, await ownVersion(courseId, pushed, f.rel), f);
+    return link(courseId, pushed, await ownVersion(courseId, pushed, f.rel), f, check);
   });
 }
 
 export async function storePushed(userId: string, courseId: string, sent: { rel: string; sha256: string; category: SourceCategory | null; data: Buffer }): Promise<StoredPush> {
   const f: Stored = { rel: sent.rel, sha256: sent.sha256, size: sent.data.length, category: sent.category };
-  return alone(userId, courseId, async () => {
+  return alone(userId, courseId, async (check) => {
     const pushed = await pushedFiles();
     const own = await ownVersion(courseId, pushed, f.rel);
-    const linked = await link(courseId, pushed, own, f);
+    const linked = await link(courseId, pushed, own, f, check);
     if (linked) return linked;
     const inPlace = await inPlaceOf(courseId, own, f);
+    check();
     const saved = await arriving(userId, courseId, () => addFileSource(courseId, {
       name: path.posix.basename(f.rel), rel: f.rel, data: sent.data, category: f.category ?? undefined, contentType: "application/octet-stream", replaces: inPlace,
     }));
+    check();
     if (own && own.path !== saved.path) await retire(courseId, own.path);
+    check();
     await remember({ ...f, path: saved.path });
     return { path: saved.path, replaced: !!own && own.sha256 !== f.sha256, duplicate: false };
   });

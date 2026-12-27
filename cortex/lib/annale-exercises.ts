@@ -55,13 +55,36 @@ export function parseMark(x: unknown): string | null {
 
 export type AnnaleExercise = { n: number; points: number | null; text: string };
 
-/** Lignes d'en-tête d'exercice, par famille, de la plus grosse unité à la plus fine. */
-const LEAD = String.raw`^[\s#*>•\-–—|]*`;
-const NUM = String.raw`\s*(?:n[°o]\.?\s*)?(\d{1,2}|[IVX]{1,5})(?![\p{L}\d])`;
+/**
+ * Lignes d'en-tête d'exercice, par famille, de la plus grosse unité à la plus fine. Un numéro de section peut
+ * précéder le titre : « 1 Exercice 1 (25 points) », tel que unpdf lit un \section{Exercice 1} de LaTeX
+ * (PHYS-114, partiel 2026 : aucun exercice reconnu, pdftotext en trouvait 3). Après un tel numéro, le mot du
+ * titre prend une majuscule : « 2 exercices 2 au choix » est une phrase de consignes.
+ */
+const LEAD = String.raw`^[\s#*>•\-–—|]*(?<sec>\d{1,2}(?:\.\d{1,2})*[.)]?\s+)?`;
+const NUM = String.raw`\s*(?:n[°o]\.?\s*)?(?<num>\d{1,2}|[IVX]{1,5})(?![\p{L}\d])`;
 const FAMILIES: RegExp[] = [
-  new RegExp(`${LEAD}(?:exercices?|exercises?|exos?|probl[eè]mes?|problems?|aufgaben?|ejercicios?|esercizi[oi]?|opgaven?|opdracht(?:en)?|tasks?)${NUM}`, "iu"),
-  new RegExp(`${LEAD}(?:questions?|fragen?|preguntas?|domande?|domanda|vragen?|vraag)${NUM}`, "iu"),
+  new RegExp(`${LEAD}(?<kw>exercices?|exercises?|exos?|probl[eè]mes?|problems?|aufgaben?|ejercicios?|esercizi[oi]?|opgaven?|opdracht(?:en)?|tasks?)${NUM}`, "iu"),
+  new RegExp(`${LEAD}(?<kw>questions?|fragen?|preguntas?|domande?|domanda|vragen?|vraag)${NUM}`, "iu"),
 ];
+
+/** Mots d'un tableau de barème (« Total », « points »…), sans énoncé. */
+const SCORE_WORDS = /(?<!\p{L})(?:total|totaux|summe|gesamt|points?|pts?|punkte?|marks?|bar[eè]me|notes?|score)(?!\p{L})/giu;
+/** Ce qu'une ligne de tableau garde après son titre : un barème, au plus. */
+const isScoreRow = (segment: string) =>
+  segment.replace(/^[\s#*>•\-–—|\d.)]*\p{L}+\.?\s*(?:n[°o]\.?\s*)?(?:\d{1,2}|[IVX]{1,5})/u, "").replace(SCORE_WORDS, "").replace(/[^\p{L}]+/gu, "").length < 3;
+
+/**
+ * Combien de titres de tête forment un TABLEAU DE BARÈME de page de garde (« Exercice 1 /25 », « Exercice 2 /25 »,
+ * « Total /100 », un par ligne) et non des exercices : ceux avant la première relance à 1, quand aucun n'a
+ * d'énoncé (rien qu'un barème entre lui et le suivant). 0 sinon. Recollé sur une ligne, ce tableau ne coupait rien ;
+ * en lignes, il donnait des exercices fantômes (barème sans énoncé) et faisait de l'épreuve sa « partie B ».
+ * Partagé par les deux découpeurs (ici et lib/method/exercises).
+ */
+export function scoreTableLength(heads: { n: number; text: string }[]): number {
+  const restart = heads.findIndex((h, k) => k > 0 && h.n === 1);
+  return restart > 0 && heads.slice(0, restart).every((h) => isScoreRow(h.text)) ? restart : 0;
+}
 
 const ROMAN: Record<string, number> = { I: 1, V: 5, X: 10 };
 function numberOf(s: string): number {
@@ -90,14 +113,17 @@ export function splitExercises(text: string): AnnaleExercise[] {
     const heads: { line: number; n: number; rest: string }[] = [];
     for (let i = 0; i < lines.length; i++) {
       const m = re.exec(lines[i]);
-      if (!m) continue;
-      const n = numberOf(m[1]);
+      if (!m?.groups || (m.groups.sec && !/^\p{Lu}/u.test(m.groups.kw))) continue;
+      const n = numberOf(m.groups.num);
       const last = heads[heads.length - 1]?.n;
-      if (last === undefined ? n >= 1 && n <= 2 : n === last + 1 || (n === 1 && heads.length >= 2)) heads.push({ line: i, n, rest: lines[i].slice(m.index + m[0].length) });
+      // Relance à 1 (partie B) : après une suite d'au moins deux titres, jamais juste après un titre n° 1.
+      if (last === undefined ? n >= 1 && n <= 2 : n === last + 1 || (n === 1 && heads.length >= 2 && last !== 1)) heads.push({ line: i, n, rest: lines[i].slice(m.index + m[0].length) });
     }
+    const bodyOf = (k: number) => lines.slice(heads[k].line, heads[k + 1]?.line ?? lines.length).join("\n").trim();
+    heads.splice(0, scoreTableLength(heads.map((h, k) => ({ n: h.n, text: bodyOf(k) }))));
     if (heads.length < 2) continue;
     return heads.map((h, k) => {
-      const body = lines.slice(h.line, heads[k + 1]?.line ?? lines.length).join("\n").trim();
+      const body = bodyOf(k);
       // Le barème qui suit l'en-tête sur sa ligne, ou SEUL sur la ligne suivante (« (25 points) »),
       // lu par le lecteur unique de lib/exam-scale ; jamais celui d'une sous-question ni un nombre
       // de l'énoncé (« 4 points distincts »).
@@ -189,6 +215,42 @@ export function topicWeights(topics: { exercises?: unknown; modelWeight: number 
     weights: balanced.map((weight, k) => ({ weight, count: ids[k].length })),
     uncited: [...shares.keys()].filter((x) => !citedBy.has(x)),
   };
+}
+
+/**
+ * Part de l'examen (en %) que doivent porter les exercices découpés ET rattachés à une notion pour que les
+ * poids se calculent ; en dessous, le modèle garde les siens (`annaleTopicWeights`).
+ */
+export const MIN_CITED_SHARE = 50;
+
+export type AnnaleWeightsVerdict = {
+  /** Poids calculés ; null : trop peu d'exercices découpés et cités, les poids du modèle restent. */
+  weights: TopicWeights | null;
+  /** Part de l'examen (%) portée par des exercices découpés et rattachés à au moins une notion. */
+  citedShare: number;
+  /** Les épreuves sans exercice reconnu (« A2 ») : lues d'un bloc, leur part ne va à aucune notion. */
+  blocks: string[];
+};
+
+/**
+ * Poids des notions d'après les annales, avec deux garde-fous (PHYS-114, 26/12/2026 : chaque épreuve lue d'un
+ * bloc, rangé sous sa première notion, donnait 50 à 77 % à une seule notion) :
+ * - une épreuve sans exercice reconnu (un seul bloc) ne donne sa part à aucune notion : les poids se
+ *   calculent sur les épreuves découpées (`exerciseShares`), une notion qui ne cite qu'un bloc est « pas
+ *   encore tombée » ;
+ * - quand les exercices découpés et cités portent moins de MIN_CITED_SHARE % de l'examen, aucun poids n'est
+ *   calculé (`weights: null`) : concentrer tout le poids sur les quelques notions citées serait pire que
+ *   l'estimation du modèle, qui a lu toutes les épreuves. À signaler dans l'étape du job.
+ */
+export function annaleTopicWeights(topics: { exercises?: unknown; modelWeight: number }[], annales: AnnaleForWeights[], prepared: AnnaleKind): AnnaleWeightsVerdict {
+  const blocks = annales.filter((a) => a.exercises.length === 1).map((a) => a.id);
+  const split = annales.filter((a) => a.exercises.length > 1);
+  const all = exerciseShares(annales, prepared);
+  const splitIds = new Set(split.flatMap((a) => a.exercises.map((e) => e.id)));
+  const cited = new Set(topics.flatMap((t) => (Array.isArray(t.exercises) ? t.exercises : []).map(parseMark).filter((x): x is string => !!x && splitIds.has(x))));
+  const citedShare = [...cited].reduce((s, x) => s + (all.get(x) ?? 0), 0);
+  if (citedShare < MIN_CITED_SHARE) return { weights: null, citedShare, blocks };
+  return { weights: topicWeights(topics, exerciseShares(split, prepared)), citedShare, blocks };
 }
 
 /**

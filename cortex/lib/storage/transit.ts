@@ -10,9 +10,19 @@ import { relativeToRoot } from "@/lib/storage/keys";
  *  - withLocalDir ne renvoie jamais au seau un fichier repéré, même écrit PENDANT le job ;
  *  - la migration du volume vers le seau et la sauvegarde du volume le sautent.
  * Le repère part avec le fichier (`remove`) ou quand le fichier est réécrit hors transit (Premium).
- * Hypothèse : serveur web et workers partagent le disque (un seul conteneur, cf. DEPLOY.md).
+ * Sans STORAGE_TRANSIT=bucket, serveur web et workers doivent partager le disque (un seul conteneur).
+ *
+ * TRANSIT PARTAGÉ (STORAGE_TRANSIT=bucket, avec un seau) : sans volume, le disque part à chaque
+ * déploiement et deux conteneurs qui se chevauchent ne voient pas le même. L'original en transit vit
+ * alors aussi dans le seau, sous `_transit/<même chemin>`, avec les mêmes échéances : `remove` l'efface dès
+ * que l'original est réglé, le balayage de lib/originals/retention efface ce qu'un conteneur mort a
+ * laissé. Jamais sous la clé d'un fichier gardé, jamais dans les sauvegardes (lib/backup-objects).
  */
 export const TRANSIT_DIR = ".transit";
+
+export function transitInBucket(env: Record<string, string | undefined> = process.env): boolean {
+  return env.STORAGE_TRANSIT?.trim().toLowerCase() === "bucket";
+}
 
 function markerOf(root: string, file: string): string | null {
   const rel = relativeToRoot(root, file);

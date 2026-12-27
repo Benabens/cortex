@@ -90,13 +90,14 @@ async function handlePOST(req: NextRequest) {
     // l'appel au modèle, APRÈS validation de la demande : le prix d'une aide, rendu seulement si
     // l'appel n'est pas parti ou si la réponse est inutilisable (lib/billing/reserve).
     const { assistCall } = await import("@/lib/billing/reserve");
-    const res = await assistCall("weakness-analyze", () => completeVia("anthropic", {
+    const { paidAid } = await import("@/lib/drain");
+    const res = await assistCall("weakness-analyze", paidAid("weakness-analyze", () => completeVia("anthropic", {
       prompt,
       images,
       model: "sonnet",
       maxTokens: 2000,
       json: { schema: SCHEMA as unknown as object },
-    }));
+    })));
     parsed = JSON.parse(res.text || "{}");
   } catch (e: unknown) {
     const { AssistRefused } = await import("@/lib/billing/reserve");

@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isNotFound, type ObjectBucket } from "@/lib/storage/bucket";
-import { isObjectStored, relativeToRoot } from "@/lib/storage/keys";
+import { SYNCED_DIR, isObjectStored, relativeToRoot } from "@/lib/storage/keys";
 import { walkFiles } from "@/lib/storage/local";
+import { markSynced } from "@/lib/storage/synced";
 import { transitFiles } from "@/lib/storage/transit";
 import { contentTypeOf } from "@/lib/storage/s3";
 
@@ -71,12 +72,13 @@ async function pendingFiles(opts: Omit<MigrateOptions, "write">) {
  * Prédicat pour la sauvegarde : vrai si le fichier (chemin relatif) est un fichier
  * de cours dont le seau a déjà une copie à jour. Un fichier resté local (envoi
  * d'un worker en échec, script lancé à la main) est faux : il reste archivé. Un fichier
- * en transit (original d'un compte gratuit) est vrai : jamais archivé ni envoyé.
+ * en transit (original d'un compte gratuit) est vrai : jamais archivé ni envoyé. Un repère de copie
+ * (lib/storage/synced) aussi : il ne vaut que sur ce disque.
  */
 export async function inBucketPredicate(opts: Omit<MigrateOptions, "write" | "only">): Promise<(rel: string) => boolean> {
   const { pending } = await pendingFiles(opts);
   const local = new Set(pending.map((f) => f.rel));
-  return (rel) => isObjectStored(rel) && !local.has(rel);
+  return (rel) => rel.startsWith(`${SYNCED_DIR}/`) || (isObjectStored(rel) && !local.has(rel));
 }
 
 export async function migrateToBucket(opts: MigrateOptions): Promise<MigrateReport> {
@@ -105,8 +107,12 @@ export async function migrateToBucket(opts: MigrateOptions): Promise<MigrateRepo
   return report;
 }
 
-/** Relit chaque objet du seau et compare son SHA-256 au fichier du volume. */
-export async function verifyBucket(opts: Omit<MigrateOptions, "write">): Promise<VerifyReport> {
+/**
+ * Relit chaque objet du seau et compare son SHA-256 au fichier du volume. `mark` : repère chaque fichier
+ * identique comme copie du seau (lib/storage/synced). À faire avant de détacher le volume : s'il est rattaché
+ * un jour, ce qui a été supprimé entre-temps n'y réapparaît pas.
+ */
+export async function verifyBucket(opts: Omit<MigrateOptions, "write"> & { mark?: boolean }): Promise<VerifyReport> {
   const log = opts.log ?? console.log;
   const out: VerifyReport = { checked: 0, mismatched: [], missing: [] };
   for (const f of courseFiles(opts.root, opts.only)) {
@@ -120,6 +126,7 @@ export async function verifyBucket(opts: Omit<MigrateOptions, "write">): Promise
       continue;
     }
     if (sha256(remote) !== sha256(fs.readFileSync(f.path))) out.mismatched.push(f.rel);
+    else if (opts.mark) markSynced(opts.root, f.path);
   }
   const ok = !out.mismatched.length && !out.missing.length;
   log(`[storage:migrate] empreintes : ${out.checked} vérifiée(s)${ok ? ", toutes identiques ✓" : `, ${out.mismatched.length} différente(s), ${out.missing.length} absente(s) du seau`}`);

@@ -245,7 +245,7 @@ test("webhook : litige AVANT l'achat, charge non dépliée → session retrouvé
 test("offres : « lifetime » sans crédits avec son prix ; masquée si Stripe répond sans elle ; indisponible sans Stripe", async () => {
   const { offersFrom } = await import("../lib/billing/offers");
   const all = offersFrom({
-    cortex_pro_monthly: { amount: 14.9, currency: "EUR" }, cortex_methode_lifetime: { amount: 16.9, currency: "EUR" },
+    cortex_pro_monthly: { amount: 14.9, currency: "EUR" }, cortex_methode: { amount: 16.9, currency: "EUR" },
   }, 30);
   const m = all.find((o) => o.plan === "methode_lifetime");
   assert.ok(m);
@@ -259,12 +259,15 @@ test("offres : « lifetime » sans crédits avec son prix ; masquée si Stripe r
   assert.equal(offline?.price, null);
 });
 
-test("PLANS : methode_lifetime en paiement unique, lookup_key cortex_methode_lifetime, SANS crédits", () => {
+test("PLANS : methode_lifetime en paiement unique, lookup_key cortex_methode (prix live du 23/12), SANS crédits", () => {
   const spec = events.PLANS.methode_lifetime;
   assert.equal(spec.mode, "payment");
-  assert.equal(spec.lookupKey, "cortex_methode_lifetime");
+  assert.equal(spec.lookupKey, "cortex_methode");
   assert.equal(spec.credits, undefined);
+  assert.equal(events.planOfLookupKey("cortex_methode"), "methode_lifetime");
+  // Ancienne clé (PR #73, avant le prix live) : toujours reconnue en lecture (facture, remboursement d'un achat éventuel).
   assert.equal(events.planOfLookupKey("cortex_methode_lifetime"), "methode_lifetime");
+  assert.equal(events.planOfLookupKey("cortex_inconnu"), null);
 });
 
 // ─────────────────────────── checkout ───────────────────────────
@@ -296,7 +299,7 @@ test("prix de la méthode : STRIPE_PRICE_METHODE prime, sinon lookup_key", async
   } };
   delete process.env.STRIPE_PRICE_METHODE;
   assert.equal(await priceIdFor(stripe, "methode_lifetime"), "price_from_lookup");
-  assert.deepEqual(asked, ["cortex_methode_lifetime"]);
+  assert.deepEqual(asked, ["cortex_methode"]);
   process.env.STRIPE_PRICE_METHODE = "price_env";
   asked = [];
   assert.equal(await priceIdFor(stripe, "methode_lifetime"), "price_env");

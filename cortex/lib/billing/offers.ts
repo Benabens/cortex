@@ -1,5 +1,6 @@
 import { PLANS, type PlanKey } from "./stripe-events";
 import { fromCenti, subscriptionMonthlyCreditsCenti } from "./credits";
+import { passCreditsCenti } from "./exam-pass";
 
 /**
  * OFFRES affichées par la page « Abonnement & crédits ». Le montant réel vit
@@ -10,10 +11,13 @@ import { fromCenti, subscriptionMonthlyCreditsCenti } from "./credits";
  */
 export type Offer = {
   plan: PlanKey;
-  /** `lifetime` : la méthode en achat unique (accès à vie, aucun crédit). */
-  kind: "subscription" | "pack" | "lifetime";
+  /**
+   * `lifetime` : la méthode en achat unique (accès à vie, aucun crédit) ;
+   * `pass` : le pass examens (crédits DATÉS, perdus à la fin de sa fenêtre, lib/billing/exam-pass).
+   */
+  kind: "subscription" | "pack" | "lifetime" | "pass";
   label: string;
-  /** Crédits du pack, ou crédits par mois de l'abonnement ; 0 pour la méthode à vie. */
+  /** Crédits du pack ou du pass, ou crédits par mois de l'abonnement ; 0 pour la méthode à vie. */
   credits: number;
   interval: "month" | "year" | null;
   price: { amount: number; currency: string } | null;
@@ -31,8 +35,7 @@ export async function stripePrices(): Promise<Record<string, PriceInfo>> {
   try {
     const { stripeClient } = await import("./stripe-client");
     const stripe = stripeClient(key);
-    const keys = Object.values(PLANS).map((p) => p.lookupKey);
-    const list = await stripe.prices.list({ lookup_keys: keys, active: true, limit: 10 });
+    const list = await stripe.prices.list({ lookup_keys: offerLookupKeys(), active: true, limit: 10 });
     const prices: Record<string, PriceInfo> = {};
     const put = (key: string, p: { id: string; unit_amount: number | null; currency: string; recurring?: { interval?: string } | null }) => {
       if (typeof p.unit_amount !== "number") return;
@@ -55,6 +58,14 @@ export async function stripePrices(): Promise<Record<string, PriceInfo>> {
   }
 }
 
+/**
+ * lookup_keys demandées à Stripe pour l'affichage : la clé PRINCIPALE de chaque offre (jamais les
+ * anciennes, reconnues en lecture seulement). Stripe en accepte 10 au plus par `prices.list`.
+ */
+export function offerLookupKeys(): string[] {
+  return Object.values(PLANS).map((p) => p.lookupKey);
+}
+
 export async function listOffers(): Promise<Offer[]> {
   return offersFrom(await stripePrices(), fromCenti(subscriptionMonthlyCreditsCenti()));
 }
@@ -69,9 +80,9 @@ export function offersFrom(prices: Record<string, Pick<PriceInfo, "amount" | "cu
     const p = prices[spec.lookupKey];
     return {
       plan,
-      kind: spec.mode === "subscription" ? "subscription" : spec.credits ? "pack" : "lifetime",
+      kind: spec.mode === "subscription" ? "subscription" : plan === "pass_examens" ? "pass" : spec.credits ? "pack" : "lifetime",
       label: spec.label,
-      credits: spec.mode === "subscription" ? perMonth : spec.credits ?? 0,
+      credits: spec.mode === "subscription" ? perMonth : plan === "pass_examens" ? fromCenti(passCreditsCenti()) : spec.credits ?? 0,
       interval: spec.mode === "subscription" ? (plan === "pro_yearly" ? "year" : "month") : null,
       price: p ? { amount: p.amount, currency: p.currency } : null,
     };

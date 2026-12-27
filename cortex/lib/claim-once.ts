@@ -9,7 +9,7 @@ import { authGet, authRun } from "@/db/auth-store";
  * au rappel de reconduction de l'abonnement annuel (lib/billing/renewal-reminders), à
  * l'alerte de ses échecs (lib/billing/renewal-alerts), au reçu Cortex après paiement
  * (lib/billing/receipts), au bilan d'exploitation (lib/ops-digest) et aux alertes du
- * webhook Railway (lib/railway-webhook).
+ * webhook Railway (lib/railway-webhook), et de verrou à la sauvegarde quotidienne (lib/backup-schedule).
  *
  * Valeur de la ligne : un jeton « date chaîne essai » tant que l'envoi est en
  * cours, puis « sent » (suivi ou non de la date d'envoi) une fois parti. La
@@ -18,7 +18,7 @@ import { authGet, authRun } from "@/db/auth-store";
  * d'idempotence chez Resend. Un refus net clôt la chaîne : l'appelant rend la clé.
  */
 export const SENT = "sent";
-/** Passé ce délai, une réclamation jamais conclue est celle d'un process mort. */
+/** Passé ce délai, une réclamation jamais conclue est celle d'un process mort (défaut ; cf. `staleMs`). */
 export const STALE_CLAIM_MS = 15 * 60_000;
 
 export type Claim = { state: "won"; token: string; chain: string } | { state: "sent" } | { state: "busy" };
@@ -32,8 +32,9 @@ export function isSent(value: string | null | undefined): boolean {
  * fait, « busy » si un autre process s'en occupe. Écriture puis relecture d'un
  * jeton propre à cet essai, plutôt qu'un RETURNING : `authRun` attend la fin
  * d'une transaction sqlite en cours, dont un ROLLBACK emporterait la ligne.
+ * `staleMs` : à allonger quand le travail réclamé peut durer plus d'un quart d'heure (sauvegarde).
  */
-export async function claimOnce(key: string): Promise<Claim> {
+export async function claimOnce(key: string, staleMs = STALE_CLAIM_MS): Promise<Claim> {
   const read = async () => (await authGet<{ value: string }>(`SELECT value FROM app_meta WHERE key = ?`, key))?.value;
   const mint = (chain: string) => `${new Date().toISOString()} ${chain} ${randomUUID()}`;
   const chain = randomUUID();
@@ -43,9 +44,9 @@ export async function claimOnce(key: string): Promise<Claim> {
   if (held === token) return { state: "won", token, chain };
   if (isSent(held)) return { state: "sent" };
   if (held === undefined) return { state: "busy" };
-  // Réclamé ailleurs et jamais conclu : passé un quart d'heure, son process est mort.
+  // Réclamé ailleurs et jamais conclu : passé `staleMs`, son process est mort.
   const [since, heldChain] = held.split(" ");
-  if (!heldChain || !(Date.now() - Date.parse(since) > STALE_CLAIM_MS)) return { state: "busy" };
+  if (!heldChain || !(Date.now() - Date.parse(since) > staleMs)) return { state: "busy" };
   const takeover = mint(heldChain);
   await authRun(`UPDATE app_meta SET value = ? WHERE key = ? AND value = ?`, takeover, key, held);
   return (await read()) === takeover ? { state: "won", token: takeover, chain: heldChain } : { state: "busy" };

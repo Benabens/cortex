@@ -17,3 +17,8 @@ test("nom lisible : garde les traits d'union de chiffres et de sigles, ne touche
   // Un nom réduit à l'année ou au code reste tel quel plutôt que vide.
   assert.equal(readableName("2023.pdf", { year: 2023 }), "2023");
 });
+
+test("nom lisible : un nom décomposé (macOS, « e » + accent) est recomposé", () => {
+  assert.equal(readableName("Se\u0301rie_3_corrige\u0301.pdf"), "S\u00e9rie 3 corrig\u00e9");
+  assert.equal(readableName("De\u0301riv\u00e9es partielles"), "D\u00e9riv\u00e9es partielles");
+});

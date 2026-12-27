@@ -14,7 +14,9 @@ const EXT = /\.(pdf|md|markdown|tex|txt|html?|ipynb|py|docx?|pptx?|odt|rtf|zip|c
 const codeKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export function readableName(raw: string, opts: { courseCode?: string | null; year?: number | null } = {}): string {
-  const base = raw.split("/").pop() ?? raw;
+  // Un nom venu d'un Mac arrive souvent décomposé (« e » + accent) : recomposé, il s'affiche et se traite bien.
+  const nfc = raw.normalize("NFC");
+  const base = nfc.split("/").pop() ?? nfc;
   if (/\s/.test(base.trim())) return base.trim(); // déjà un titre
   let name = base.replace(EXT, "");
 

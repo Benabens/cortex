@@ -382,3 +382,19 @@ test("pack remboursé en entier avant d'être crédité : aucun reçu « paiemen
   assert.deepEqual(await sendPendingReceipts({ stripe, send: box.send, only: "cs_rev2" }), { sent: 1, pending: 0, failed: 0 });
   assert.equal(box.sent.length, 1);
 });
+
+test("e-mail de reçu du pass examens : ses crédits et leur dernier jour ; sans le pass retrouvé, un texte sans chiffre", async () => {
+  const { orderFromInvoice } = await import("../lib/billing/orders");
+  const { receiptEmail } = await import("../lib/billing/receipt-email");
+  const o = orderFromInvoice(fakeInvoice({ total_discount_amounts: [], subtotal: 3900, total: 3900, amount_paid: 3900 }), { kind: "pack", plan: "pass_examens" });
+  assert.equal(o.plan, "pass_examens");
+  const base = { accountUrl: "https://app.cortexexam.com/compte", invoiceUrl: "https://app.cortexexam.com/api/billing/invoices/cs_p", contact: "contact@cortexexam.com" };
+  const fr = receiptEmail(o, { ...base, locale: "fr", pass: { credits: 72, lastDay: "2027-01-25" } });
+  assert.match(fr.subject, /pass examens/i);
+  for (const part of [fr.text, fr.html]) assert.match(part, /72 crédits du pass examens servent jusqu’au 25 janvier 2027 inclus/);
+  const en = receiptEmail(o, { ...base, locale: "en", pass: { credits: 72, lastDay: "2027-01-25" } });
+  assert.match(en.text, /72 exam pass credits can be used until 25 January 2027 inclusive/);
+  const unknown = receiptEmail(o, { ...base, locale: "fr" });
+  assert.doesNotMatch(unknown.text, /10 crédits|\{credits\}|\{lastDay\}/);
+  assert.match(unknown.text, /pass examens/);
+});

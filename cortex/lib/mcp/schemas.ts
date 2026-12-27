@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import type { CourseConfig } from "@/lib/courses";
 import { courseLabel } from "./courses";
 import { QUOTA_LABEL, type DeclinedView, type QuoteView } from "./tool";
-import { ANNALES_GENRES, ANSWER_MODES, DOCUMENT_RULES, EXAM_KINDS, LANGUAGES, type ExamFormat } from "@/lib/exam-format";
+import { ANNALES_GENRES, ANSWER_MODES, DOCUMENT_RULES, EXAM_KINDS, LANGUAGES, OPEN_COUNT_MAX, type ExamFormat } from "@/lib/exam-format";
 
 /** Pièces de schéma partagées par les outils (entrées et sorties). */
 
@@ -100,7 +100,8 @@ export function examFormatOf(f: ExamFormat): z.infer<typeof examFormatSchema> {
     // Épreuve mixte : « 12 multiple-choice + 3 open questions », jamais « 12 questions » (MATH-203).
     f.questionCount ? (f.kind === "mixed"
       ? `${f.questionCount} multiple-choice${open ? ` + ${open} open question${open === 1 ? "" : "s"}` : ""}`
-      : `${f.questionCount} question${f.questionCount === 1 ? "" : "s"}`) : null,
+      : `${f.questionCount} question${f.questionCount === 1 ? "" : "s"}`)
+      : open ? `${open} open question${open === 1 ? "" : "s"}` : null,
     f.durationMin ? `${f.durationMin} minutes` : null,
     points ? `${points} points` : null,
     f.answerMode === "single" ? "one correct answer per question"
@@ -117,7 +118,8 @@ export function examFormatOf(f: ExamFormat): z.infer<typeof examFormatSchema> {
 /** Entrée d'un format déclaré (create_course, set_exam_format). */
 export const examFormatInput = {
   kind: z.enum(EXAM_KINDS).describe("Exam type: qcm (multiple choice), exercises (problems to solve), mixed (multiple choice + open questions), composite (each question = a short scenario or code excerpt followed by sub-questions mixing single choice, code reading and short answers), essay, oral."),
-  question_count: z.number().int().min(1).max(200).optional().describe("Number of questions (qcm, composite) or of exercises / essay topics."),
+  question_count: z.number().int().min(1).max(200).optional().describe("Number of questions (qcm, composite) or of exercises / essay topics. For a mixed exam: the multiple-choice questions ONLY, not the total (12 multiple-choice + 3 open = question_count 12, open_count 3)."),
+  open_count: z.number().int().min(1).max(OPEN_COUNT_MAX).optional().describe("Mixed exams only (refused for another type): the number of open questions, declared apart from the multiple-choice ones. When omitted: what past exams of the same kind show. The declaration is replaced as a whole on each call: repeat open_count whenever the format is set again."),
   duration_min: z.number().int().min(5).max(600).optional().describe("Exam duration in minutes."),
   language: z.enum(LANGUAGES).optional().describe("Language of the exam, when it differs from the course language."),
   answer_mode: z.enum(ANSWER_MODES).optional().describe("Multiple-choice exams: single (exactly one correct answer per question, the default when nothing says otherwise), multiple (one or more correct answers), or mixed. When omitted: what past exams of the same kind show, else single."),

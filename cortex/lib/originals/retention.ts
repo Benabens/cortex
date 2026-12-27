@@ -1,14 +1,14 @@
 import path from "node:path";
 import { authGet, authRun } from "@/db/auth-store";
 import { runWithCourse } from "@/db/client";
-import { runWithUser } from "@/db/context";
+import { runWithUser, userSlug } from "@/db/context";
 import { nowStr, q } from "@/db/q";
-import { coursePaths, ensureCoursesLoaded, getCourse, listCourses } from "@/lib/courses";
+import { coursePaths, dataRoot, ensureCoursesLoaded, getCourse, listCourses } from "@/lib/courses";
 import { log } from "@/lib/metrics";
 import { purgePdfPages } from "@/lib/page-cache";
 import { coursePathOf, settleOriginals, sha256, transitHours } from "@/lib/originals/intake";
 import { originalsPolicy, originalsRuleActive, type OriginalsPolicy } from "@/lib/originals/policy";
-import { isIndexed, localOriginals, recordLocal } from "@/lib/originals/registry";
+import { isIndexed, localOriginals, recordLocal, recordTransit } from "@/lib/originals/registry";
 import { storage } from "@/lib/storage";
 
 /**
@@ -93,7 +93,8 @@ async function purgeCloudOriginals(courseId: string): Promise<number> {
   for (const dir of [refsDir, contentRoot, uploadsDir]) {
     for (const f of await storage().list(dir)) {
       const coursePath = coursePathOf(courseId, f.path);
-      if (coursePath && inTransit.has(coursePath)) continue;
+      // Arrivé depuis, pas encore au registre : le disque ou le seau le disent.
+      if ((coursePath && inTransit.has(coursePath)) || (await storage().isTransit(f.path))) continue;
       if (coursePath && !coursePath.startsWith("uploads/")) {
         const indexed = await isIndexed(coursePath);
         const data = indexed ? await storage().read(f.path) : null;
@@ -128,10 +129,65 @@ export async function sweepAccount(userId: string, now: string = nowStr()): Prom
       if (await holdsTransit(userId, c.id)) return;
       const settled = await settleOriginals({ after: "expiry", now });
       out.transitPurged += settled.purged + settled.dropped;
-      if (cloudDue) out.cloudPurged += await purgeCloudOriginals(c.id);
+      // Relu cours par cours : un paiement arrivé pendant le passage garde les originaux.
+      if (cloudDue && (await originalsPolicy(userId, now)).home === "local") out.cloudPurged += await purgeCloudOriginals(c.id);
     }));
   }
   return out;
+}
+
+/**
+ * Transit partagé (préfixe `_transit/` du seau) : ce qu'aucun passage par compte ne réglerait. Un objet plus
+ * vieux que le transit et sans ligne « en transit » au registre est un reste (conteneur mort entre
+ * l'envoi et l'inscription, cours ou compte supprimé pendant un envoi). Son cours existe : il est d'abord
+ * inscrit (`transit`, une échéance de plus pour être lu ; `local` et effacé si l'index en vient déjà). Plus de
+ * cours : effacé. Aucun cours du tout en base : mauvaise base, rien ne bouge. Celui d'un compte devenu Premium,
+ * qu'aucun job n'a relu depuis, part au cloud. Les autres suivent leur ligne (sweepAccount). Passe aussi
+ * quand le réglage a été coupé : le préfixe se vide quand même.
+ */
+export async function sweepSharedTransit(now: string = nowStr()): Promise<number> {
+  const limit = parse(now) - Math.max(1, transitHours()) * 3600_000;
+  const old = (await storage().transitObjects()).filter((f) => f.mtimeMs < limit);
+  if (!old.length) return 0;
+  const byCourse = new Map(listCourses().filter((c) => !c.paths).map((c) => [`u/${userSlug(c.ownerUserId)}/${c.id}`, c]));
+  if (!byCourse.size) {
+    log("error", "originals.sweep_no_course", { objects: old.length });
+    return 0;
+  }
+  const groups = new Map<string, string[]>();
+  for (const f of old) {
+    const dir = path.relative(dataRoot(), f.path).split(path.sep).slice(0, 3).join("/");
+    groups.set(dir, [...(groups.get(dir) ?? []), f.path]);
+  }
+  let n = 0;
+  for (const [dir, files] of groups) {
+    const c = byCourse.get(dir);
+    if (!c) {
+      if (await authGet(`SELECT 1 AS one FROM courses WHERE id = ?`, dir.split("/")[2] ?? "")) continue; // catalogue en retard
+      for (const f of files) if (await storage().dropTransit(f, limit)) n++;
+      continue;
+    }
+    await runWithUser(c.ownerUserId, () => runWithCourse(c.id, async () => {
+      const known = new Map((await localOriginals()).map((o) => [o.path, o.state]));
+      let waiting = false;
+      for (const f of files) {
+        const coursePath = coursePathOf(c.id, f);
+        const state = coursePath ? known.get(coursePath) : undefined;
+        if (state === "transit") { waiting = true; continue; }
+        if (coursePath && !state) {
+          const data = await storage().read(f);
+          const facts = data && { path: coursePath, name: path.basename(f), sha256: sha256(data), size: data.length, origin: "upload" as const };
+          if (facts && (await isIndexed(coursePath))) await recordLocal(facts);
+          else if (facts && storage().sharedTransit) { await recordTransit(facts); continue; }
+        }
+        if (await storage().dropTransit(f, limit)) n++;
+      }
+      if (!waiting || (await originalsPolicy(c.ownerUserId, now)).home !== "cloud") return;
+      const { activeJob } = await import("@/lib/jobs");
+      if (!(await activeJob())) await settleOriginals({ after: "expiry", now });
+    }));
+  }
+  return n;
 }
 
 /** Tous les comptes propriétaires d'un cours. */
@@ -147,6 +203,11 @@ export async function sweepOriginals(now: string = nowStr()): Promise<CourseRepo
     } catch (e) {
       log("error", "originals.sweep_failed", { user: userId, message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
     }
+  }
+  try {
+    out.transitPurged += await sweepSharedTransit(now);
+  } catch (e) {
+    log("error", "originals.sweep_failed", { shared: true, message: e instanceof Error ? e.message.slice(0, 200) : String(e) });
   }
   if (out.transitPurged || out.cloudPurged) log("info", "originals.sweep", out);
   return out;

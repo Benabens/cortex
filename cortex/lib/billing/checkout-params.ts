@@ -10,12 +10,17 @@ export function checkoutParams(o: {
   customer?: string;
   /** Expiration de la session (secondes Unix ; entre 30 min et 24 h chez Stripe). */
   expiresAt?: number;
+  /** Pass examens : date d'examen DÉJÀ validée côté serveur (AAAA-MM-JJ) ; le webhook la revalide à l'achat. */
+  examDate?: string | null;
 }): Stripe.Checkout.SessionCreateParams & { metadata: Record<string, string> } {
   const origin = publicOrigin();
   if (!origin) throw new Error("AUTH_URL manquante");
   const spec = PLANS[o.plan];
   // `app` : le compte Stripe peut être PARTAGÉ avec d'autres applications — le webhook ne traite que ce qui porte Cortex.
-  const metadata: Record<string, string> = { app: "cortex", cortexUserId: o.userId, plan: o.plan, ...(spec.credits ? { credits: String(spec.credits) } : {}) };
+  const metadata: Record<string, string> = {
+    app: "cortex", cortexUserId: o.userId, plan: o.plan, ...(spec.credits ? { credits: String(spec.credits) } : {}),
+    ...(o.plan === "pass_examens" && o.examDate ? { examDate: o.examDate } : {}),
+  };
   return {
     mode: spec.mode,
     // Pas de `payment_method_types` : les moyens proposés (carte, Apple Pay, Google Pay,
@@ -26,8 +31,10 @@ export function checkoutParams(o: {
     branding_settings: checkoutBranding(origin),
     // Champ « code promo » : seuls les codes créés dans le tableau de bord fonctionnent.
     // Un pack à 0 € n'est crédité que si son code est dans STRIPE_FREE_PROMO_CODES (webhook).
-    // Pas de code sur la méthode à vie : un code à 100 % y donnerait une session à 0 €, que le webhook n'honore pas.
-    allow_promotion_codes: o.plan !== "methode_lifetime",
+    // Pas de code sur les achats uniques (méthode à vie, pass examens) : un code à 100 % y donnerait une session
+    // à 0 €, que le webhook n'honore pas ; une remise partielle sur le pass donnerait des crédits ACHETÉS
+    // (servis au-delà du budget lié au revenu) payés moins cher que ce qu'ils coûtent.
+    allow_promotion_codes: o.plan !== "methode_lifetime" && o.plan !== "pass_examens",
     success_url: `${origin}/compte?achat=ok`,
     cancel_url: `${origin}/compte?achat=annule`,
     ...(o.customer ? { customer: o.customer } : o.email ? { customer_email: o.email } : {}),

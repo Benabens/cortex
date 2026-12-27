@@ -6,6 +6,7 @@ import Stripe from "stripe";
 import { stripeClient } from "@/lib/billing/stripe-client";
 import { captureError, captureErrorThrottled } from "@/lib/observability";
 import { sendReceiptSoon } from "@/lib/billing/receipts";
+import { noteExpiredCheckout } from "@/lib/relances/checkout";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,6 +54,12 @@ export const POST = withBodyLimit(async function POST(req: NextRequest) {
     // i18n-allow: message d’erreur pour Sentry, jamais montré
     captureErrorThrottled("billing.webhook_livemode", new Error("Webhook Stripe : livemode de l'événement incohérent avec la clé"), { area: "billing", step: "webhook_livemode", event_type: event.type });
     return apiError(req, "stripe_livemode_mismatch", 400);
+  }
+
+  // Relances (lecture seule) : un paiement expiré sans être fini devient un fait pour le moteur.
+  // Jamais bloquant : ni la réponse, ni la facturation n'en dépendent.
+  if (event.type === "checkout.session.expired") {
+    await noteExpiredCheckout(event).catch((e) => captureErrorThrottled("relances.checkout_expired", e, { area: "relances", step: "checkout_expired" }));
   }
 
   try {

@@ -23,6 +23,8 @@ export async function register() {
   assertStorageBucketIsolated();
   assertE2ETestAuthAllowed();
   assertLlmProviderAllowed();
+  // Avant la première requête : l'arrêt gracieux attend celles qui sont en cours (lib/drain).
+  if (process.env.NEXT_MANUAL_SIG_HANDLE) (await import("@/lib/drain")).trackHttpRequests();
   // Suivi d'erreurs optionnel (SENTRY_DSN) : sans la variable, rien n'est chargé.
   const { initErrorTracking } = await import("@/lib/observability");
   await initErrorTracking({ service: "web" });
@@ -80,9 +82,13 @@ export async function register() {
       return { fixed, resumed };
     };
 
-    const { fixed, resumed } = await sweep();
-    if (fixed) console.log(`[instrumentation] ${fixed} job(s) interrompu(s) réconcilié(s) au démarrage.`);
-    if (resumed) console.log(`[instrumentation] ${resumed} job(s) repris (workers relancés, checkpoint conservé).`);
+    // SANS l'attendre : Next ne répond à rien (sonde comprise) avant la fin de register(), et ce
+    // balayage visite chaque tenant (13 s pour 60 tenants, mesure du 27/12/2026) — autant de coupure
+    // à chaque mise en ligne. Une page qui liste des jobs réconcilie déjà ceux de son tenant.
+    void sweep().then(({ fixed, resumed }) => {
+      if (fixed) console.log(`[instrumentation] ${fixed} job(s) interrompu(s) réconcilié(s) au démarrage.`);
+      if (resumed) console.log(`[instrumentation] ${resumed} job(s) repris (workers relancés, checkpoint conservé).`);
+    }).catch((e) => console.error("[instrumentation] réconciliation des jobs ignorée :", (e as Error)?.message));
 
     // Filet périodique (hot-reload safe : une seule minuterie par process).
     if (g.__cortexJobsPump) clearInterval(g.__cortexJobsPump);
@@ -100,12 +106,13 @@ export async function register() {
   // Dockerfile) : sans elle, `next start` sort de lui-même au SIGTERM et `next dev` garde son Ctrl-C.
   if (process.env.NEXT_MANUAL_SIG_HANDLE) {
     try {
-      const { installGracefulShutdown } = await import("@/lib/drain");
+      const { installGracefulShutdown, refundPaidAids } = await import("@/lib/drain");
       const { handOffJobs } = await import("@/lib/jobs");
       installGracefulShutdown({
         handOff: async (workers) => { await handOffJobs(workers); },
         // La pompe périodique s'arrête : un job repris maintenant mourrait avec le conteneur.
         onDrainStart: () => { if (g.__cortexJobsPump) clearInterval(g.__cortexJobsPump); },
+        refund: refundPaidAids,
       });
     } catch (e) {
       console.error("[instrumentation] arrêt gracieux non installé :", (e as Error)?.message);
@@ -131,6 +138,14 @@ export async function register() {
   } catch (e) {
     console.error("[instrumentation] balayage des originaux non démarré :", (e as Error)?.message);
   }
+  // Stockage objet : le volume n'est qu'un cache, ses plus vieilles copies partent quand il se
+  // remplit (lib/storage/cache-sweep).
+  try {
+    const { startCacheSweep } = await import("@/lib/storage/cache-sweep");
+    startCacheSweep();
+  } catch (e) {
+    console.error("[instrumentation] éviction des copies locales non démarrée :", (e as Error)?.message);
+  }
   // Dossiers envoyés par `cortex push` : indexe un lot dont la commande a disparu avant la fin, et
   // efface les envois abandonnés (lib/push/batch).
   try {
@@ -146,6 +161,14 @@ export async function register() {
     startRenewalReminderScheduler();
   } catch (e) {
     console.error("[instrumentation] rappels de reconduction non démarrés :", (e as Error)?.message);
+  }
+  // Relances (lib/relances/send) : passage toutes les 30 min, planning du moteur, journal, envoi.
+  // Toujours armé ; rien ne part sans RELANCES_ENABLED=1 ET l'interrupteur de /admin/relances.
+  try {
+    const { startRelancesScheduler } = await import("@/lib/relances/send");
+    startRelancesScheduler();
+  } catch (e) {
+    console.error("[instrumentation] relances non démarrées :", (e as Error)?.message);
   }
   // Bilan d'exploitation par e-mail (25/11/2026) et mail immédiat (06/12) : bilan du matin à 8 h
   // (Zurich), bilan de la semaine le lundi, alertes regroupées entre deux. SQL seul, aucun appel

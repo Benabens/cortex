@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/primitives";
 import { apiPost, useApi, useCourse, type ApiError } from "@/lib/ux/api";
 import { cn } from "@/lib/ux/cn";
+import { readableName } from "@/lib/ux/file-name";
 import type { Tone } from "@/lib/ux/labels";
 
 type Status = "todo" | "attempted" | "done_before" | "skipped";
@@ -44,12 +45,14 @@ export default function SeriePage() {
 function Serie() {
   const t = useTranslations("sheet");
   const params = useSearchParams();
-  const { courseId, ready } = useCourse();
+  const { courseId, course, ready } = useCourse();
   const fromUrl = params.get("sheet");
   const [picked, setPicked] = useState<number | null>(null);
   const sheetId = picked ?? (fromUrl && /^\d+$/.test(fromUrl) ? Number(fromUrl) : null);
   const { data, loading, error, refetch } = useApi<SheetData>(`/api/exercises/sheet${sheetId ? `?sheet=${sheetId}` : ""}`);
   const [pending, setPending] = useState<number | null>(null);
+  /** « CS-202_Problem_set_10 » → « Problem set 10 » ; le nom exact reste au survol. */
+  const nameOf = (title: string) => readableName(title, { courseCode: course?.code });
   const [failure, setFailure] = useState<string | null>(null);
 
   async function toggle(n: number, skip: boolean) {
@@ -67,7 +70,7 @@ function Serie() {
   }
 
   const header = (
-    <PageHeader title={data?.sheet?.title ?? t("title")} description={t("description")}>
+    <PageHeader title={data?.sheet ? nameOf(data.sheet.title) : t("title")} description={t("description")}>
       <Button size="sm" variant="ghost" href="/semestre">
         <ArrowLeft className="size-3.5" strokeWidth={2.25} aria-hidden="true" />
         {t("back")}
@@ -114,7 +117,7 @@ function Serie() {
               onChange={(e) => setPicked(Number(e.target.value))}
               className="h-11 w-full rounded-lg border border-line-strong bg-surface-2 px-3 text-[0.92rem] text-ink-1"
             >
-              {data.sheets.map((s) => <option key={s.id} value={s.id}>{s.finished ? t("optionFinished", { title: s.title }) : s.title}</option>)}
+              {data.sheets.map((s) => <option key={s.id} value={s.id}>{s.finished ? t("optionFinished", { title: nameOf(s.title) }) : nameOf(s.title)}</option>)}
             </select>
           </label>
           <nav aria-label={t("listLabel")} className="hidden flex-col gap-1 md:flex">
@@ -129,7 +132,7 @@ function Serie() {
                   s.id === data.sheet?.id ? "bg-surface-2 text-ink-1" : "text-ink-2 hover:bg-surface-2/60 hover:text-ink-1",
                 )}
               >
-                <span className="min-w-0 truncate">{s.title}</span>
+                <span className="min-w-0 truncate" title={s.title}>{nameOf(s.title)}</span>
                 {s.finished && <Badge size="xs" tone="success">{t("finished")}</Badge>}
               </button>
             ))}
@@ -137,7 +140,7 @@ function Serie() {
 
           <section className="d2-card min-w-0 p-5 sm:p-6" aria-labelledby="sheet-title" aria-busy={loading}>
             <header className="flex flex-col gap-1 border-b border-line pb-4">
-              <h2 id="sheet-title" className="text-lg font-semibold text-ink-1">{data.sheet.title}</h2>
+              <h2 id="sheet-title" className="text-lg font-semibold text-ink-1" title={data.sheet.title}>{nameOf(data.sheet.title)}</h2>
               <p className="text-[0.85rem] text-ink-3">
                 {t("summary", { attempted: count("attempted"), done_before: count("done_before"), skipped: count("skipped"), todo: count("todo") })}
               </p>

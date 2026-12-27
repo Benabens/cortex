@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/primitives";
 import { Segmented, type SegmentedOption } from "@/components/ui/Segmented";
 import { DOC_LINK, DOC_LINK_PLAIN } from "@/components/exam/doc-link";
 import { useCourse } from "@/lib/ux/api";
+import { readableName } from "@/lib/ux/file-name";
 import { sevOf, sourceLabelKey, relatedChips, type Weakness } from "@/lib/ux/weaknesses";
 import { cn } from "@/lib/ux/cn";
 import { useTranslations } from "use-intl/react";
@@ -180,6 +181,7 @@ function WeaknessRow({
   const t = useTranslations("weaknessBase");
   const labelsT = useTranslations("labels");
   const f = useFmt();
+  const { course } = useCourse();
   const sev = SEVERITY[sevOf(w.severity)];
   const chips = relatedChips(w.related);
   const theme = grouped ? null : w.theme;
@@ -232,7 +234,7 @@ function WeaknessRow({
         <div className="col-start-2 min-w-0 text-xs leading-normal text-ink-3 lg:col-start-3">
           {theme && <p className="truncate text-ink-2" title={theme} lang={language}>{theme}</p>}
           {chips.map((c) => (
-            <p key={c} className="truncate" title={c} lang={language}>{c}</p>
+            <p key={c} className="truncate" title={c} lang={language}>{readableName(c, { courseCode: course?.code })}</p>
           ))}
         </div>
       )}

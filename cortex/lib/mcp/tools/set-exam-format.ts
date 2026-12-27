@@ -17,7 +17,7 @@ export default defineTool({
   name: "set_exam_format",
   title: "Declare the exam format of a course",
   description:
-    "Declares (or clears) the real exam format of a course: type (qcm, exercises, mixed, composite, essay, oral), number of questions, duration, language, documents allowed, final or midterm (exam_genre), " +
+    "Declares (or clears) the real exam format of a course: type (qcm, exercises, mixed, composite, essay, oral), number of questions (for a mixed exam: the multiple-choice questions only, with the open ones in open_count: 12 + 3, not 15), duration, language, documents allowed, final or midterm (exam_genre), " +
     "and for multiple-choice exams whether each question has a single correct answer or several (answer_mode). " +
     "Free. Mock exams follow this declaration (e.g. \"4 exercises, 180 min\"), even when the course has past exams: those only fill in what it leaves out (points, question shape, answer mode), " +
     "and only past exams of the same kind (a midterm's grading never applies to a final). " +
@@ -31,6 +31,7 @@ export default defineTool({
     course: courseArg,
     kind: examFormatInput.kind.optional(),
     question_count: examFormatInput.question_count,
+    open_count: examFormatInput.open_count,
     duration_min: examFormatInput.duration_min,
     language: examFormatInput.language,
     answer_mode: examFormatInput.answer_mode,
@@ -45,7 +46,7 @@ export default defineTool({
       let column: string | null = null;
       if (!args.clear) {
         try {
-          column = declaredFormatColumn({ kind: args.kind, questionCount: args.question_count, durationMin: args.duration_min, language: args.language, answerMode: args.answer_mode, documents: args.documents, genre: args.exam_genre });
+          column = declaredFormatColumn({ kind: args.kind, questionCount: args.question_count, openCount: args.open_count, durationMin: args.duration_min, language: args.language, answerMode: args.answer_mode, documents: args.documents, genre: args.exam_genre });
         } catch (e) {
           if (e instanceof InvalidCourseError) throw new ToolError("invalid_input", errorText("en", e), undefined, e.code);
           throw e;

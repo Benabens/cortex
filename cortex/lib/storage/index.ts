@@ -3,6 +3,7 @@ import { dataRoot } from "@/lib/courses";
 import { sdkBucket, type BucketConfig } from "@/lib/storage/bucket";
 import { LocalFsStore } from "@/lib/storage/local";
 import { S3Store } from "@/lib/storage/s3";
+import { transitInBucket } from "@/lib/storage/transit";
 
 export { isObjectStored, relativeToRoot } from "@/lib/storage/keys";
 
@@ -47,12 +48,15 @@ export type PutOptions = {
    * TRANSIT : le fichier reste sur le disque de ce conteneur et n'atteint jamais le seau, même à
    * travers withLocalDir tant qu'il n'est pas modifié. C'est l'original d'un compte gratuit, le
    * temps de son indexation : lib/originals le supprime ensuite (décision de Ben du 17/11/2026).
+   * STORAGE_TRANSIT=bucket : il passe aussi par le préfixe `_transit/` du seau (lib/storage/transit).
    */
   localOnly?: boolean;
 };
 
 export interface CourseFiles {
   readonly kind: "local" | "s3";
+  /** Le transit passe par le seau (STORAGE_TRANSIT=bucket) : un autre conteneur le voit. */
+  readonly sharedTransit: boolean;
   /** Écrit un fichier (dossiers créés au besoin). Cf. PutOptions. */
   put(file: string, body: Buffer | Uint8Array | string, opts?: PutOptions): Promise<boolean>;
   /** Contenu d'un fichier ; null s'il n'existe pas. */
@@ -77,6 +81,14 @@ export interface CourseFiles {
    * échoue (une reprise de job repart de ses fichiers). Local : `fn` tout court.
    */
   withLocalDir<T>(paths: string[], fn: () => Promise<T>): Promise<T>;
+  /** Transit partagé : amène sur ce disque ce qu'un autre conteneur a reçu depuis. Sinon, rien. */
+  refreshLocal(paths: string[]): Promise<void>;
+  /** Originaux sous le préfixe de transit du seau (chemin local, taille, date d'envoi), réglage actif ou non. */
+  transitObjects(): Promise<FileEntry[]>;
+  /** Efface un original du préfixe de transit envoyé avant `before` (ms), et sa copie locale ; jamais un fichier gardé. */
+  dropTransit(file: string, before: number): Promise<boolean>;
+  /** Ce fichier est-il un original en transit (ni gardé, ni absent) ? */
+  isTransit(file: string): Promise<boolean>;
 }
 
 export type Env = Record<string, string | undefined>;
@@ -122,7 +134,7 @@ export function storage(): CourseFiles {
   if (current) return current;
   const cfg = storageS3Config();
   const chosen: CourseFiles = cfg
-    ? new S3Store({ bucket: sdkBucket(cfg), root: dataRoot(), prefix: cfg.prefix, presign: cfg.presign })
+    ? new S3Store({ bucket: sdkBucket(cfg), root: dataRoot(), prefix: cfg.prefix, presign: cfg.presign, sharedTransit: transitInBucket() })
     : new LocalFsStore(dataRoot());
   current = chosen;
   return chosen;

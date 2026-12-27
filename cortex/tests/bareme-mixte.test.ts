@@ -52,6 +52,7 @@ before(async () => {
       prompts.push(body);
       calls++;
       res.setHeader("content-type", "application/json");
+      res.setHeader("connection", "close"); // une socket gardée ouverte se fait fermer pendant sa réutilisation → « fetch failed »
       res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(MODEL_REPLY) } }], usage: { prompt_tokens: 10, completion_tokens: 10 } }));
     });
   });

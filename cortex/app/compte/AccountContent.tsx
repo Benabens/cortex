@@ -13,6 +13,8 @@ import { ConnectedApps } from "./ConnectedApps";
 import { PushTokens } from "./PushTokens";
 import { AppearanceSetting } from "./AppearanceSetting";
 import { LocaleSetting } from "./LocaleSetting";
+import { RelancesSetting } from "./RelancesSetting";
+import type { StudentPrefsView } from "@/lib/relances/student-prefs";
 import { figure, note, section, sectionTitle } from "./section";
 
 // Gabarit M2 (cf. components/dashboard/DashboardView) : le contenu à gauche, une colonne de
@@ -25,11 +27,12 @@ const sideCol = "min-w-0 lg:col-start-2 lg:row-start-1 lg:border-l lg:border-lin
 // est longue, le sommaire et la déconnexion restent sous la main.
 const rail = "grid content-start gap-7 lg:[@media(min-height:46rem)]:sticky lg:[@media(min-height:46rem)]:top-[calc(var(--shell-bar)+1.25rem)]";
 
-export async function AccountContent({ email, enabled, connectedAppsEnabled, push }: {
+export async function AccountContent({ email, enabled, connectedAppsEnabled, push, relances = null }: {
   email: string | null;
   enabled: boolean;
   connectedAppsEnabled: boolean;
   push: { install: string | null } | null;
+  relances?: StudentPrefsView | null;
 }) {
   const t = await getT("account");
   // Le sommaire ne cite que les sections présentes sur la page (mêmes conditions que plus bas).
@@ -39,6 +42,7 @@ export async function AccountContent({ email, enabled, connectedAppsEnabled, pus
   ];
   if (connectedAppsEnabled) toc.push(["#apps-title", t("connectedApps.title")]);
   if (push) toc.push(["#push-title", t("push.title")]);
+  if (relances) toc.push(["#relances", t("relances.title")]);
   if (enabled) toc.push(["#export-title", t("export.title")]);
 
   return (
@@ -113,6 +117,7 @@ export async function AccountContent({ email, enabled, connectedAppsEnabled, pus
 
           {connectedAppsEnabled && <ConnectedApps />}
           {push && <PushTokens install={push.install} />}
+          {relances && <RelancesSetting initial={relances} />}
 
           {enabled ? (
             <>

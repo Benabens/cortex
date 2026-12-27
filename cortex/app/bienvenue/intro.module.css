@@ -96,6 +96,28 @@
   font-size: clamp(1rem, 1.3vw, 1.125rem);
   text-wrap: pretty;
 }
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  max-width: 30em;
+  margin: -0.75rem 0 1.5rem;
+  color: var(--color-ink-2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.consent input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: 0.125rem;
+  accent-color: var(--color-accent);
+}
+.consent label { cursor: pointer; }
+.consent p { margin: 0.125rem 0 0; color: var(--color-ink-3); font-size: 0.8125rem; }
+@media (pointer: coarse) {
+  .consent { min-height: 2.75rem; }
+}
 .esc {
   margin-top: 1rem;
   color: var(--color-ink-3);
@@ -148,6 +170,7 @@
 }
 .wbody h1 { animation-delay: 0.95s; }
 .wbody .lead { animation-delay: 1.1s; }
+.wbody .consent { animation-delay: 1.2s; }
 .wbody .start { animation-delay: 1.25s; }
 .wbody .esc { animation-delay: 1.3s; }
 

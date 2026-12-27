@@ -94,7 +94,8 @@ export const MOBILE_TABS: NavItem[] = NAV_GROUPS[0].items;
 // /whats-on-my-exam : outil gratuit sans compte (lib/exam-topics), page et résultats partageables.
 // /bienvenue : intro du premier login, plein écran (connectée, mais hors coquille).
 // /admin : console du propriétaire, sa propre coquille (app/admin/layout.tsx).
-export const BARE_ROUTES = ["/login", "/oauth", "/verify-request", "/signout", "/whats-on-my-exam", "/bienvenue", "/admin"];
+// /desinscription : lien signé d'un mail de relance, ouvert sans session (lib/relances/routes).
+export const BARE_ROUTES = ["/login", "/oauth", "/verify-request", "/signout", "/whats-on-my-exam", "/bienvenue", "/admin", "/desinscription"];
 
 const under = (pathname: string, href: string) => pathname === href || pathname.startsWith(href + "/");
 

@@ -17,9 +17,10 @@ import { ensureCorpusTables, syncCorpus, type CorpusSource as CorpusEntry } from
 import { storage } from "@/lib/storage";
 import { failureStatus, ingestProblems, readStatus, type IngestFileOutcome, type IngestProblem } from "@/lib/ingest-report";
 import { lastIngestReport } from "@/lib/jobs";
-import { examKind, examYear, withoutSolutions } from "@/lib/exam-names";
+import { examKind, examKindFromHeader, examYear, withoutSolutions } from "@/lib/exam-names";
 import { cleanPages } from "@/lib/ocr";
 import { extractPdfPages } from "@/lib/extraction-cache";
+import { flatText, pageCleaner } from "@/lib/page-text";
 
 /**
  * Examens de référence : le « format » à imiter pour la génération.
@@ -40,7 +41,13 @@ export async function ensureRefsSchema(): Promise<void> {
   await q.ensureTable("exam_refs");
 }
 
-const clean = (s: string) => s.replace(/\s+/g, " ").replace(/ /g, " ").trim();
+const clean = flatText;
+
+/**
+ * Le nettoyage d'une page d'annale : ses lignes gardées (lib/page-text), sinon le découpage en exercices ne
+ * reconnaît rien derrière un en-tête de page. cs-202 garde sa lecture figée (une ligne par page).
+ */
+const refPageText = () => (currentCourse() === DEFAULT_COURSE ? flatText : pageCleaner("final"));
 
 function recencyWeight(year: number | null): number {
   if (!year) return 1.5;
@@ -68,7 +75,7 @@ async function parseRefFile(abs: string, opts: { ocr?: boolean } = {}): Promise<
   const buf = await storage().read(abs);
   if (!buf) throw new Error(`Fichier introuvable : ${base}`);
   if (ext === ".pdf") {
-    const kept = cleanPages(await extractPdfPages(currentCourse(), buf, { ocr: opts.ocr ? { language: getCourse(currentCourse()).language, label: `refs/${base}` } : null }), clean);
+    const kept = cleanPages(await extractPdfPages(currentCourse(), buf, { ocr: opts.ocr ? { language: getCourse(currentCourse()).language, label: `refs/${base}` } : null }), refPageText());
     const title = base.replace(/\.pdf$/i, "");
     return kept.some((p) => p.ocr) ? { title, pages: kept.map((p) => p.text), ocr: kept.map((p) => p.ocr) } : { title, pages: kept.map((p) => p.text) };
   }
@@ -87,7 +94,7 @@ async function parseRefFile(abs: string, opts: { ocr?: boolean } = {}): Promise<
     return { title: base.replace(/\.[^.]+$/, ""), pages: [await extractOfficeText(buf, ext)] };
   }
   // .txt / .md / autres : texte brut
-  return { title: base.replace(/\.[^.]+$/, ""), pages: [clean(buf.toString("utf8"))] };
+  return { title: base.replace(/\.[^.]+$/, ""), pages: [refPageText()(buf.toString("utf8"))] };
 }
 
 /** Une annale lue (titre, pages de texte), pas encore écrite dans le corpus. `ocr[i]` : page i lue par OCR. */
@@ -108,7 +115,11 @@ async function readRefFile(relPath: string, opts: { ocr?: boolean } = {}): Promi
 export async function refSource({ relPath, title, pages, ocr }: ParsedRef): Promise<CorpusEntry> {
   await q.ensureTable("exam_labels");
   const label = await q.get<{ kind: string; year: number | string | null }>(`SELECT kind, year FROM exam_labels WHERE path = ?`, relPath);
-  const { kind, year } = label ? { kind: label.kind, year: label.year == null ? null : Number(label.year) } : inferExamMeta(path.basename(relPath));
+  // Sans choix de l'étudiant : le nom du fichier, sinon l'en-tête du texte (« Test de mi-semestre blanc »).
+  const name = path.basename(relPath);
+  const { kind, year } = label
+    ? { kind: label.kind, year: label.year == null ? null : Number(label.year) }
+    : { kind: examKind(name) ?? examKindFromHeader(pages.join("\n")), year: examYear(name) };
   const chunks = refChunks(pages);
   return {
     type: kind, title, path: relPath, year, recencyWeight: recencyWeight(year),
@@ -352,7 +363,9 @@ export async function addUploadedRef(buffer: Buffer, filename: string): Promise<
   // lui, les dépôts par cette route ne comptaient qu'à la préparation suivante.
   const { refreshIndexUsage } = await import("@/lib/originals/index-quota");
   await refreshIndexUsage(currentUser(), currentCourse());
-  const { kind, year } = inferExamMeta(name);
+  // Le type que l'ingestion vient d'écrire (nom, sinon en-tête du texte), pas celui du seul nom.
+  const written = await q.get<{ type: string; year: number | string | null }>(`SELECT type, year FROM sources WHERE path = ? ORDER BY id LIMIT 1`, relPath);
+  const { kind, year } = written ? { kind: written.type, year: written.year == null ? null : Number(written.year) } : inferExamMeta(name);
   await q.run(
     `INSERT INTO exam_refs (path, title, year, kind, uploaded) VALUES (?,?,?,?,1)
      ON CONFLICT(path) DO UPDATE SET title = excluded.title, year = excluded.year, kind = excluded.kind, uploaded = excluded.uploaded`,

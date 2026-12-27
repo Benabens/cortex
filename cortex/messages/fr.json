@@ -143,6 +143,7 @@
     "admin_grant_nonce_conflict": "Ce jeton a déjà servi pour un autre compte.",
     "admin_account_not_found": "Compte introuvable.",
     "admin_alerts_field": "Réglage refusé : « {field} » est hors des bornes ou illisible. Rien n'a été enregistré.",
+    "admin_relances_action": "Geste refusé : « {field} » est inconnu, ou ce mail n'en est plus là. Rien n'a été enregistré.",
     "admin_alerts_test_wait": "Patiente une minute entre deux mails de test.",
     "admin_sql_missing": "Requête absente ou trop longue : envoie un champ « sql » qui commence par SELECT ou WITH.",
     "withdrawal_purchase_and_confirmation_required": "Choisis un achat puis confirme explicitement ta demande.",
@@ -244,6 +245,7 @@
     "subscription_suspended": "Ton abonnement est suspendu après un remboursement ou une contestation de paiement. Gère-le depuis « Gérer mon abonnement » plutôt que d'en ouvrir un second.",
     "checkout_subscription_opening": "Un paiement d'abonnement est déjà en cours d'ouverture (autre onglet ?). Réessaie dans un instant.",
     "checkout_subscription_exists": "Tu as déjà un abonnement chez Stripe (paiement peut-être en cours de confirmation). Gère-le depuis Mon compte plutôt que d'en ouvrir un second.",
+    "pass_exam_date_invalid": "Date d’examen invalide : choisis une date réelle, d’aujourd’hui à dans un an.",
     "methode_already_owned": "Tu as déjà la méthode Cortex à vie : rien à racheter.",
     "course_deleting_generation_refused": "Ce cours est en cours de suppression : aucune génération possible.",
     "ingest_reservation_unavailable": "Import momentanément indisponible, réessaie dans un instant.",
@@ -251,6 +253,8 @@
     "exam_format_object_required": "Le format d'examen doit être un objet (type, nombre de questions, durée, langue).",
     "exam_format_kind_unknown": "Type d'examen non reconnu : « {kind} » (attendu : QCM, exercices, mixte, composite, essai ou oral).",
     "exam_format_question_count_invalid": "Le nombre de questions doit être un entier entre {lo} et {hi}.",
+    "exam_format_open_count_invalid": "Le nombre de questions ouvertes doit être un entier entre {lo} et {hi}.",
+    "exam_format_open_count_kind": "Le nombre de questions ouvertes ne se déclare que pour un examen mixte (QCM + questions ouvertes).",
     "exam_format_duration_invalid": "La durée (minutes) doit être un entier entre {lo} et {hi}.",
     "exam_format_language_unknown": "Langue d'examen non reconnue : « {language} ».",
     "exam_format_answer_mode_unknown": "Mode de réponse non reconnu : « {mode} » (attendu : réponse unique, réponses multiples ou mixte).",
@@ -340,6 +344,7 @@
     "exam_topics_busy": "Beaucoup d'analyses tournent en ce moment. Réessaie dans une minute.",
     "exam_topics_internal": "Un problème est survenu de notre côté. Réessaie.",
     "exam_topics_not_found": "Cette analyse n'existe pas.",
+    "relances_prefs_invalid": "Préférences de relances invalides.",
     "intro_event_invalid": "Étape de l’intro inconnue.",
     "redesign_notice_event_invalid": "Étape de la visite inconnue.",
     "first_steps_invalid": "Demande de masquage invalide.",
@@ -467,6 +472,9 @@
     "formatUndeclared": "Non déclaré",
     "formatQuestions": "{count, plural, one {# question} other {# questions}}",
     "formatSubjects": "{count, plural, one {# exercice ou sujet} other {# exercices ou sujets}}",
+    "formatMixed": "{qcm} QCM + {open, plural, one {# question ouverte} other {# questions ouvertes}}",
+    "formatMixedQcmOnly": "{count} QCM",
+    "formatOpenOnly": "{count, plural, one {# question ouverte} other {# questions ouvertes}}",
     "formatMinutes": "{minutes} min",
     "loading": "Chargement de tes cours",
     "current": "En cours",
@@ -524,6 +532,8 @@
     "legend": "Format de l’épreuve",
     "type": "Type",
     "questionCount": "Nombre de questions",
+    "questionCountMixed": "Nombre de QCM (sans les questions ouvertes)",
+    "openCount": "Nombre de questions ouvertes",
     "subjectCount": "Nombre d’exercices ou de sujets",
     "duration": "Durée (minutes)",
     "language": "Langue de l’examen",
@@ -724,6 +734,20 @@
       "light": "Clair",
       "dark": "Sombre"
     },
+    "relances": {
+      "title": "E-mails de relance",
+      "description": "Cortex t’écrit rarement, en journée chez toi et jamais le dimanche. Tu choisis ce que tu reçois, et c’est pris en compte tout de suite.",
+      "reminders": "Rappels avant un examen",
+      "remindersHint": "Un seul mail qui regroupe tes examens proches.",
+      "tips": "Conseils pour avancer",
+      "tipsHint": "Une idée pour reprendre quand tu as décroché de ta révision.",
+      "offers": "Offres de Cortex",
+      "offersHint": "Décoché par défaut : sans ton accord, tu n’en reçois pas. Cocher, c’est accepter ; décocher ensuite, c’est les refuser toutes.",
+      "offersHintPaid": "Tu as déjà acheté sur Cortex, donc tu peux en recevoir. Décoche pour les refuser toutes.",
+      "service": "Les mails de service (connexion, paiement, reçu) et celui qui confirme la résiliation d’un abonnement partent toujours : ils ne se refusent pas.",
+      "saved": "Enregistré.",
+      "failed": "Pas enregistré. Vérifie ta connexion et réessaie."
+    },
     "export": {
       "title": "Mes données",
       "description": "Télécharge une archive de tout ce que Cortex garde sur toi : profil, cours, corpus importé, examens générés, faiblesses, historique de crédits et fichiers. Format tar.gz, JSON par table.",
@@ -768,7 +792,8 @@
       "purchaseType": {
         "pack": "Pack de 10 crédits",
         "subscription": "Abonnement Pro",
-        "methode": "La méthode (accès à vie)"
+        "methode": "La méthode (accès à vie)",
+        "pass": "Pass examens (6 semaines)"
       },
       "cancelUnconfigured": "Demande reçue, mais Stripe n’est pas configuré pour programmer la résiliation. L’éditeur la traitera manuellement.",
       "cancelFailed": "Demande reçue, mais la résiliation automatique a échoué. L’éditeur la traitera manuellement."
@@ -882,6 +907,17 @@
       "subscriptionConsent": "Je demande que mon abonnement commence immédiatement. Si je me rétracte sous 14 jours, le montant proportionnel au service déjà fourni restera dû.",
       "packConsent": "Je demande l’accès immédiat à mes crédits et reconnais perdre mon droit de rétractation dès leur première utilisation.",
       "methodeConsent": "Je demande l’accès immédiat à la méthode et reconnais perdre mon droit de rétractation dès sa première utilisation.",
+      "passOffer": "{count, plural, one {{formatted} crédit} other {{formatted} crédits}} pour tes examens blancs, utilisables les 6 semaines avant ton examen et dépensés avant tes autres crédits · ceux qui restent au dernier jour sont perdus · tes fichiers dans le cloud pendant 12 mois",
+      "passExamDate": "Date de ton examen (proposée depuis tes cours, modifiable)",
+      "passWindow": "Crédits utilisables du {start} au {end} inclus.",
+      "passWindowDefault": "Sans date d’examen : 42 jours dès le paiement, jusqu’au {end} inclus.",
+      "passDateInvalid": "Choisis une date réelle, d’aujourd’hui à dans un an, ou laisse le champ vide.",
+      "passPocket": "Pass examens",
+      "passActive": "<num>{count, plural, one {{formatted} crédit} other {{formatted} crédits}}</num><muted> · jusqu’au {date} inclus</muted>",
+      "passUpcoming": "{count, plural, one {{formatted} crédit} other {{formatted} crédits}} à partir du {date}",
+      "passNote": "Dépensés en premier ; ce qui reste à la fin du pass est perdu, sans report.",
+      "paymentPass": "Pass examens",
+      "passColumn": "Pass",
       "subscribe": "S’abonner",
       "buy": "Acheter",
       "termsAccepted": "Conditions générales de vente acceptées le {date} (version {version}),",
@@ -890,10 +926,7 @@
       "history": "Historique",
       "historyEmpty": "Aucun mouvement pour l’instant. Choisis un abonnement ou un pack ci-dessus pour obtenir des crédits.",
       "historyLabel": "Historique des crédits, tableau défilant",
-      "reasons": {
-        "signup": "Crédits de bienvenue",
-        "admin_grant": "Crédits offerts"
-      },
+      "historyRefund": "Remboursement",
       "payments": "Paiements et factures",
       "paymentsLabel": "Paiements et factures, tableau défilant",
       "paymentsHint": "La facture de chaque paiement, en PDF.",
@@ -928,6 +961,7 @@
         "pro_yearly": "Pro annuel",
         "credits_10": "Pack de 10 crédits",
         "credits_40": "Pack de 40 crédits",
+        "pass_examens": "Pass examens",
         "methode_lifetime": "La méthode (accès à vie)"
       },
       "includedInPro": " Elle est incluse dans ton Pro."
@@ -980,6 +1014,9 @@
         "noPro": "sans abonnement Pro",
         "packsTitle": "Crédits de packs",
         "packsNote": "sans date d’expiration",
+        "passTitle": "Pass examens",
+        "passUntil": "jusqu’au {date} inclus, perdus ensuite",
+        "passFrom": "à partir du {date}",
         "monthPro": "Crédits Pro utilisés ce mois-ci",
         "usedOf": "{used} / {granted}",
         "proReset": "Remise à {granted} le {date}. Les crédits Pro non utilisés ne se reportent pas.",
@@ -997,6 +1034,10 @@
         "failed": "Impossible de charger la suite. Réessaie dans un instant.",
         "split": "{pro} Pro · {packs} packs",
         "fromPro": "crédits Pro",
+        "fromPass": "pass examens",
+        "partPro": "{n} Pro",
+        "partPass": "{n} pass",
+        "partPacks": "{n} packs",
         "refund": "Remboursé : +{credits} le {date}",
         "refundPartial": "Remboursé en partie : +{credits} le {date}",
         "origin": {
@@ -2028,7 +2069,8 @@
       "credits_40": "Pack de 40 crédits",
       "pro_monthly": "Cortex Pro mensuel",
       "pro_yearly": "Cortex Pro annuel",
-      "methode_lifetime": "La méthode Cortex (accès à vie)"
+      "methode_lifetime": "La méthode Cortex (accès à vie)",
+      "pass_examens": "Pass examens (6 semaines)"
     },
     "discount": "Réduction",
     "discountNamed": "Réduction « {name} »"
@@ -2039,11 +2081,14 @@
       "credits_40": "Votre reçu Cortex : pack de 40 crédits",
       "pro_monthly": "Votre reçu Cortex : abonnement Pro mensuel",
       "pro_yearly": "Votre reçu Cortex : abonnement Pro annuel",
-      "methode_lifetime": "Votre reçu Cortex : la méthode (accès à vie)"
+      "methode_lifetime": "Votre reçu Cortex : la méthode (accès à vie)",
+      "pass_examens": "Votre reçu Cortex : pass examens"
     },
     "title": "Paiement reçu",
     "leadPack": "Merci pour votre achat : vos 10 crédits sont sur votre compte Cortex.",
     "leadMethode": "Merci pour votre achat : la méthode Cortex est ouverte sur votre compte, à vie.",
+    "leadPass": "Merci pour votre achat : vos {credits} crédits du pass examens servent jusqu’au {lastDay} inclus.",
+    "leadPassUnknown": "Merci pour votre achat : votre pass examens est sur votre compte Cortex.",
     "leadSubscription": "Merci : le paiement de votre abonnement Cortex Pro est bien reçu.",
     "product": "Produit",
     "period": "Période",
@@ -2205,6 +2250,8 @@
     }
   },
   "intro": {
+    "offersLabel": "Recevoir de temps en temps les offres de Cortex (facultatif)",
+    "offersHint": "Tu peux changer d’avis à tout moment dans ton compte.",
     "metadata": "Bienvenue",
     "step": "Étape {current} sur {total}",
     "skip": "Passer",
@@ -2561,5 +2608,23 @@
       "lifetimeCta": "Acheter la méthode",
       "owned": "Accès à vie"
     }
+  },
+  "unsubscribe": {
+    "confirmTitle": {
+      "conseil": "Ne plus recevoir de conseils ?",
+      "rappel": "Ne plus recevoir de rappels d'examen ?",
+      "offre": "Ne plus recevoir d'offres ?"
+    },
+    "confirmLead": "Tu continueras à recevoir les mails liés à ton compte, comme les liens de connexion et les reçus.",
+    "confirm": "Oui, ne plus en recevoir",
+    "doneTitle": {
+      "conseil": "C'est fait : plus de conseils.",
+      "rappel": "C'est fait : plus de rappels d'examen.",
+      "offre": "C'est fait : plus d'offres."
+    },
+    "doneLead": "C'est pris en compte tout de suite. Tu peux changer d'avis à tout moment dans Compte.",
+    "invalidTitle": "Ce lien ne marche pas",
+    "invalidLead": "Il a peut-être été coupé par ta messagerie. Une fois connecté, tu peux régler tes mails dans Compte.",
+    "account": "Ouvrir Compte"
   }
 }

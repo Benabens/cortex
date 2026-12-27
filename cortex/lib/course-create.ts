@@ -239,7 +239,7 @@ export function coursePatchOf(body: Record<string, unknown>): CoursePatch {
     // Dite par l'étudiant (page du cours, update_course) : plus la provenance d'une date venue de la fiche.
     patch.exam_date_meta = null;
   }
-  // Format d'examen déclaré : objet {kind, questionCount, durationMin, language}, ou null pour l'effacer.
+  // Format d'examen déclaré : objet {kind, questionCount, openCount (mixte), durationMin, language}, ou null pour l'effacer.
   if (body.examFormat !== undefined) {
     patch.exam_format = declaredFormatColumn(body.examFormat);
     // Le format structuré dit (app, update_course) remplace la description libre venue de la fiche.

@@ -4,6 +4,7 @@ import { nowStr } from "@/db/q";
 import { defaultProviderName } from "@/lib/llm/config";
 import { MiB, storageQuotaBytesFor, userStorageBytes } from "@/lib/storage-quota";
 import { accountBudget, aiBudgetMargin, clientMonthSpendUsd, dailySpendCapUsd, expectedJobCostUsd, globalRevenueCapUsd, purchasedLedgerCenti } from "./budget";
+import { passBalanceCenti } from "./exam-pass";
 import { DELTA_CENTI, billingEnabled, creditCost, ensureLedgerUnit, ensureSignupCredits, fromCenti, insufficient, subscriptionLive, type SubRow } from "./credits";
 import { quotaFor, quotaTrackingActive, ratePerUserPerMin, type QuotaBucket } from "./guards";
 import { intLimit } from "./env";
@@ -109,7 +110,8 @@ type CounterState = {
   /** Coût attendu des jobs admis encore en cours : ceux du compte, ceux de tous. */
   committedUserUsd: number;
   committedGlobalUsd: number;
-  credits: { balanceCenti: number; subCenti: number; paidCenti: number; rechargeWindow: string | null; rechargeAt: string | null } | null;
+  /** `passCenti` : crédits des pass examens qui servent maintenant (lib/billing/exam-pass), dépensés en premier. */
+  credits: { balanceCenti: number; subCenti: number; passCenti: number; paidCenti: number; rechargeWindow: string | null; rechargeAt: string | null } | null;
 };
 
 export type LimitsState = SpendState & CounterState & {
@@ -206,8 +208,10 @@ export async function readCounterState(db: Db, userId: string, owner: boolean, b
     const ledger = Number((await db.get<{ total: number | null }>(
       `SELECT coalesce(sum(${DELTA_CENTI}), 0) total FROM credit_transactions WHERE user_id = ?`, userId,
     ))?.total ?? 0);
-    const paidCenti = subCenti + (await purchasedLedgerCenti(db as AuthTx, userId, ledger));
-    credits = { balanceCenti: ledger + subCenti, subCenti, paidCenti, rechargeWindow, rechargeAt: sub ? nextRechargeDate(sub, now) : null };
+    // Pass examens : crédits ACHETÉS et datés, comptés seulement dans leur fenêtre.
+    const passCenti = await passBalanceCenti(userId, now, db as AuthTx);
+    const paidCenti = passCenti + subCenti + (await purchasedLedgerCenti(db as AuthTx, userId, ledger));
+    credits = { balanceCenti: ledger + subCenti + passCenti, subCenti, passCenti, paidCenti, rechargeWindow, rechargeAt: sub ? nextRechargeDate(sub, now) : null };
   }
   return { quota, rate, slots: { used: slotsUsed, cap: slotCap }, committedUserUsd, committedGlobalUsd, credits };
 }

@@ -18,26 +18,38 @@ const NOTIONS: [string, RegExp][] = [
   ["Optique — rattrapage", /miroir sphérique/],
 ];
 
+/**
+ * Ce que sait le faux modèle. `notions` : les notions reconnues et ce qui les signale ; `onePerExercise` :
+ * chaque repère d'exercice n'est rattaché qu'à UNE notion, la première qui apparaît dans son texte (ce que
+ * fait un vrai modèle devant un bloc qui recolle toute une épreuve : il le range sous sa première notion).
+ */
+export type FakeModelOptions = { notions?: [string, RegExp][]; onePerExercise?: boolean };
+
 /** Réponse d'un modèle qui classe ce qu'il lit : chaque notion vue dans les annales, avec les repères d'exercice qui la portent. */
-function fakeModel(prompt: string): string {
+function fakeModel(prompt: string, opts: FakeModelOptions = {}): string {
+  const notions = opts.notions ?? NOTIONS;
   const annales = prompt.slice(prompt.indexOf("EXERCICES DES VRAIS FINALS"), prompt.indexOf("SÉRIES D'EXERCICES"));
   const marks = [...annales.matchAll(/\[(A\d+-E\d+)[^\]]*\]/g)];
   const segments = marks.map((m, k) => ({ id: m[1], text: annales.slice(m.index, marks[k + 1]?.index ?? annales.length) }));
-  const topics = NOTIONS.map(([label, re]) => {
+  const firstNotion = (text: string) => notions
+    .map(([label, re]) => ({ label, at: text.search(re) }))
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => a.at - b.at)[0]?.label;
+  const topics = notions.map(([label, re]) => {
     const seen = re.test(annales);
     return {
       label, method: label, category: "Électromagnétisme", source: seen ? "final" : "cours",
       // Ce que rend un modèle qui juge à l'œil : la notion du dernier exercice, à peine vue, pèse peu.
       exam_weight: label.startsWith("Ondes") ? 4 : 24,
       exam_count: seen ? 1 : 0,
-      exercises: segments.filter((s) => re.test(s.text)).map((s) => s.id),
+      exercises: segments.filter((s) => (opts.onePerExercise ? firstNotion(s.text) === label : re.test(s.text))).map((s) => s.id),
     };
   });
   return JSON.stringify({ topics });
 }
 
 /** Faux fournisseur compatible OpenAI : enregistre chaque prompt, répond par `fakeModel`. */
-export async function startFakeModel(): Promise<{ prompts: string[]; close: () => void }> {
+export async function startFakeModel(opts: FakeModelOptions = {}): Promise<{ prompts: string[]; close: () => void }> {
   const prompts: string[] = [];
   const server = http.createServer((req, res) => {
     let body = "";
@@ -47,7 +59,9 @@ export async function startFakeModel(): Promise<{ prompts: string[]; close: () =
       const prompt = parsed.messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
       prompts.push(prompt);
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ choices: [{ message: { content: fakeModel(prompt) }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 10 } }));
+      // Pas de connexion gardée ouverte : sinon le serveur ferme une socket inactive (5 s) pendant que le client la réutilise → « fetch failed ».
+      res.setHeader("connection", "close");
+      res.end(JSON.stringify({ choices: [{ message: { content: fakeModel(prompt, opts) }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 10 } }));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

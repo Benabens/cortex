@@ -21,9 +21,17 @@
  * Le lien magique de connexion garde son propre envoi (lib/auth-providers) :
  * lui doit échouer bruyamment, et il a un second transport (AUTH_EMAIL_ENDPOINT).
  */
-export type EmailOutcome = { ok: true } | { ok: false; reason: string; uncertain?: true; status?: number };
+export type EmailOutcome = { ok: true; id?: string } | { ok: false; reason: string; uncertain?: true; status?: number };
 
-export async function sendEmail(mail: { to: string; subject: string; text: string; html?: string; idempotencyKey?: string }): Promise<EmailOutcome> {
+/**
+ * `headers` : en-têtes de l'e-mail (List-Unsubscribe des relances) ; `tags` : étiquettes Resend,
+ * renvoyées par ses webhooks ; `replyTo` : adresse qui reçoit les réponses. `id` (succès) : l'identifiant Resend de l'e-mail, absent quand un
+ * nouvel essai idempotent reçoit un 409.
+ */
+export async function sendEmail(mail: {
+  to: string; subject: string; text: string; html?: string; idempotencyKey?: string;
+  headers?: Record<string, string>; tags?: Array<{ name: string; value: string }>; replyTo?: string;
+}): Promise<EmailOutcome> {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { ok: false, reason: "RESEND_API_KEY absente" };
   try {
@@ -33,11 +41,17 @@ export async function sendEmail(mail: { to: string; subject: string; text: strin
         authorization: `Bearer ${key}`, "content-type": "application/json",
         ...(mail.idempotencyKey ? { "idempotency-key": mail.idempotencyKey } : {}),
       },
-      body: JSON.stringify({ from: process.env.AUTH_EMAIL_FROM ?? "Cortex <onboarding@resend.dev>", to: mail.to, subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}) }),
+      body: JSON.stringify({ from: process.env.AUTH_EMAIL_FROM ?? "Cortex <onboarding@resend.dev>", to: mail.to, subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}),
+        ...(mail.headers ? { headers: mail.headers } : {}), ...(mail.tags?.length ? { tags: mail.tags } : {}),
+        ...(mail.replyTo ? { reply_to: mail.replyTo } : {}),
+      }),
       // Une panne de Resend ne doit pas retenir l'appelant (une génération, une demande de rétractation).
       signal: AbortSignal.timeout(10_000),
     });
-    if (res.ok) return { ok: true };
+    if (res.ok) {
+      const id: unknown = await res.json().then((b) => (b as { id?: unknown } | null)?.id, () => undefined);
+      return typeof id === "string" && id ? { ok: true, id } : { ok: true };
+    }
     if (res.status === 409 && mail.idempotencyKey) {
       const name: unknown = await res.json().then((b) => (b as { name?: unknown } | null)?.name, () => undefined);
       if (name === "invalid_idempotent_request") return { ok: true };
