@@ -1,76 +1,61 @@
-# Cortex
+<p align="center">
+  <a href="https://cortexexam.com"><img src=".github/assets/banner.png" alt="Cortex" width="100%"></a>
+</p>
 
-**An engine that learns the format of an exam from past papers, then generates practice exams faithful to that format.**
+<h3 align="center">Learns the format of an exam from past papers, then writes practice exams in that format.</h3>
 
-Most question generators produce generic multiple-choice quizzes that look nothing like the exam you will actually sit. Cortex starts from the opposite end: it reads a course's real past exams, extracts their actual structure — exercise types, grading weights, recurring traps, layout — and uses it as a template. The output is a PDF that looks like the real thing.
+<p align="center">
+  <a href="https://cortexexam.com"><img src="https://img.shields.io/badge/live-cortexexam.com-2563eb" alt="Live"></a>
+  <img src="https://img.shields.io/badge/Next.js_16-000000?logo=nextdotjs" alt="Next.js 16">
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
+  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/MCP-server-111827" alt="MCP server">
+</p>
 
-> Web application — Next.js 16 · TypeScript · PostgreSQL — deployed as a single container on Railway.
+Most question generators produce generic quizzes that look nothing like the exam you will sit. Cortex starts from the other end: it reads a course's real past exams, extracts their structure (exercise types, grading weights, recurring traps, layout) and uses it as a template. The output is a PDF that looks like the real thing.
 
----
+<p align="center">
+  <img src=".github/assets/app.png" alt="Course overview in Cortex" width="85%">
+</p>
 
-## What it does
+## How it works
 
-| | |
-|---|---|
-| **Courses** | Each user creates their own courses and uploads their own material (PDF, HTML). Nothing is shared between accounts. |
-| **Ingestion** | Text extraction and full-text indexing (FTS5) with typo tolerance. |
-| **Exam DNA** | Analyses past papers to infer the real format: exercise archetypes, grading weights, number of questions, presentation conventions. |
-| **Generation** | Produces a complete exam in LaTeX → PDF through a multi-pass pipeline: corpus study → trap design → writing → adversarial review → verification. |
-| **Verification** | Numeric answers, symbolic results and code are **verified by execution** in an isolated sandbox — not just re-read by a model. |
-| **Revision** | Weakness tracking, spaced repetition, targeted drills on what comes up most often. |
+```mermaid
+flowchart LR
+    A[Course material<br/>and past exams] --> B[Ingestion<br/>text extraction, indexing]
+    B --> C[Exam profile<br/>archetypes, weights, layout]
+    C --> D[Generation<br/>multi-pass, LaTeX]
+    D --> E{Verification<br/>by execution}
+    E -->|proven| F[Exam PDF]
+    E -->|rejected| D
+    F --> G[Practice<br/>weak points, drills]
+```
 
 ## Engineering highlights
 
-- **Deterministic verification** — a generated answer is accepted only if it is *proven*: code runs in a sandbox (`unshare`, no network, no writes outside the working directory, timeout), numbers are compared with a relative tolerance, symbolic results are checked with sympy. The rule is strict: when in doubt, the verdict is `not_applicable` — **never a false "proven"**.
-- **Structural multi-tenant isolation** — one PostgreSQL schema per (user, course), with `search_path` set at connection level. Other users' data is not "filtered out": it is simply not reachable.
-- **Fail-closed cost guardrails** — every model call goes through a single entry point enforcing a global spend cap, per-user daily spend caps, quotas and rate limits, and recording the real cost of each call. In a guarded deployment, a missing setting never lifts a limit.
-- **Provider-agnostic LLM layer** — Anthropic API, any OpenAI-compatible endpoint, or a local CLI for development, selected by an environment variable.
-- **Non-regression invariant** — for a reference course, the generated prompt and `.tex` must stay **byte-identical** to canonical fingerprints. Any silent drift in the engine fails the build. (It runs wherever the reference corpus is available; course material is not versioned.)
-- **Durable job queue** — long generations (10–20 min) run as supervised child processes with heartbeats, checkpoints and automatic requeue after a crash.
+| | |
+|---|---|
+| **Answers verified by execution** | Code runs in a sandbox with no network, numbers are compared with a tolerance, symbolic results are checked with sympy. When in doubt the verdict is `not_applicable`, never a false "proven". |
+| **Tenant isolation by schema** | One PostgreSQL schema per user and course, with `search_path` set on the connection. Other users' data is not filtered out, it is not reachable. |
+| **Cost guardrails that fail closed** | Every model call goes through one entry point with a global cap, per-user daily caps, quotas and rate limits. A missing setting never lifts a limit. |
+| **Durable jobs** | Generations of 10 to 20 minutes run as supervised child processes with heartbeats, checkpoints and automatic requeue after a crash. |
+| **Provider-agnostic LLM layer** | Switch provider with an environment variable; an eval bench compares models on quality, cost and run time. |
+| **MCP server with OAuth** | The same account can be used from an AI assistant. |
 
-## Stack
+## Where to look
 
-Next.js 16 (App Router) · React 19 · TypeScript · PostgreSQL (SQLite in development) · Auth.js · Stripe · tectonic (LaTeX → PDF) · matplotlib · Docker · GitHub Actions
+| Path | Contents |
+|---|---|
+| [`cortex/lib/`](cortex/lib) | the engine: generation, verification, LLM layer, billing, auth |
+| [`cortex/lib/mcp/`](cortex/lib/mcp) | MCP server |
+| [`cortex/db/`](cortex/db) | database drivers, tenant context, migrations |
+| [`cortex/app/`](cortex/app) · [`cortex/components/`](cortex/components) | pages, API routes, React components |
+| [`cortex/tests/`](cortex/tests) · [`cortex/e2e/`](cortex/e2e) | unit and end-to-end tests |
 
-## Getting started
-
-```bash
-cd cortex
-npm install
-npm run dev
-```
-
-With no environment variables at all, the app runs locally on SQLite, without authentication or external services. See `cortex/.env.example` for everything that can be configured.
-
-```bash
-npm test          # unit tests: engine, sandbox, verification, billing, DB drivers, isolation
-npm run backup    # database + volume backup
-```
-
-## Repository layout
-
-```
-cortex/
-  app/          pages (App Router) and API routes
-  components/   React components
-  lib/          the engine: generation, verification, LLM layer, billing, auth
-  db/           SQLite/PostgreSQL drivers, tenant context, migrations
-  tests/        unit tests (node:test)
-  latex/        LaTeX preamble and macros
-```
+**Stack:** Next.js 16 · React 19 · TypeScript · PostgreSQL · Auth.js · Stripe · tectonic (LaTeX to PDF) · Docker · Railway
 
 ## About this repository
 
-This is a public snapshot of the Cortex codebase, published for demonstration. Development happens in a private repository; this one is refreshed from it. Operational tooling (deployment, backups, admin console, internal docs) and a few proprietary modules are left out, so the snapshot is meant to be read rather than run as-is.
+This is the public copy of a private codebase, refreshed regularly. Deployment tooling, the admin console and a few proprietary modules are left out, so it is meant to be read rather than run. It contains no course material or past exams: each user uploads their own. Code comments are in French.
 
-## Course material
-
-This repository contains **no** course material, past exams or slides: those documents belong to their authors and institutions. Each user uploads their own documents through the app, and they stay in that user's storage.
-
-## Status
-
-In production at [cortexexam.com](https://cortexexam.com), also usable from Claude and ChatGPT through its MCP connector. Personal project under active development.
-
-## License
-
-No license is granted at this time: the code is published for demonstration purposes, all rights reserved.
+Source published for review. All rights reserved.
