@@ -80,6 +80,14 @@ export const DEFAULT_SETTINGS: Settings = {
 /** Préréglages de la limite hebdomadaire proposés par la console. */
 /** Seuil de plaintes : au-delà de 1 pour 1 000 mails partis (30 jours), l'interrupteur général se coupe (webhook.ts) et la console alerte. */
 export const COMPLAINT_RATE_MAX = 0.001;
+/** En dessous, un clic par erreur suffirait à tout couper : la première plainte alerte, sans couper. */
+export const COMPLAINTS_MIN_TO_CUT = 2;
+
+/** Verdict sur 30 jours : rien, prévenir (première plainte), ou couper (au moins deux ET plus de 0,1 %). */
+export function complaintVerdict(sent: number, complaints: number): "ok" | "notice" | "cut" {
+  if (complaints >= COMPLAINTS_MIN_TO_CUT && complaints > sent * COMPLAINT_RATE_MAX) return "cut";
+  return complaints === 1 ? "notice" : "ok";
+}
 
 export const PRESETS = {
   doux: { label: "Discret", weeklyMax: 1 },

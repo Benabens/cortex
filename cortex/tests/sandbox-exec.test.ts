@@ -99,3 +99,121 @@ test("verifyDeterministic type 'code' → méthode exec", { skip: !HAS_SANDBOX |
   assert.equal(r.method, "exec");
   assert.equal(r.verified, true);
 });
+
+// ── S-1 : environnement des processus du bac à sable (relecture des menaces du 27/12/2026) ──
+// Le Python écrit par le modèle (partie code_output d'un corrigé) remplace la réponse par sa
+// sortie : s'il hérite de l'environnement du serveur, `print(os.environ)` publie les clés.
+const SECRET_KEY = "CORTEX_SECRET_FACTICE_S1";
+const SECRET_VAL = "valeur-factice-s1-0b7e";
+const ENV_OK = new Set(["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "PYTHONUTF8", "PYTHONIOENCODING", "PYTHONDONTWRITEBYTECODE", "MPLCONFIGDIR", "PWD", "SHLVL", "_", "OLDPWD", "__CF_USER_TEXT_ENCODING"]);
+
+test("S-1 : un processus du bac à sable ne voit aucune variable du serveur (env construit de zéro)", { skip: !HAS_SANDBOX }, async () => {
+  process.env[SECRET_KEY] = SECRET_VAL;
+  try {
+    const r = await runSandboxed({ cmd: "/usr/bin/env" });
+    assert.equal(r.ok, true, r.stderr);
+    assert.ok(!r.stdout.includes(SECRET_VAL), "la valeur d'une variable du serveur a fui");
+    assert.ok(!r.stdout.includes(SECRET_KEY), "le nom d'une variable du serveur a fui");
+    const keys = r.stdout.split("\n").filter(Boolean).map((l) => l.split("=")[0]);
+    const extra = keys.filter((k) => !ENV_OK.has(k));
+    assert.deepEqual(extra, [], `variables inattendues dans le bac à sable : ${extra.join(", ")}`);
+    const home = r.stdout.split("\n").find((l) => l.startsWith("HOME="))?.slice(5) ?? "";
+    assert.ok(home.includes("cortex-sbx-"), `HOME doit être le dossier jetable, pas celui du serveur (${home ? "autre" : "absent"})`);
+  } finally {
+    delete process.env[SECRET_KEY];
+  }
+});
+
+test("S-1 : le Python du corrigé (runPython) n'imprime pas les secrets du serveur", { skip: !HAS_SANDBOX || !HAS_PY }, async () => {
+  const { runPython } = await import("../lib/sandbox-exec");
+  process.env[SECRET_KEY] = SECRET_VAL;
+  try {
+    const r = await runPython("import os\nprint(sorted(os.environ.items()))\nprint('é', 2 ** 10)");
+    assert.equal(r.ok, true, r.stderr);
+    assert.equal(r.engine, "native");
+    assert.ok(!r.stdout.includes(SECRET_VAL) && !r.stdout.includes(SECRET_KEY), "os.environ du Python contient une variable du serveur");
+    assert.match(r.stdout, /é 1024/, "Python doit toujours tourner (UTF-8 compris)");
+  } finally {
+    delete process.env[SECRET_KEY];
+  }
+});
+
+// ── S-2 : profil macOS (Seatbelt) restreint ──
+const IS_MAC = process.platform === "darwin";
+
+test("S-2 (macOS) : lecture hors des dossiers système et du dossier jetable refusée", { skip: !HAS_SANDBOX || !IS_MAC }, async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-s2-"));
+  const secret = path.join(dir, "secret.txt");
+  fs.writeFileSync(secret, "contenu-factice-s2\n");
+  try {
+    const r = await runSandboxed({ cmd: "/bin/cat", args: [secret] });
+    assert.equal(r.ok, false, "un fichier hors du dossier jetable a été lu");
+    assert.ok(!r.stdout.includes("contenu-factice-s2"));
+    const home = await runSandboxed({ cmd: "/bin/ls", args: [os.homedir()] });
+    assert.equal(home.ok, false, "le dossier personnel du serveur est listable");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("S-2 (macOS) : écriture hors du dossier jetable refusée (plus tout /private/var/folders)", { skip: !HAS_SANDBOX || !IS_MAC }, async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const target = path.join(os.tmpdir(), `cortex-s2-ecrit-${process.pid}.txt`);
+  try {
+    const r = await runSandboxed({ cmd: "/bin/sh", args: ["-c", `echo x > '${target}'`] });
+    assert.equal(r.ok, false, "écriture dans le dossier temporaire partagé permise");
+    assert.equal(fs.existsSync(target), false);
+    const inCwd = await runSandboxed({ cmd: "/bin/sh", args: ["-c", "echo ok > f.txt && cat f.txt"] });
+    assert.equal(inCwd.stdout.trim(), "ok", `écriture dans le dossier jetable refusée : ${inCwd.stderr}`);
+  } finally {
+    fs.rmSync(target, { force: true });
+  }
+});
+
+// ── S-1 bis : l'environnement INITIAL du serveur (celui que /proc/<pid>/environ et
+// sysctl(KERN_PROCARGS2) exposent) ne doit pas être lisible depuis le bac à sable. Le parent du
+// code exécuté est le serveur lui-même (sandbox-exec / unshare exécutent en place) : on lance donc
+// un vrai processus Node dont l'environnement de départ porte un secret factice.
+test("S-1 : le code du bac à sable ne lit pas l'environnement de départ du serveur (procargs, /proc/*/environ)", { skip: !HAS_SANDBOX || !HAS_PY }, async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-s1-parent-"));
+  const probe = [
+    "import ctypes, os, sys",
+    "out = []",
+    "if sys.platform == 'darwin':",
+    "    libc = ctypes.CDLL(None)",
+    "    for pid in {os.getppid(), os.getpid()}:",
+    "        mib = (ctypes.c_int * 3)(1, 49, pid)",
+    "        size = ctypes.c_size_t(0)",
+    "        if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) == 0 and size.value:",
+    "            buf = ctypes.create_string_buffer(size.value)",
+    "            if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) == 0: out.append(buf.raw[:size.value])",
+    "else:",
+    "    for p in os.listdir('/proc'):",
+    "        try: out.append(open('/proc/%s/environ' % p, 'rb').read())",
+    "        except Exception: pass",
+    "data = b''.join(out)",
+    `print('LEAK' if b'${SECRET_VAL}' in data else 'CLEAN', len(out))`,
+  ].join("\n");
+  const script = path.join(dir, "parent.ts");
+  fs.writeFileSync(script, [
+    `import { runSandboxed } from ${JSON.stringify(path.join(__dirname, "..", "lib", "sandbox-exec"))};`,
+    `runSandboxed({ cmd: "python3", args: ["probe.py"], files: { "probe.py": ${JSON.stringify(probe)} } }).then((r) => console.log(JSON.stringify({ ok: r.ok, out: r.stdout.trim().split("\\n").pop() })));`,
+  ].join("\n"));
+  try {
+    const tsx = path.join(__dirname, "..", "node_modules", ".bin", "tsx");
+    const res = execFileSync(tsx, [script], { env: { ...process.env, [SECRET_KEY]: SECRET_VAL }, encoding: "utf8", timeout: 60_000 });
+    const last = JSON.parse(res.trim().split("\n").pop() ?? "{}") as { ok: boolean; out?: string };
+    assert.ok(!String(last.out).startsWith("LEAK"), "le code du bac à sable a lu l'environnement de départ du serveur");
+    assert.equal(last.ok, true, "la sonde doit tourner (sinon le test ne prouve rien)");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

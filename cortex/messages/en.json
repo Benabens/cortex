@@ -267,6 +267,7 @@
     "llm_global_spend_cap": "Cortex’s generation limit has been reached for this month. The rest of the site is still available; generation reopens on the first day of next month.",
     "llm_user_spend_cap": "This account’s generation cap has been reached for today. Try again tomorrow; your credits were not charged.",
     "llm_reservation_spend_cap": "This generation reached its compute cap. Anything already completed will be delivered, and the rest of your credits will be returned.",
+    "llm_reservation_spend_cap_included": "This help reached its compute cap. It is included in your plan: nothing was charged.",
     "source_course_read_only": "This course’s content is read-only; only past exams (category past_exam) can be added.",
     "source_duplicate_title": "There are too many files with the same name in this course. Use a different title.",
     "source_file_empty": "The file is empty.",

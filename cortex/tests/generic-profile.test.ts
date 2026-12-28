@@ -54,14 +54,14 @@ async function seed(course: string, sources: [type: string, title: string, text:
 }
 
 /** Résout le format (comme le worker avant de générer), puis rend le profil du cours. */
-async function profileOf(course: string) {
+async function profileOf(course: string, opts: { count?: number; focus?: string } = {}) {
   const { runWithCourse } = await import("../db/client");
   const { resolveExamFormat } = await import("../lib/exam-format");
   const { getProfile } = await import("../lib/course-profile");
   return runWithCourse(course, async () => {
     await resolveExamFormat();
     const p = getProfile(course);
-    return { p, slots: await p.buildBlueprint() };
+    return { p, slots: await p.buildBlueprint(opts) };
   });
 }
 
@@ -117,4 +117,72 @@ test("cours générique à exercices : jamais un slot unique, chaque exercice su
   const themes = slots.map((s) => /THÈME : « ([^»]+) »/.exec(s.brief)?.[1]);
   assert.ok(themes.every(Boolean), slots.map((s) => s.brief).join("\n"));
   assert.equal(new Set(themes).size, themes.length, `notions distinctes : ${themes.join(" | ")}`);
+});
+
+/**
+ * Plan de cours à chapitres pondérés : chaque notion rattachée à son chapitre (topics.plan_chapter_id),
+ * poids d'examen en % comme les rend l'analyse du programme.
+ */
+async function seedPlan(course: string, chapters: [title: string, notions: [label: string, weight: number][]][]): Promise<void> {
+  const { runWithCourse } = await import("../db/client");
+  const { q } = await import("../db/q");
+  await runWithCourse(course, async () => {
+    for (const t of ["sources", "items", "topics", "plan_chapters"]) await q.ensureTable(t);
+    for (const [seq, [title, notions]] of chapters.entries()) {
+      const cid = await q.insert(`INSERT INTO plan_chapters (seq, lecture_no, title) VALUES (?,?,?)`, seq, seq + 1, title);
+      for (const [label, weight] of notions) await q.run(`INSERT INTO topics (label, exam_weight, exam_count, plan_chapter_id) VALUES (?,?,?,?)`, label, weight, 1, cid);
+    }
+  });
+}
+
+/** Poids réels de l'analyse de PHYS-114 (prod du 27/12, job 23), en données synthétiques. */
+const PHYS_PLAN: [string, [string, number][]][] = [
+  ["Électrostatique", [["Champ électrique et loi de Gauss", 24.4], ["Potentiel électrique et condensateurs", 21.9], ["Dipôle électrique", 2.5]]],
+  ["Circuits électriques", [["Circuits RC en régime transitoire", 5], ["Lois de Kirchhoff", 3]]],
+  ["Force magnétique et induction", [["Force de Lorentz et loi de Faraday", 16.9]]],
+  ["Ondes", [["Ondes mécaniques et interférences", 16.9]]],
+  ["Optique géométrique", [["Lentilles minces", 2]]],
+];
+const chapterOf = (label: string) => PHYS_PLAN.find(([, ns]) => ns.some(([l]) => l === label))?.[0] ?? `?${label}`;
+const themesOf = (slots: { brief: string }[]) => slots.map((s) => /THÈME : « ([^»]+) »/.exec(s.brief)?.[1] ?? "");
+
+test("petit examen écrit : un exercice par chapitre, par poids décroissant, avant d'en doubler un (PHYS-114, job 23)", async () => {
+  const id = await newCourse({ code: "PHYS-778", language: "fr", examFormat: { kind: "exercises" } });
+  await seed(id, [["course_pdf", "Électromagnétisme", MATHS]]);
+  await seedPlan(id, PHYS_PLAN);
+  const { slots } = await profileOf(id, { count: 4 });
+  const blocks = themesOf(slots).map(chapterOf);
+  assert.equal(slots.length, 4);
+  assert.deepEqual(blocks, ["Électrostatique", "Force magnétique et induction", "Ondes", "Circuits électriques"], themesOf(slots).join(" | "));
+  // Plus d'exercices que de chapitres : chacun au moins une fois, puis le plus lourd doublé.
+  const six = themesOf((await profileOf(id, { count: 6 })).slots).map(chapterOf);
+  assert.equal(six.length, 6);
+  assert.equal(new Set(six).size, 5, six.join(" | "));
+  assert.equal(six.filter((b) => b === "Électrostatique").length, 2, six.join(" | "));
+});
+
+test("focus qui nomme des blocs : chaque bloc nommé a son exercice, le focus ne remplace plus 1-2 sujets (PHYS-114, job 23)", async () => {
+  const { focusSlots } = await import("../lib/exam");
+  const id = await newCourse({ code: "PHYS-779", language: "fr", examFormat: { kind: "exercises" } });
+  await seed(id, [["course_pdf", "Électromagnétisme", MATHS]]);
+  await seedPlan(id, PHYS_PLAN);
+  const focus = "un exercice par bloc : électrostatique, circuits, magnétisme et induction, ondes";
+  const { slots } = await profileOf(id, { count: 4, focus });
+  const { slots: final } = focusSlots(slots, focus, { architect: false });
+  const blocks = themesOf(final).map(chapterOf);
+  assert.deepEqual([...blocks].sort(), ["Circuits électriques", "Force magnétique et induction", "Ondes", "Électrostatique"], themesOf(final).join(" | "));
+  // Le reste de la demande accompagne chaque sujet.
+  for (const s of final) assert.match(s.brief, /Demande de l'étudiant pour l'examen : « un exercice par bloc : électrostatique/, s.brief);
+  // Un bloc nommé qu'aucun chapitre ne reconnaît garde sa place : le dernier sujet libre prend le focus pour thème.
+  const partial = "électrostatique, ondes et thermodynamique";
+  const part = themesOf((await profileOf(id, { count: 4, focus: partial })).slots);
+  assert.deepEqual(part.slice(0, 3).map(chapterOf), ["Électrostatique", "Ondes", "Force magnétique et induction"], part.join(" | "));
+  assert.equal(part[3], partial);
+  // Un focus qui ne nomme aucun bloc reste un accent sur 1-2 sujets, comme avant.
+  const vague = await profileOf(id, { count: 4, focus: "exercices difficiles et calculs numériques" });
+  assert.ok(vague.slots.every((s) => !s.focusBlock), themesOf(vague.slots).join(" | "));
+  assert.equal(focusSlots(vague.slots, "exercices difficiles et calculs numériques", { architect: false }).targeted, 2);
+  // Un bloc peu pesant, nommé par l'étudiant, passe avant un bloc plus lourd qu'il n'a pas nommé.
+  const optique = themesOf((await profileOf(id, { count: 3, focus: "optique géométrique et ondes" })).slots).map(chapterOf);
+  assert.deepEqual(optique, ["Ondes", "Optique géométrique", "Électrostatique"], optique.join(" | "));
 });

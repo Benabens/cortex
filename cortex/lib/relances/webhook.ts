@@ -4,7 +4,7 @@ import { log } from "@/lib/metrics";
 import { captureError } from "@/lib/observability";
 import { readText } from "@/lib/upload-limit";
 import { readSend, readSettings, recordSendEvent, saveSettings, type SendRow } from "./store";
-import { COMPLAINT_RATE_MAX } from "./rules";
+import { complaintVerdict } from "./rules";
 import { DAY } from "./time";
 
 /**
@@ -14,7 +14,8 @@ import { DAY } from "./time";
  * Idempotent : chaque retour ne date qu'une fois (store.recordSendEvent). Les clics ne viennent pas
  * d'ici (suivi des clics et des ouvertures de Resend NON utilisés) : ils passent par la redirection.
  *
- * Plaintes au-delà de 0,1 % des mails partis sur 30 jours : l'interrupteur général est coupé
+ * Première plainte sur 30 jours : l'étudiant ne reçoit plus rien et une alerte part, sans coupure.
+ * À partir de deux, et au-delà de 0,1 % des mails partis : l'interrupteur général est coupé
  * (trace admin_audit « system:plaintes ») et une alerte part (Sentry + journal).
  */
 
@@ -68,11 +69,11 @@ async function findSend(e: ResendEvent): Promise<SendRow | null> {
 }
 
 function defaultAlert(message: string): void {
-  log("error", "relances.complaints_cutoff", { message });
+  log("error", "relances.complaints", { message });
   captureError(new Error(message), { area: "relances", alert: "relances_complaints" });
 }
 
-/** Plaintes au-delà du seuil : coupe l'interrupteur (une fois) et prévient. */
+/** Première plainte : prévient. Au-delà du seuil : coupe l'interrupteur (une fois) et prévient. */
 async function guardComplaints(now: number, alert: (m: string) => void): Promise<void> {
   const since = new Date(now - 30 * DAY).toISOString();
   const r = await authGet<{ sent: number | string; complaints: number | string }>(
@@ -83,7 +84,12 @@ async function guardComplaints(now: number, alert: (m: string) => void): Promise
   );
   const sent = Number(r?.sent ?? 0);
   const complaints = Number(r?.complaints ?? 0);
-  if (!complaints || complaints <= sent * COMPLAINT_RATE_MAX) return;
+  const verdict = complaintVerdict(sent, complaints);
+  if (verdict === "ok") return;
+  if (verdict === "notice") {
+    alert(`Relances : première plainte pour spam en 30 jours (${sent} mails partis). Cet étudiant ne recevra plus rien ; les envois continuent. Une deuxième peut tout mettre en pause.`);
+    return;
+  }
   if (!(await readSettings()).enabled) return;
   await saveSettings({ enabled: false }, "system:plaintes", now);
   const pct = sent ? ((100 * complaints) / sent).toFixed(2) : "100";
@@ -116,6 +122,7 @@ export async function resendWebhookEndpoint(req: Request, deps: WebhookDeps = {}
   const parsed = typeof e.created_at === "string" ? Date.parse(e.created_at) : NaN;
   const at = Number.isFinite(parsed) && parsed <= now ? parsed : now;
   await recordSendEvent(send.key, kind, at);
-  if (kind === "complained") await guardComplaints(now, deps.alert ?? defaultAlert);
+  // Un même retour rejoué par Resend ne prévient pas deux fois.
+  if (kind === "complained" && !send.complainedAt) await guardComplaints(now, deps.alert ?? defaultAlert);
   return Response.json({ ok: true, action: kind });
 }

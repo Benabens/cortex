@@ -151,11 +151,11 @@ export function withoutSolutions<R>(rows: R[], nameOf: (r: R) => string): R[] {
 }
 
 /** Radical d'un nom sans les mots de corrigé : « Final_Exam_Solutions » et « Final_Exam » se rejoignent. */
-const stemOf = (p: string) => norm(p.split("/").at(-1) ?? p).replace(/\.[a-z0-9]+$/, "").replace(SOLUTION, "").replace(/[-. ]+/g, "-").replace(/^-|-$/g, "");
+export const stemOf = (p: string) => norm(p.split("/").at(-1) ?? p).replace(/\.[a-z0-9]+$/, "").replace(SOLUTION, "").replace(/[-. ]+/g, "-").replace(/^-|-$/g, "");
 
 /** Numéro d'une épreuve dans l'année : « Midterm 2 », « prelim1 », « Quiz_3 » ; null sans numéro. */
 const NUMBERED = new RegExp(`(?<![a-z])(?:${MIDTERM_WORDS}|tests?|exams?|examens?|klausur(?:en)?)[- ]?(\\d{1,2})(?!\\d)`);
-function examNumber(year: number | null, ...names: string[]): number | null {
+export function examNumber(year: number | null, ...names: string[]): number | null {
   for (const n of names) {
     const m = norm(n).match(NUMBERED);
     // « Midterm23 » de 2023 : l'année courte collée au mot, pas un numéro.

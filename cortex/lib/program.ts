@@ -1,3 +1,5 @@
+import { EMPTY_FALLS, whatFalls, type WhatFalls } from "@/lib/what-falls";
+import { timesFallen } from "@/lib/next-up";
 import { q, nowStr, nowPlusDays } from "@/db/q";
 import { completeText, extractJson } from "@/lib/llm";
 import type { LlmModel } from "@/lib/llm/types";
@@ -86,7 +88,10 @@ export type TopicView = Topic & {
   // ── Enrichissement depuis l'index exo-par-exo (exam_exercises). Absent (null/0) tant
   // qu'aucune Ré-analyse « index-based » n'a lié les exos au topic (topic_id). Aucune valeur inventée.
   pointsSum?: number | null; // somme des VRAIS barèmes des exos du topic (null si aucun barème imprimé)
-  occurrences?: number; // nb d'exos indexés rattachés (≈ « tombé N fois », vérité terrain)
+  occurrences?: number; // nb d'exos indexés rattachés
+  /** Épreuves (hors blancs) où la notion tombe, et celles de mon prof (lib/what-falls) ; null : index sans épreuves / prof inconnu. */
+  examsFallen?: number | null;
+  myExamsFallen?: number | null;
   examHref?: string | null; // deep-link PDF du final à la bonne page (occurrence la plus récente)
   examYear?: number | null; // année de cette occurrence représentative
   examPage?: number | null; // page de cette occurrence représentative
@@ -548,7 +553,9 @@ export async function clusterIndexLabels(rawCount: Map<string, number>, opts: Cl
   const p0 = profile();
   const lang = opts.lang ?? await courseLanguageName();
   const archetypes = opts.archetypes ?? p0.archetypes;
-  const target = opts.target ?? "Vise 15 à 30 types canoniques (regroupement par GRANDE technique : Divide & Conquer, Greedy, Dynamic Programming, Graphes/plus courts chemins, Flots/coupes, Arbres couvrants, Tris/sélection, Structures de données, Hachage, Récurrences/asymptotique, NP/réductions, Preuves…).";
+  // Un type = un GESTE d'examen (ce que l'étudiant doit faire), pas un chapitre (« ce qui tombe », 27/12/2026) :
+  // regroupés par grand chapitre, deux gestes distincts d'un même chapitre se confondaient dans les comptes.
+  const target = opts.target ?? "Vise 15 à 30 types canoniques, chacun au niveau du GESTE demandé à l'examen (ce que l'étudiant doit faire : appliquer telle méthode, vérifier tel théorème sur un exemple donné, tracer tel algorithme, démontrer telle propriété), pas d'un chapitre entier : deux gestes différents d'un même chapitre restent deux types, les variantes d'un même geste en font un.";
   const program = opts.program?.shown.length ? opts.program : undefined;
   const prompt = [
     opts.intro ?? p0.qaIntro?.() ?? "Tu es l'équipe enseignante du cours.",
@@ -946,6 +953,8 @@ export type ProgramOverview = {
   planOk: boolean; // le plan a-t-il été dérivé pour ce cours ?
   /** Séries et chapitres du programme qu'aucune notion ne couvre (contrôle sans modèle, voir uncoveredThemes). */
   uncovered: UncoveredTheme[];
+  /** Ce qui tombe : épreuves, comptes par type, profs, exercices repris (lib/what-falls, seule source de ces chiffres). */
+  falls: WhatFalls;
   stats: {
     total: number;
     covered: number; // ≥1 tentative
@@ -1024,6 +1033,9 @@ export async function programOverview(): Promise<ProgramOverview> {
   ))
     mast.set(m.topicId, m);
 
+  // Comptes par épreuve (seule source : lib/what-falls) posés sur chaque notion, pour l'Accueil et get_study_plan.
+  const falls = await whatFalls().catch((e) => { console.error("[program] ce qui tombe illisible :", (e as Error).message); return EMPTY_FALLS; });
+  const fallOf = new Map(falls.types.map((f) => [f.topicId, f]));
   const now = Date.now();
   const views: TopicView[] = topics.map((t) => {
     const m = mast.get(t.id);
@@ -1044,6 +1056,8 @@ export async function programOverview(): Promise<ProgramOverview> {
       status,
       pointsSum: ex?.pointsSum ?? null,
       occurrences: ex?.occurrences ?? 0,
+      examsFallen: falls.counted > 0 ? fallOf.get(t.id)?.exams ?? 0 : null,
+      myExamsFallen: falls.counted > 0 ? fallOf.get(t.id)?.myExams ?? null : null,
       examHref: ex?.examHref ?? null,
       examYear: ex?.examYear ?? null,
       examPage: ex?.examPage ?? null,
@@ -1074,11 +1088,11 @@ export async function programOverview(): Promise<ProgramOverview> {
       ...c,
       notionCount: inCh.length,
       fallenCount: inCh.filter((t) => (t.occurrences ?? 0) > 0 || t.examCount > 0).length,
-      occurrenceCount: inCh.reduce((s, t) => s + ((t.occurrences ?? 0) > 0 ? t.occurrences! : t.examCount), 0),
+      occurrenceCount: inCh.reduce((s, t) => s + timesFallen(t), 0),
     };
   });
 
-  return { topics: views, chapters, planOk: chapters.length > 0, stats, uncovered: await uncoveredThemes(views, chapters) };
+  return { topics: views, chapters, planOk: chapters.length > 0, stats, uncovered: await uncoveredThemes(views, chapters), falls };
 }
 
 /**

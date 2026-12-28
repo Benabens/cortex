@@ -13,7 +13,7 @@ import { ownerAlertBlocker } from "./owner-alert";
 import { currentJob } from "./usage-context";
 import { alertSpendThresholds, resetSpendAlerts } from "./spend-alerts";
 import { alertAccountHourSpend, resetAccountSpendAlerts } from "./account-spend-alerts";
-import { DELTA_CENTI } from "./credits";
+import { DELTA_CENTI, GENERATION_DEBIT_SQL, INCLUDED_AID_PROOF_SQL, creditCost, nothingDebited } from "./credits";
 import { userError } from "@/lib/i18n/user-error";
 import { FREE_TOOL_USER, freeToolLimits } from "@/lib/exam-topics/config";
 
@@ -461,6 +461,8 @@ export async function reservationCapUsd(ref: string): Promise<number | null> {
     `SELECT ${DELTA_CENTI} AS delta, sub_amount, pass_amount FROM credit_transactions WHERE ref = ? AND ${GENERATION_DEBIT_SQL}`, ref,
   );
   if (!debit) return null;
+  // Aide comprise (credits.ts INCLUDED_AID_PROOF_SQL) : rien de débité, mais le plafond d'une aide payante.
+  if (nothingDebited(debit)) return (creditCost("assist") / 100) * perCredit;
   // Les trois poches du débit (lib/billing/reserve). Achetés (delta) et abonnement : au plafond par
   // crédit. Pass examens : à la valeur ENCAISSÉE de ses crédits (lib/billing/exam-pass), plus basse.
   const { passSpendCapUsd } = await import("./exam-pass");
@@ -468,9 +470,6 @@ export async function reservationCapUsd(ref: string): Promise<number | null> {
   const centi = Math.max(0, -Number(debit.delta)) + Math.max(0, Number(debit.sub_amount ?? 0));
   return (centi / 100) * perCredit + passUsd;
 }
-
-/** Ligne de débit d'une réservation de génération ou d'aide (reserve.ts) : la seule qui porte la preuve de paiement. */
-export const GENERATION_DEBIT_SQL = `reason LIKE 'génération %'`;
 
 /**
  * Dépense IA déjà engagée sur une réservation (appels en vol comptés à leur maximum) :
@@ -504,7 +503,9 @@ export async function assertReservationCap(ref: string | null | undefined, provi
   const spent = await reservationSpendUsd(ref, inFlight);
   if (spent >= cap) {
     log("warn", "spend_cap.reservation_hit", { ref, spent: Math.round(spent * 1e4) / 1e4, cap: Math.round(cap * 1e4) / 1e4 });
-    throw new LlmError(RESERVATION_CAP_MESSAGE, "SPEND_CAP", false, undefined, userError("llm_reservation_spend_cap"));
+    // Aide comprise : rien n'a été débité, il n'y a rien à rendre — le message ne promet pas de crédits.
+    const included = await authGet<{ id: number }>(`SELECT id FROM credit_transactions WHERE ref = ? AND ${INCLUDED_AID_PROOF_SQL}`, ref);
+    throw new LlmError(RESERVATION_CAP_MESSAGE, "SPEND_CAP", false, undefined, userError(included ? "llm_reservation_spend_cap_included" : "llm_reservation_spend_cap"));
   }
 }
 

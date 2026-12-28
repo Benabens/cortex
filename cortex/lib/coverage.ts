@@ -94,7 +94,7 @@ function diverse(topics: CoverageTopic[]): CoverageTopic[] {
  * reprise marquée `repeat` seulement quand il n'en reste plus. Ordre alterné
  * entre chapitres, pour que chaque lot en mêle plusieurs.
  */
-export function spreadOverChapters(topics: CoverageTopic[], n: number, opts: { avoid?: string[]; asked?: string[] } = {}): CoverageTopic[] | null {
+export function spreadOverChapters(topics: CoverageTopic[], n: number, opts: { avoid?: string[]; asked?: string[]; prefer?: string[] } = {}): CoverageTopic[] | null {
   if (n <= 0 || !topics.length) return null;
   const groups = new Map<string, CoverageTopic[]>();
   for (const t of topics) {
@@ -117,6 +117,9 @@ export function spreadOverChapters(topics: CoverageTopic[], n: number, opts: { a
     topics: diverse(expand(ts)),
     weight: chapterWeight(ts),
   })).sort((a, b) => b.weight - a.weight);
+  // Chapitres nommés par l'étudiant (focusChapters) : servis les premiers, par poids entre eux.
+  const prefer = new Set(opts.prefer ?? []);
+  if (prefer.size) chapters.sort((a, b) => Number(prefer.has(b.name)) - Number(prefer.has(a.name)) || b.weight - a.weight);
 
   const quota = new Map<string, number>();
   if (n < chapters.length) {
@@ -209,6 +212,55 @@ export function spreadOverChapters(topics: CoverageTopic[], n: number, opts: { a
     if (!added) break;
   }
   return out;
+}
+
+/**
+ * Deux mots de même racine : préfixe commun d'au moins 5 lettres et à trois lettres près du plus
+ * court (« circuit »/« circuits », « magnétisme »/« magnétique ») ; « électrostatique » et
+ * « électriques » restent distincts.
+ */
+function sameWord(a: string, b: string): boolean {
+  let k = 0;
+  while (k < a.length && k < b.length && a[k] === b[k]) k++;
+  return a === b || k >= Math.max(5, Math.min(a.length, b.length) - 3);
+}
+
+/**
+ * Chapitres que NOMME un focus qui en liste plusieurs (« un exercice par bloc : électrostatique,
+ * circuits, magnétisme et induction, ondes » : PHYS-114, job 23 du 27/12). Un élément de la liste
+ * va au chapitre dont le TITRE porte un de ses mots (deux points par mot), ou dont les notions en
+ * portent au moins la moitié (un point) ; à égalité entre deux chapitres, il est ambigu. `unmatched` :
+ * les éléments qui ne vont à aucun chapitre (l'appelant leur garde une place). Moins de deux
+ * chapitres reconnus : aucun (un focus d'un seul thème reste un accent, lib/exam focusSlots).
+ */
+export function focusChapters(topics: CoverageTopic[], focus: string): { chapters: string[]; unmatched: number } {
+  const none = { chapters: [], unmatched: 0 };
+  const body = focus.includes(":") ? focus.slice(focus.lastIndexOf(":") + 1) : focus;
+  const items = body.split(/\s*[,;/+&\n]\s*|\s+(?:et|and|und|e|y|ou|or|puis|then)\s+/i).map((x) => tokenize(x, 4)).filter((w) => w.length);
+  if (items.length < 2) return none;
+  const byChapter = new Map<string, { title: string[]; notions: string[] }>();
+  for (const t of topics) {
+    if (!t.chapter) continue;
+    const c = byChapter.get(t.chapter) ?? { title: tokenize(t.chapter, 4), notions: [] };
+    c.notions.push(...tokenize(t.label, 4));
+    byChapter.set(t.chapter, c);
+  }
+  const chapters: string[] = [];
+  let unmatched = 0;
+  for (const words of items) {
+    let best: { name: string; score: number } | null = null;
+    let tie = false;
+    for (const [name, c] of byChapter) {
+      const inTitle = words.filter((w) => c.title.some((x) => sameWord(w, x))).length;
+      const inNotions = words.filter((w) => c.notions.some((x) => sameWord(w, x))).length;
+      if (!inTitle && inNotions * 2 < words.length) continue;
+      const score = 2 * inTitle + inNotions;
+      if (!best || score > best.score) { best = { name, score }; tie = false; } else if (score === best.score) tie = true;
+    }
+    if (!best || tie) unmatched++;
+    else if (!chapters.includes(best.name)) chapters.push(best.name);
+  }
+  return chapters.length >= 2 ? { chapters, unmatched } : none;
 }
 
 /**

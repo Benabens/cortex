@@ -89,7 +89,7 @@ export async function loadConsole(now = Date.now()): Promise<ConsoleData> {
     now,
     envEnabled: process.env.RELANCES_ENABLED === "1",
     resendConfigured: !!process.env.RESEND_API_KEY?.trim(),
-    fromAddress: process.env.AUTH_EMAIL_FROM?.trim() || "Cortex <onboarding@resend.dev>",
+    fromAddress: process.env.RELANCES_FROM?.trim() || process.env.AUTH_EMAIL_FROM?.trim() || "Cortex <onboarding@resend.dev>",
     settings,
     students: students.map((s) => {
       const u = byId.get(s.id);

@@ -85,10 +85,12 @@ export type RunResult = {
  * comme en prod) et l'effort du site est respecté comme par l'API.
  */
 const LEAN_SYSTEM = "Suis exactement les consignes du message.";
+/** Drapeaux de durcissement passés à CHAQUE appel (cf. runClaudeCodeRaw). */
+const HARDENING_ARGS = ["--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"];
 function leanArgs(opts: RunOpts): string[] {
   return [
     "--tools", "Read",
-    "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
+    "--safe-mode",
     "--system-prompt", opts.system?.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, " ") || LEAN_SYSTEM,
     "--effort", opts.effort ?? "high",
   ];
@@ -110,6 +112,11 @@ export function runClaudeCodeRaw(opts: RunOpts): Promise<RunResult> {
     "--output-format", "json",
     "--allowedTools", "Read",
     "--model", model,
+    // Toujours (pas seulement au banc) : le prompt porte du texte de cours déposé par un
+    // utilisateur. Sans ces drapeaux, `claude -p` charge les serveurs MCP de la machine (dont le
+    // MCP cortex) et leurs outils, les commandes personnalisées, et écrit la session sur le disque
+    // (relecture des menaces du 27/12/2026, S-3 ; drapeaux vérifiés dans `claude --help`).
+    ...HARDENING_ARGS,
     ...(process.env.CORTEX_CLAUDE_CODE_LEAN === "1" ? leanArgs(opts) : []),
   ];
   for (const d of addDirs) args.push("--add-dir", d);

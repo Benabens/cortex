@@ -1,10 +1,11 @@
 import * as z from "zod/v4";
 import { resolveExamFormat } from "@/lib/exam-format";
 import { reportFormatFailure } from "@/lib/failure-report";
-import { rankTopics, toNextUp, upNext } from "@/lib/next-up";
+import { rankTopics, timesFallen, toNextUp, upNext } from "@/lib/next-up";
 import { topicsSeenBefore } from "@/lib/method/exercises";
 import { programOverview, type ProgramOverview } from "@/lib/program";
 import { scheduleStats } from "@/lib/schedule";
+import { EMPTY_FALLS } from "@/lib/what-falls";
 import { clip, daysUntil } from "../content";
 import { courseArg, courseRef, courseRefOf, examFormatOf } from "../schemas";
 import { defineTool, READ_ONLY_HINTS } from "../tool";
@@ -14,7 +15,8 @@ const topicOut = z.object({
   label: z.string(),
   chapter: z.string().nullable(),
   exam_weight_pct: z.number().describe("Share of past-exam questions on this topic, in %."),
-  times_in_exams: z.number(),
+  times_in_exams: z.number().describe("Past exams (one per exam session, mock exams excluded) in which this topic comes up."),
+  times_in_my_teacher_exams: z.number().nullable().describe("Of those, the exams of the student's own teacher (the course's teachers); null when it cannot be told."),
   status: z.enum(["never", "seen", "due", "ok"]).describe("never = never seen; seen = in a sheet the student declared done before Cortex (mark_sheets_done), never measured; due = review due now; ok = up to date."),
   mastery: z.number().nullable().describe("Smoothed mastery score 0-10 (null = never practised)."),
 });
@@ -32,6 +34,9 @@ const output = z.object({
     mastery_pct: z.number().describe("% of exam weight mastered (weighted by score)."),
   }),
   spaced_repetition: z.object({ concepts: z.number(), due: z.number() }),
+  exams: z.object({ counted: z.number(), my_teacher: z.number().nullable(), mock: z.number() }).describe(
+    "Past exams behind times_in_exams: counted sessions (a statement, its solutions and its versions are one), those of the student's teacher (null when unknown), and mock exams (listed apart, never counted).",
+  ),
   next_topic: topicOut.nullable().describe("The single highest-priority topic to work on now."),
   then: z.array(topicOut).describe("The next topics by priority."),
   chapters: z.array(z.object({ seq: z.number(), lecture: z.number().nullable(), title: z.string(), topics: z.number(), topics_seen_in_exams: z.number() })),
@@ -52,7 +57,8 @@ function topicOf(t: ProgramOverview["topics"][number], chapters: ProgramOverview
     label: clip(t.label, 200),
     chapter: ch ? clip(ch.title, 160) : null,
     exam_weight_pct: t.examWeight,
-    times_in_exams: (t.occurrences ?? 0) > 0 ? t.occurrences! : t.examCount,
+    times_in_exams: timesFallen(t),
+    times_in_my_teacher_exams: t.myExamsFallen ?? null,
     // Vue dans une série faite avant Cortex : pas une pratique mesurée (maîtrise, couverture et rang ne bougent pas).
     status: t.status === "never" && seen.has(t.id) ? "seen" : t.status,
     mastery: t.mastery,
@@ -74,7 +80,7 @@ export default defineTool({
   output,
   async run({ course }, ctx) {
     return ctx.inCourse(course, async (c) => {
-      let ov: ProgramOverview = { topics: [], chapters: [], planOk: false, stats: { total: 0, covered: 0, mastered: 0, due: 0, coveragePct: 0, masteryPct: 0 }, uncovered: [] };
+      let ov: ProgramOverview = { topics: [], chapters: [], planOk: false, stats: { total: 0, covered: 0, mastered: 0, due: 0, coveragePct: 0, masteryPct: 0 }, uncovered: [], falls: EMPTY_FALLS };
       try { ov = await programOverview(); } catch { /* cours pas encore analysé : programme vide */ }
       let seen: ReadonlySet<number> = new Set();
       try { seen = await topicsSeenBefore(ov.topics); } catch { /* rien de déclaré */ }
@@ -96,6 +102,7 @@ export default defineTool({
           coverage_pct: ov.stats.coveragePct, mastery_pct: ov.stats.masteryPct,
         },
         spaced_repetition: { concepts: sched.total, due: sched.due },
+        exams: { counted: ov.falls.counted, my_teacher: ov.falls.myCounted, mock: ov.falls.sessions.filter((x) => x.mock && x.exercises > 0).length },
         next_topic: nu && byId.get(nu.id) ? topicOf(byId.get(nu.id)!, ov.chapters, seen) : null,
         then: upNext(ov, next?.id ?? null).map((u) => byId.get(u.id)).filter((t): t is NonNullable<typeof t> => !!t).map((t) => topicOf(t, ov.chapters, seen)),
         chapters: ov.chapters.slice(0, 40).map((ch) => ({

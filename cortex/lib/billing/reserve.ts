@@ -63,6 +63,11 @@ export type ReserveOpts = {
   costCenti?: number;
   /** Réserver aussi une place « génération en cours » (jobs seulement), identifiée par `ref`. */
   jobSlot?: boolean;
+  /**
+   * Aide comprise dans l'abonnement (D9) : coût 0, mais une ligne de débit à 0 (credits.ts
+   * INCLUDED_AID_PROOF_SQL) garde la preuve de SA réservation pour lib/llm/authorization.
+   */
+  included?: boolean;
   userId?: string;
   course?: string;
 };
@@ -82,7 +87,7 @@ const GLOBAL_LOCK = "cortex:capacite-globale";
 export async function reserveGeneration(o: ReserveOpts): Promise<Reservation> {
   const userId = o.userId ?? currentUser();
   const course = o.course ?? currentCourse();
-  const cost = o.costCenti ?? creditCost(o.kind);
+  const cost = o.included ? 0 : o.costCenti ?? creditCost(o.kind);
   const billing = billingEnabled();
   const tracking = quotaTrackingActive();
 
@@ -150,6 +155,14 @@ export async function reserveGeneration(o: ReserveOpts): Promise<Reservation> {
         if (usedSub > 0) {
           await tx.run(`UPDATE subscriptions SET remaining = remaining - ?, updated_at = ? WHERE user_id = ?`, usedSub, t, userId);
         }
+      } else if (o.included) {
+        // Aide comprise : rien à débiter, mais l'appel au modèle n'est autorisé que sur une ligne de
+        // débit de CETTE ref (lib/llm/authorization reservationExists). Ligne à 0 : aucun solde,
+        // aucun relevé ni remboursement ne bouge ; elle porte le plafond d'une aide payante.
+        await tx.run(
+          `INSERT INTO credit_transactions (user_id, delta, reason, ref, sub_amount, pass_amount, unit, created_at) VALUES (?,0,?,?,0,0,'centi',?)`,
+          userId, `génération ${o.kind} (comprise)`, o.ref, t,
+        );
       }
     }
     if (tracking && !owner) {
@@ -284,8 +297,14 @@ export async function assistReserve(kind: string, ref = `assist:${currentUser()}
     const reason = llmUnavailableReason();
     return { issue: reason ? refusal(503, "llm_engine_unavailable_reason", { reason }) : refusal(503, "llm_engine_unavailable") };
   }
-  // `kind` (drill, check-solution…) est le libellé du compteur ; le tarif est celui d'« assist ».
-  const r = await reserveGeneration({ bucket: "assist", kind, costCenti: included ? 0 : creditCost("assist"), ref });
+  // Défense en profondeur : une aide comprise ne s'ouvre qu'à un compte qui a la méthode (D9, lib/method/access),
+  // même si l'appelant a oublié sa garde — sa preuve à 0 autoriserait sinon un appel au modèle sans paiement.
+  if (included) {
+    const { methodAccess } = await import("@/lib/method/access");
+    if (!(await methodAccess(currentUser())).allowed) return { issue: refusal(402, "method_pro_required") };
+  }
+  // `kind` (drill, check-solution…) est le libellé du compteur ; le tarif est celui d'« assist » (0 si comprise).
+  const r = await reserveGeneration({ bucket: "assist", kind, costCenti: creditCost("assist"), ref, included });
   if (r.ok) return { ref };
   return { issue: r };
 }

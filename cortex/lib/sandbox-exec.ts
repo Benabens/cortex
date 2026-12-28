@@ -15,12 +15,16 @@ import { shQuote } from "./shell-quote";
  * sortie). On n'essaie PAS de résister à un exploit kernel (pas de VM).
  *
  * ISOLATION PAR PLATEFORME :
- *  - macOS  : `sandbox-exec` (Seatbelt) — profil : réseau ENTIÈREMENT interdit +
- *             écriture limitée au répertoire de travail jetable et /tmp/private.
+ *  - macOS  : `sandbox-exec` (Seatbelt) — profil `seatbeltProfile` : réseau ENTIÈREMENT
+ *             interdit, lecture limitée aux dossiers système + l'interpréteur + le dossier
+ *             jetable, écriture limitée au dossier jetable, services Mach et événements Apple
+ *             refusés (un `osascript` ne pilote aucune autre app).
  *  - Linux  : `unshare -rn` (namespace réseau vide — CI GitHub ok) ; écriture
  *             bornée par le cwd jetable + ulimit taille fichier.
  *  - Les deux : `ulimit -t` (CPU), `-f` (taille fichier), timeout wall-clock
- *             SIGKILL, stdout/stderr tronqués.
+ *             SIGKILL, stdout/stderr tronqués, et un ENVIRONNEMENT construit de zéro
+ *             (`sandboxEnv`) : aucune variable du serveur (clés, jetons) n'atteint le code
+ *             exécuté (relecture des menaces du 27/12/2026, S-1).
  *
  * RÈGLE ABSOLUE : si AUCUNE isolation n'est disponible → on N'EXÉCUTE PAS
  * (résultat { ok:false, reason:'no-sandbox' }) — jamais d'exécution nue.
@@ -51,38 +55,122 @@ export type SandboxOpts = {
   maxOutputBytes?: number;
 };
 
-type Backend = { kind: "seatbelt" | "unshare"; wrap: (shellCmd: string, cwd: string) => { bin: string; args: string[] } };
+type Backend = { kind: "seatbelt" | "unshare"; wrap: (shellCmd: string, cwd: string, readDirs: string[]) => { bin: string; args: string[] } };
 
 let _backend: Backend | null | undefined;
 
 /** Sonde : stderr CAPTURÉ (sinon « unshare: Permission denied » sort en error à chaque boot). */
-const PROBE: ExecFileSyncOptions = { timeout: 5_000, stdio: ["ignore", "pipe", "pipe"] };
+const probeOpts = (): ExecFileSyncOptions => ({ timeout: 5_000, stdio: ["ignore", "pipe", "pipe"], env: sandboxEnv(os.tmpdir()) });
+
+/** Linux : utilisateur, réseau, PID (avec fork) et montage pour un /proc privé ; --kill-child : le SIGKILL du délai, reçu par unshare, tue aussi le code (sinon orphelin). */
+const UNSHARE_FLAGS = ["-r", "-n", "-p", "-f", "--mount-proc", "--kill-child"];
+
+/** Dossiers de binaires toujours dans le PATH du bac à sable. */
+const SYSTEM_BIN_DIRS = ["/usr/local/bin", "/usr/bin", "/bin"];
+
+/**
+ * Environnement de TOUT processus du bac à sable, construit de zéro : rien de `process.env`
+ * (clés d'API, jetons, URL de base…). HOME et TMPDIR pointent le dossier jetable (caches de
+ * matplotlib, de xcrun… y atterrissent et partent avec lui) ; Python en UTF-8 quelle que soit la
+ * locale de la machine. `binDirs` : dossiers des binaires résolus (interpréteur Homebrew…).
+ */
+export function sandboxEnv(workDir: string, binDirs: string[] = []): NodeJS.ProcessEnv {
+  // Les types de Next exigent NODE_ENV dans un ProcessEnv : absent ici, exprès.
+  return Object.assign({} as NodeJS.ProcessEnv, {
+    PATH: Array.from(new Set([...binDirs, ...SYSTEM_BIN_DIRS])).join(":"),
+    HOME: workDir,
+    TMPDIR: workDir,
+    MPLCONFIGDIR: workDir,
+    LANG: "C.UTF-8",
+    LC_ALL: "C.UTF-8",
+    PYTHONUTF8: "1",
+    PYTHONIOENCODING: "utf-8",
+    PYTHONDONTWRITEBYTECODE: "1",
+  });
+}
+
+/** Lecture permise sous Seatbelt : système, outils de développement, Homebrew. Rien sous /Users ni /private/var/folders. */
+const SEATBELT_READ_DIRS = [
+  "/System", "/usr", "/bin", "/sbin", "/opt/homebrew", "/private/etc", "/private/var/select",
+  "/private/var/db/timezone", "/Library/Developer", "/Library/Frameworks", "/Library/Apple",
+  "/Library/Preferences/Logging", "/Applications/Xcode.app", "/dev",
+];
+const sbplString = (s: string) => `"${s.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
+
+/**
+ * Profil Seatbelt (macOS) : tout ce qui n'est pas listé ici est refusé pour le fichier, le réseau,
+ * les services Mach et les événements Apple. `cwd` : dossier jetable (chemin RÉEL, /private/var/…),
+ * seul endroit inscriptible ; `readDirs` : préfixes en plus (installation de l'interpréteur hors
+ * Homebrew, pyenv…). Les métadonnées (stat) restent lisibles partout : la résolution de chemins
+ * de dyld et de Python en a besoin, le contenu des fichiers non.
+ */
+export function seatbeltProfile(cwd: string, readDirs: string[] = []): string {
+  const reads = Array.from(new Set([...SEATBELT_READ_DIRS, ...readDirs, cwd])).map((d) => `(subpath ${sbplString(d)})`).join(" ");
+  return [
+    "(version 1)",
+    "(allow default)",
+    "(deny network*)",
+    "(deny mach-lookup)",
+    "(deny appleevent-send)",
+    // Environnement de DÉPART du serveur : sysctl(KERN_PROCARGS2) sur le parent le rend en clair
+    // (ctypes suffit, revue sécurité du 28/12/2026). Aucun regard sur un autre processus.
+    "(deny process-info*)",
+    "(allow process-info* (target self))",
+    // Préfixe et non nom exact : (sysctl-name "kern.procargs2") laisse passer l'appel par MIB numérique.
+    '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
+    "(deny file-read*)",
+    "(allow file-read-metadata)",
+    `(allow file-read* (literal "/") ${reads})`,
+    "(deny file-write*)",
+    `(allow file-write* (subpath ${sbplString(cwd)}) (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))`,
+  ].join("");
+}
+
+/** Chemin absolu d'un binaire (cherché dans le PATH du serveur), ou tel quel s'il est introuvable. */
+function resolveBin(cmd: string): string {
+  if (cmd.includes("/")) return cmd;
+  for (const d of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!d) continue;
+    const p = path.join(d, cmd);
+    try { fs.accessSync(p, fs.constants.X_OK); if (fs.statSync(p).isFile()) return p; } catch { /* suivant */ }
+  }
+  return cmd;
+}
+
+/** Préfixe d'installation d'un binaire (…/bin/python3 → …), lisible dans le bac à sable macOS. */
+function installPrefix(bin: string): string | null {
+  if (!path.isAbsolute(bin)) return null;
+  let real = bin;
+  try { real = fs.realpathSync(bin); } catch { /* chemin tel quel */ }
+  const prefix = path.dirname(path.dirname(real));
+  return prefix === "/" || prefix === path.dirname(prefix) ? null : prefix;
+}
 
 function detectBackend(): Backend | null {
   if (_backend !== undefined) return _backend;
   if (process.env.CORTEX_SANDBOX === "none") return (_backend = null);
   try {
     if (process.platform === "darwin") {
-      execFileSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], PROBE);
+      execFileSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], probeOpts());
       _backend = {
         kind: "seatbelt",
-        wrap: (shellCmd, cwd) => ({
+        wrap: (shellCmd, cwd, readDirs) => ({
           bin: "/usr/bin/sandbox-exec",
-          args: [
-            "-p",
-            // réseau interdit ; écriture seulement dans le cwd jetable (+ /dev/null & tmp privé du process)
-            `(version 1)(allow default)(deny network*)(deny file-write* (subpath "/"))(allow file-write* (subpath "${cwd}") (subpath "/private/var/folders") (subpath "/private/tmp") (literal "/dev/null"))`,
-            "/bin/sh", "-c", shellCmd,
-          ],
+          args: ["-p", seatbeltProfile(cwd, readDirs), "/bin/sh", "-c", shellCmd],
         }),
       };
       return _backend;
     }
     // Linux : namespace réseau vide, non privilégié
-    execFileSync("unshare", ["-rn", "true"], PROBE);
+    // Binaire de l'isolation résolu dans le PATH du serveur ; l'enfant, lui, n'a que sandboxEnv.
+    // -n : réseau vide. -p -f --mount-proc : espace de PID neuf et /proc à lui, sinon
+    // /proc/<pid du serveur>/environ (même uid) rend l'environnement de départ du serveur.
+    // Sondé avec les MÊMES drapeaux : s'ils sont refusés, pas de bac à sable (refus d'exécuter).
+    const unshare = resolveBin("unshare");
+    execFileSync(unshare, [...UNSHARE_FLAGS, "true"], probeOpts());
     _backend = {
       kind: "unshare",
-      wrap: (shellCmd) => ({ bin: "unshare", args: ["-rn", "/bin/sh", "-c", shellCmd] }),
+      wrap: (shellCmd) => ({ bin: unshare, args: [...UNSHARE_FLAGS, "/bin/sh", "-c", shellCmd] }),
     };
     return _backend;
   } catch (e) {
@@ -109,7 +197,8 @@ export async function runSandboxed(opts: SandboxOpts): Promise<SandboxResult> {
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const cpu = Math.max(1, Math.floor(opts.cpuSeconds ?? 10));
   const maxOut = opts.maxOutputBytes ?? 64 * 1024;
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-sbx-"));
+  // Chemin RÉEL : Seatbelt compare les chemins résolus (/var → /private/var sous macOS).
+  const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cortex-sbx-")));
   try {
     for (const [name, content] of Object.entries(opts.files ?? {})) {
       const p = path.join(cwd, path.basename(name)); // pas de traversée
@@ -117,11 +206,14 @@ export async function runSandboxed(opts: SandboxOpts): Promise<SandboxResult> {
     }
     // limites POSIX : CPU, taille de fichier (64 Mo), descripteurs. (-v mémoire virtuelle
     // n'est pas fiable sur macOS → on s'appuie sur CPU+temps+sortie tronquée.)
-    const inner = `cd ${shQuote(cwd)} && ulimit -t ${cpu} -f 131072 -n 64 2>/dev/null; exec ${shQuote(opts.cmd)} ${(opts.args ?? []).map(shQuote).join(" ")}`;
-    const { bin, args } = backend.wrap(inner, cwd);
+    const cmd = resolveBin(opts.cmd);
+    const inner = `cd ${shQuote(cwd)} && ulimit -t ${cpu} -f 131072 -n 64 2>/dev/null; exec ${shQuote(cmd)} ${(opts.args ?? []).map(shQuote).join(" ")}`;
+    const prefix = installPrefix(cmd);
+    const { bin, args } = backend.wrap(inner, cwd, prefix ? [prefix] : []);
+    const env = sandboxEnv(cwd, path.isAbsolute(cmd) ? [path.dirname(cmd)] : []);
 
     return await new Promise<SandboxResult>((resolve) => {
-      const child = execFile(bin, args, { timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: maxOut, cwd }, (err, stdout, stderr) => {
+      const child = execFile(bin, args, { timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: maxOut, cwd, env }, (err, stdout, stderr) => {
         const out = String(stdout ?? "").slice(0, maxOut);
         const errOut = String(stderr ?? "").slice(0, maxOut);
         if (!err) return resolve({ ok: true, stdout: out, stderr: errOut, exitCode: 0 });
@@ -145,7 +237,7 @@ export type CodeRunReport = { verified: true | false | "not_applicable"; detail:
 
 function findBin(cands: string[]): string | null {
   for (const c of cands) {
-    try { execFileSync("which", [c], { timeout: 3_000 }); return c; } catch { /* absent */ }
+    try { execFileSync("which", [c], { timeout: 3_000 }); return resolveBin(c); } catch { /* absent */ }
   }
   return null;
 }
@@ -172,7 +264,7 @@ export async function verifyCode(language: "c" | "python", source: string, tests
     for (const [i, t] of tests.entries()) {
       const r = await runSandboxed({
         cmd: "/bin/sh",
-        args: ["-c", `${cc} -O0 -w main.c -o prog 2>compile.err && ./prog ${(t.args ?? []).map(shQuote).join(" ")} || { cat compile.err >&2; exit 41; }`],
+        args: ["-c", `${shQuote(cc)} -O0 -w main.c -o prog 2>compile.err && ./prog ${(t.args ?? []).map(shQuote).join(" ")} || { cat compile.err >&2; exit 41; }`],
         files: { "main.c": source },
         stdin: t.stdin,
         timeoutMs: 15_000,

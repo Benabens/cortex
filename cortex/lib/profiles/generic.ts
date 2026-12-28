@@ -2,13 +2,14 @@ import { q } from "@/db/q";
 import type { Archetype } from "@/lib/archetypes";
 import { genericRefImageFor, genericVisionBlock } from "@/lib/course-vision";
 import { courseExtracts } from "@/lib/course-extracts";
-import type { CourseProfile, Slot } from "@/lib/course-profile";
+import type { BlueprintRequest, CourseProfile, Slot } from "@/lib/course-profile";
 import { getCourse } from "@/lib/courses";
 import { courseMaterialTitles, durationLabel, examBudgetFor, formatContextFor } from "@/lib/exam-format";
 import { excludedSourceIds } from "@/lib/source-scope";
 import { LATEX_FORMULA_RULE } from "@/lib/tex-rich";
 import { genericDirectivesBlock, languageName, type GenericStyle } from "@/lib/profiles/generic-directives";
 import { getExamDna, pickCoverage, sampleMolds } from "@/lib/exam-dna";
+import { assignChapters, focusChapters, spreadOverChapters } from "@/lib/coverage";
 
 /**
  * Profil GÉNÉRIQUE pour un cours autre que cs-202 (algo, ml, …).
@@ -180,14 +181,45 @@ export function splitPoints(total: number, weights: number[]): number[] {
 /** Passage donné à chaque sujet d'un cours jamais préparé. */
 const EXTRACT_CHARS = 1_800;
 
-/** Notions à couvrir, une par sujet : notions du programme, sinon titres des sources de cours. */
-async function coverageLabels(n: number): Promise<string[]> {
-  let labels: string[] = [];
+/**
+ * Thème d'un sujet. `focusBlock` : le chapitre nommé par le focus de l'étudiant qu'il couvre ;
+ * `focusRest` : il porte un bloc nommé qu'aucun chapitre n'a reconnu (le focus en entier pour thème).
+ */
+type Theme = { label: string; focusBlock?: string; focusRest?: boolean };
+
+/**
+ * Notions à couvrir, une par sujet : notions du programme, sinon titres des sources de cours.
+ * Un examen écrit de n sujets couvre d'abord n chapitres DIFFÉRENTS, par poids décroissant, avant
+ * d'en doubler un (lib/coverage spreadOverChapters) : PHYS-114, job 23 du 27/12, les deux notions
+ * les plus lourdes, toutes deux d'électrostatique, passaient avant « Force magnétique et
+ * induction » (16,9 %). Un focus qui nomme plusieurs chapitres les sert en premier. Sans au moins
+ * deux chapitres, les notions par poids (pickCoverage), comme avant.
+ */
+async function coverageThemes(n: number, focus: string): Promise<Theme[]> {
+  type Row = { label: string; method: string | null; weight: number | null; chapterId?: number | null };
+  const order = `ORDER BY exam_weight DESC, exam_count DESC, label`;
+  let rows: Row[] = [];
   try {
-    labels = (await q.all<{ label: string }>(`SELECT label FROM topics ORDER BY exam_weight DESC, exam_count DESC, label`)).map((r) => r.label);
-  } catch {}
-  if (!labels.length) labels = await courseMaterialTitles();
-  return pickCoverage(labels, n);
+    rows = await q.all<Row>(`SELECT label, method, exam_weight AS weight, plan_chapter_id AS "chapterId" FROM topics ${order}`);
+  } catch {
+    // Base antérieure au plan de cours : libellés et poids seuls.
+    try { rows = await q.all<Row>(`SELECT label, method, exam_weight AS weight FROM topics ${order}`); } catch {}
+  }
+  if (!rows.length) return pickCoverage(await courseMaterialTitles(), n).map((label) => ({ label }));
+  const topics = await assignChapters(rows.map((r) => ({ label: r.label, method: r.method, weight: Number(r.weight ?? 0), chapterId: r.chapterId ?? null }))).catch(() => []);
+  const { chapters: named, unmatched } = focus ? focusChapters(topics, focus) : { chapters: [], unmatched: 0 };
+  const spread = spreadOverChapters(topics, n, { prefer: named });
+  if (spread) {
+    const themes: Theme[] = spread.map((t) => ({ label: t.label, ...(t.chapter && named.includes(t.chapter) ? { focusBlock: t.chapter } : {}) }));
+    // Blocs nommés mais non reconnus : les derniers sujets libres les prennent, avec le focus pour thème.
+    for (let i = themes.length - 1, left = unmatched; i >= 0 && left > 0; i--) {
+      if (themes[i].focusBlock) continue;
+      themes[i] = { label: focus, focusBlock: focus, focusRest: true };
+      left--;
+    }
+    return themes;
+  }
+  return pickCoverage(rows.map((r) => r.label), n).map((label) => ({ label }));
 }
 
 /**
@@ -215,13 +247,14 @@ export function makeGenericProfile(courseId: string, archetypes: Archetype[], op
    * sur une notion DIFFÉRENTE du programme — plus jamais un slot unique qui
    * absorbe tout l'examen.
    */
-  const adaptiveSlots = async (): Promise<Slot[]> => {
+  const adaptiveSlots = async (opts: BlueprintRequest = {}): Promise<Slot[]> => {
     const st = style();
     const archs = genericArchetypesFor(st);
-    const n = STYLE_SLOTS[st];
+    // Le nombre demandé, sinon celui du style : chaque sujet a sa notion (plus de sujets recopiés en boucle).
+    const n = opts.count && opts.count > 0 ? Math.min(12, Math.floor(opts.count)) : STYLE_SLOTS[st];
     // Cours jamais préparé : un passage par sujet, à la place de notions qu'il n'a pas.
     const extracts = await courseExtracts(n, EXTRACT_CHARS);
-    const labels = extracts.length ? [] : await coverageLabels(n);
+    const themes = extracts.length ? [] : await coverageThemes(n, (opts.focus ?? "").trim());
     const dna = st === "problems" ? await getExamDna().catch(() => null) : null;
     const molds = sampleMolds(dna, n, {
       only: ["proof_analysis", "derivation", "design", "applied_scenario", "formula_computation", "code_trace", "table_fill", "figure_reading"],
@@ -229,16 +262,19 @@ export function makeGenericProfile(courseId: string, archetypes: Archetype[], op
     const pts = splitPoints(examBudgetFor(courseId).points, Array(n).fill(1));
     return Array.from({ length: n }, (_, i) => {
       const a = archs[i % archs.length];
-      const theme = labels.length ? labels[i % labels.length] : null;
+      const theme = themes.length ? themes[i % themes.length] : null;
       const extract = extracts.length ? extracts[i % extracts.length] : null;
       return {
         category: a.category,
         points: pts[i],
         mold: molds[i] ?? null,
         ...(extract ? { matter: { src: extract.src, text: extract.text } } : {}),
+        ...(theme?.focusBlock ? { focusBlock: theme.focusBlock } : {}),
         brief: [
           `ARCHÉTYPE « ${a.id} » — ${a.concept}.`,
-          theme ? `THÈME : « ${theme} » (une notion différente pour chaque sujet).` : null,
+          theme?.focusRest
+            ? `THÈME : « ${theme.label} » (demande de l'étudiant : un bloc qu'il y nomme et qu'aucun autre sujet ne couvre ; jamais une forme ni un nombre de questions).`
+            : theme ? `THÈME : « ${theme.label} » (une notion différente pour chaque sujet).` : null,
           extract ? `THÈME : « ${extract.label} » (une notion précise de cet extrait de la MATIÈRE, dont l'exercice prend le nom, jamais « ${extract.label} »).` : null,
           `Construction : ${a.structure}`,
           `Grille de réponse : ${a.grid}.`,
@@ -249,8 +285,8 @@ export function makeGenericProfile(courseId: string, archetypes: Archetype[], op
     });
   };
 
-  const slotsFromArchetypes = async (): Promise<Slot[]> => {
-    if (adaptive) return adaptiveSlots();
+  const slotsFromArchetypes = async (opts: BlueprintRequest = {}): Promise<Slot[]> => {
+    if (adaptive) return adaptiveSlots(opts);
     // 6 slots (ou moins) : archétypes triés par poids × boost faiblesses (boucle de rétroaction des faiblesses),
     // points dégressifs ≈ le barème de l'examen (180 pour un final de 3 h : 35, 35, 30, 30, 25, 25).
     let hay = "";

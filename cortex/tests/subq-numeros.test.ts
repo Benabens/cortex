@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { numberSubquestions } from "../lib/subq-numbers";
+import { numberExamQuestions, numberSubquestions } from "../lib/subq-numbers";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-subq-numeros-"));
 process.env.CORTEX_DATA_DIR = tmp;
@@ -129,3 +129,86 @@ function assertNumbered(body: string, what = "") {
     assert.deepEqual(subs, subs.map((_, k) => `${n}.${k + 1}`), `${what} exercice ${n}`);
   }
 }
+
+/**
+ * RENVOIS INTERNES (prod du 27/12, PHYS-114, job 23, examen 1) : chaque exercice est rédigé à part
+ * puis renuméroté, mais pas ses renvois. L'exercice 3 avait des sous-questions 3.1, 3.2… et une
+ * légende « questions 1.5 et 1.6 » ; l'exercice 3 portait « Figure 1 » et le 4 « Figure 2 », déjà
+ * prises par les exercices 1 et 2. Les numéros suivent la place finale, énoncé ET corrigé, sans
+ * toucher aux décimaux, aux équations ni à une figure que l'exercice ne dessine pas.
+ */
+const withFigure = (n: number, labels: string[], extra = "") => ({
+  statement_tex: String.raw`\begin{tikzpicture}\draw (0,0)--(1.5,0);\end{tikzpicture}\figcaption{Figure ${n}: Montage.}` + "\n" +
+    labels.map((l) => String.raw`\subq{${l}}{Partie}{5} Voir la Figure ${n}.`).join("\n") + extra,
+  solution_tex: labels.map((l) => String.raw`\textbf{${l}} D'après la figure ${n}.`).join("\n"),
+});
+
+test("renvois (FR) : « questions 1.5 et 1.6 » et la Figure 1 de l'exercice 3 suivent sa place ; décimaux et équations intacts", () => {
+  const ex3 = {
+    statement_tex: String.raw`\begin{tikzpicture}\draw (0,-1.5)--(1.6,2);\end{tikzpicture}\figcaption{Figure 1 : circuit des questions 1.5 et 1.6.}` + "\n" +
+      ["1.1", "1.2", "1.3", "1.4", "1.5", "1.6"].map((l) => String.raw`\subq{${l}}{Partie}{4} La masse vaut 1.5 kg ; d'après l'éq. (1.5), voir la Figure 1.`).join("\n") +
+      "\n" + String.raw`Aux sous-questions 1.2, 1.3 et 1.4, on reprend \eqref{eq:1.5} et l'équation (1.6). Comme à la Q1.5 (cf. Fig. 1). À la question 1.2, 1.5 m sépare les plaques ; voir avec (1.2).`,
+    solution_tex: String.raw`\textbf{1.5} Avec 0.5 A et la Figure 1. Les questions 1.5 à 1.6 se déduisent de (1.2). Charge q 1.5 nC.`,
+  };
+  const [a, b, c, d] = numberExamQuestions([withFigure(1, ["1.1", "1.2"]), withFigure(1, ["1.1"]), ex3, withFigure(2, ["4.1"])]);
+  assert.match(c.statement_tex, /\\figcaption\{Figure 3 : circuit des questions 3\.5 et 3\.6\.\}/, c.statement_tex);
+  assert.deepEqual([...c.statement_tex.matchAll(/\\subq\{([^}]+)\}/g)].map((m) => m[1]), ["3.1", "3.2", "3.3", "3.4", "3.5", "3.6"]);
+  assert.match(c.statement_tex, /sous-questions 3\.2, 3\.3 et 3\.4/);
+  assert.match(c.statement_tex, /Q3\.5 \(cf\. Fig\. 3\)/);
+  assert.doesNotMatch(c.statement_tex, /Figure 1|Fig\. 1/, "plus aucune Figure 1 dans l'exercice 3");
+  assert.match(c.statement_tex, /À la question 3\.2, 1\.5 m sépare/, "derrière un singulier, le nombre suivant est une grandeur");
+  assert.match(c.statement_tex, /voir avec \(3\.2\)/, "« avec » n'est pas un mot d'équation");
+  assert.equal((c.statement_tex.match(/1\.5 kg/g) ?? []).length, 6, "décimaux intacts");
+  assert.equal((c.statement_tex.match(/l'éq\. \(1\.5\)/g) ?? []).length, 6, "renvoi d'équation intact");
+  assert.match(c.statement_tex, /\\eqref\{eq:1\.5\} et l'équation \(1\.6\)/);
+  assert.match(c.statement_tex, /\(0,-1\.5\)--\(1\.6,2\)/, "coordonnées TikZ intactes");
+  assert.match(c.solution_tex, /\\textbf\{3\.5\} Avec 0\.5 A et la Figure 3\. Les questions 3\.5 à 3\.6 se déduisent de \(3\.2\)\. Charge q 1\.5 nC\./, "« q 1.5 » minuscule : une grandeur, pas un renvoi");
+  // Exercices 1 et 2 : Figure 1 et Figure 2 ; exercice 4 : sa Figure 2 devient Figure 4.
+  assert.match(a.statement_tex, /Figure 1: Montage/);
+  assert.match(b.statement_tex, /\\figcaption\{Figure 2: Montage\.\}/);
+  assert.match(b.solution_tex, /figure 2\./);
+  assert.match(d.statement_tex, /\\figcaption\{Figure 4: Montage\.\}[\s\S]*Voir la Figure 4\./);
+});
+
+test("renvois (EN, DE) : pluriels, listes et intervalles ; une figure partagée que l'exercice ne dessine pas reste telle quelle", () => {
+  const en = {
+    statement_tex: String.raw`\figcaption{Figure 1: Setup.} \figcaption{Figure 2: Detail.}` + "\n" +
+      String.raw`\subq{2.1}{a}{3} See Figures 1 and 2. \subq{2.2}{b}{3} Use Questions 2.1 and 2.2, and parts 2.1--2.3. \subq{2.3}{c}{3} The answer is 2.25 m, Eq. (2.1).`,
+    solution_tex: String.raw`Subquestion 2.3 reuses Fig. 2 and question 2.1.`,
+  };
+  const de = {
+    statement_tex: String.raw`\figcaption{Abbildung 1: Aufbau.}` + "\n" + String.raw`\subq{1.1}{a}{3} Siehe Abbildung 1. \subq{1.2}{b}{3} Teilaufgaben 1.1 und 1.2, Gleichung (1.2).`,
+    solution_tex: String.raw`Aus Teilaufgabe 1.2 und Abb. 1.`,
+  };
+  // Exercice qui renvoie à la figure partagée de l'examen sans la dessiner (CS-202 : « refer to Figure 1 »).
+  const shared = { statement_tex: String.raw`\subq{1.1}{a}{3} On the topology of Figure 1, compute the delay.`, solution_tex: "Figure 1." };
+  const [x, y, z, w] = numberExamQuestions([withFigure(1, ["1.1"]), en, de, shared]);
+  assert.match(x.statement_tex, /Figure 1: Montage/);
+  assert.match(y.statement_tex, /\\figcaption\{Figure 2: Setup\.\} \\figcaption\{Figure 3: Detail\.\}/);
+  assert.match(y.statement_tex, /See Figures 2 and 3\./);
+  assert.match(y.statement_tex, /Use Questions 2\.1 and 2\.2, and parts 2\.1--2\.3\./, "déjà à sa place : rien ne change");
+  assert.match(y.statement_tex, /2\.25 m, Eq\. \(2\.1\)/);
+  assert.equal(y.solution_tex, "Subquestion 2.3 reuses Fig. 3 and question 2.1.");
+  assert.match(z.statement_tex, /\\figcaption\{Abbildung 4: Aufbau\.\}/);
+  assert.match(z.statement_tex, /Siehe Abbildung 4\. \\subq\{3\.2\}\{b\}\{3\} Teilaufgaben 3\.1 und 3\.2, Gleichung \(1\.2\)\./);
+  assert.equal(z.solution_tex, "Aus Teilaufgabe 3.2 und Abb. 4.");
+  assert.equal(w.statement_tex, String.raw`\subq{4.1}{a}{3} On the topology of Figure 1, compute the delay.`, "figure non dessinée ici : renvoi intact");
+  assert.equal(w.solution_tex, "Figure 1.");
+  // Exercice qui pose la topologie à numéro fixe (\examtopo, « Figure 1 ») : ce numéro reste le sien.
+  const topo = { statement_tex: String.raw`\examtopo \figcaption{Figure 1: Topology.} \subq{1.1}{a}{3} On Figure 1.`, solution_tex: "Figure 1." };
+  const [t0, t1] = numberExamQuestions([topo, withFigure(1, ["1.1"])]);
+  assert.equal(t0, topo);
+  assert.match(t1.statement_tex, /Figure 2: Montage/, "la figure suivante saute le numéro réservé");
+});
+
+test("enregistrement d'un examen : les figures suivent la place finale de chaque exercice, en base", async () => {
+  const { runWithCourse } = await import("../db/client");
+  const { persistExam } = await import("../lib/exam");
+  const { q } = await import("../db/q");
+  await runWithCourse("ml", async () => {
+    const mk = (concept: string) => ({ category: "Exercise", concept, points: 10, ...withFigure(1, ["1.1"]) });
+    const r = await persistExam({ title: "Figures", questions: [mk("A"), mk("B"), mk("C")] } as never);
+    const rows = await q.all<{ statement_html: string }>(`SELECT statement_html FROM exam_questions WHERE exam_id = ? ORDER BY id`, r.id);
+    assert.deepEqual(rows.map((x) => /\\figcaption\{Figure (\d+)/.exec(x.statement_html)?.[1]), ["1", "2", "3"]);
+  });
+});

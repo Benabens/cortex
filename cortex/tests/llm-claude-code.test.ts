@@ -56,6 +56,9 @@ test("provider claude-code : args CLI exacts + addDirs + usage + strip des clés
       "--output-format", "json",
       "--allowedTools", "Read",
       "--model", "opus",
+      // S-3 (relecture des menaces du 27/12/2026) : hors banc aussi, ni les serveurs MCP de
+      // l'utilisateur (dont le MCP cortex), ni ses commandes, ni session écrite sur le disque.
+      "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
       "--add-dir", "/tmp/dirA",
       "--add-dir", "/tmp/dirB",
     ]);
@@ -129,8 +132,9 @@ test("provider claude-code en mode banc (CORTEX_CLAUDE_CODE_LEAN=1) : harnais mi
       "--output-format", "json",
       "--allowedTools", "Read",
       "--model", "opus",
+      "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
       "--tools", "Read",
-      "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
+      "--safe-mode",
       "--system-prompt", "Contexte du cours",
       "--effort", "medium",
       "--add-dir", "/tmp/dirA",

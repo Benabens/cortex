@@ -19,7 +19,7 @@ export type NextUpTopic = {
   examWeight: number;
   status: TopicView["status"];
   mastery: number | null;
-  /** « Tombé N fois » : occurrences indexées si le cours en a, sinon le compte de l'analyse. */
+  /** « Tombé N fois » : épreuves où la notion tombe (`timesFallen`). */
   count: number;
   /** Chapitre du plan du prof où la notion est traitée (null = non rattachée, ou plan non dérivé). */
   chapter: { lectureNo: number | null; title: string } | null;
@@ -42,6 +42,15 @@ export function rankTopics<T extends Ranked>(topics: T[], now: number = Date.now
     .map((x) => x.t);
 }
 
+/**
+ * « Tombé N fois » d'une notion, la règle unique (Accueil, get_study_plan) : le nombre d'épreuves où elle tombe
+ * dès que l'index a des épreuves ; sinon l'ancien compte (exercices indexés, ou compte de l'analyse résumée).
+ */
+export function timesFallen(t: { examsFallen?: number | null; occurrences?: number; examCount: number }): number {
+  if (t.examsFallen != null) return t.examsFallen;
+  return (t.occurrences ?? 0) > 0 ? t.occurrences! : t.examCount;
+}
+
 /** Une notion du programme, réduite à ce que l'Accueil affiche. */
 export function toNextUp(t: TopicView, chapters: ProgramOverview["chapters"]): NextUpTopic {
   const ch = t.chapterId == null ? undefined : chapters.find((c) => c.id === t.chapterId);
@@ -52,7 +61,7 @@ export function toNextUp(t: TopicView, chapters: ProgramOverview["chapters"]): N
     examWeight: t.examWeight,
     status: t.status,
     mastery: t.mastery,
-    count: (t.occurrences ?? 0) > 0 ? t.occurrences! : t.examCount,
+    count: timesFallen(t),
     chapter: ch ? { lectureNo: ch.lectureNo, title: ch.title } : null,
   };
 }

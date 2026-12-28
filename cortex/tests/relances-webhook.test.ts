@@ -101,7 +101,16 @@ test("retrouvé par l'étiquette quand l'identifiant manque (nouvel essai idempo
   assert.equal((await readSend(key))?.deliveredAt, NOW - 60_000);
 });
 
-test("plaintes à 0,1 % : rien ; au-delà : interrupteur coupé, trace et alerte, une seule fois", async () => {
+test("verdict des plaintes : une seule prévient, deux coupent au-delà de 0,1 %", async () => {
+  const { complaintVerdict } = await import("../lib/relances/rules");
+  assert.equal(complaintVerdict(0, 0), "ok");
+  assert.equal(complaintVerdict(4, 1), "notice", "petit volume : une plainte ne coupe plus");
+  assert.equal(complaintVerdict(4, 2), "cut");
+  assert.equal(complaintVerdict(2000, 2), "ok", "0,1 % pile : pas au-delà");
+  assert.equal(complaintVerdict(2000, 3), "cut");
+});
+
+test("première plainte : alerte sans coupure ; seconde au-delà de 0,1 % : interrupteur coupé, trace et alerte, une seule fois", async () => {
   const { resendWebhookEndpoint } = await import("../lib/relances/webhook");
   const { readSettings, readPrefs } = await import("../lib/relances/store");
   const { authAll, authTx } = await import("../db/auth-store");
@@ -114,16 +123,20 @@ test("plaintes à 0,1 % : rien ; au-delà : interrupteur coupé, trace et alerte
   });
   assert.equal((await resendWebhookEndpoint(signed(event("email.complained", "re_w1")), deps)).status, 200);
   assert.equal((await readPrefs()).get("w1")?.complainedAt, NOW - 60_000, "la plainte est gardée et vaut un rejet");
-  assert.equal((await readSettings()).enabled, true, "0,1 % pile : pas au-delà");
-  assert.equal(alerts.length, 0);
+  assert.equal((await readSettings()).enabled, true, "première plainte : pas de coupure");
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /première plainte/);
+  // Le même retour rejoué : pas de seconde alerte.
+  await resendWebhookEndpoint(signed(event("email.complained", "re_w1")), deps);
+  assert.equal(alerts.length, 1);
   // Une seconde plainte : 2 / 1 000 = 0,2 %.
   await resendWebhookEndpoint(signed(event("email.complained", "re_w2")), deps);
   assert.equal((await readSettings()).enabled, false);
-  assert.equal(alerts.length, 1);
-  assert.match(alerts[0], /plaintes/i);
+  assert.equal(alerts.length, 2);
+  assert.match(alerts[1], /Relances coupées/);
   const audit = await authAll<{ actor_id: string; detail_json: string }>(`SELECT actor_id, detail_json FROM admin_audit WHERE action = 'relances_settings' ORDER BY id DESC LIMIT 1`);
   assert.equal(audit[0].actor_id, "system:plaintes");
   // Une plainte de plus, interrupteur déjà coupé : pas de seconde alerte.
   await resendWebhookEndpoint(signed(event("email.complained", "re_w3")), deps);
-  assert.equal(alerts.length, 1);
+  assert.equal(alerts.length, 2);
 });

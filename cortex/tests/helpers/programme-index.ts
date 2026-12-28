@@ -166,13 +166,14 @@ const BASELINE_CALLS = 38;
 /**
  * Le faux modèle répond par HTTP ; la CLI « claude » factice (fournisseur claude-code, celui de la
  * prod : l'indexation lit les pages rendues par fichier, ce que le fournisseur HTTP refuse) lui
- * transmet le prompt et rend sa réponse au format de `claude -p --output-format json`.
+ * transmet le prompt et rend sa réponse au format de `claude -p --output-format json`. `respond` : un
+ * autre faux modèle (corpus d'un autre test), celui de ce fichier par défaut.
  */
-export async function startFakeClaude(dir: string): Promise<{ close: () => void }> {
+export async function startFakeClaude(dir: string, respond: (prompt: string) => string = answer): Promise<{ close: () => void }> {
   const server = http.createServer((req, res) => {
     let prompt = "";
     req.on("data", (c) => { prompt += c; });
-    req.on("end", () => { res.setHeader("content-type", "text/plain"); res.end(answer(prompt)); });
+    req.on("end", () => { res.setHeader("content-type", "text/plain"); res.end(respond(prompt)); });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const cli = path.join(dir, "fake-claude.mjs");

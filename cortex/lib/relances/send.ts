@@ -35,6 +35,8 @@ export type OutgoingMail = {
   tags: Array<{ name: string; value: string }>;
   /** Les mails disent « réponds-moi » : RELANCES_REPLY_TO (sinon l'expéditeur reçoit les réponses). */
   replyTo?: string;
+  /** Expéditeur des relances (RELANCES_FROM), sinon AUTH_EMAIL_FROM. */
+  from?: string;
 };
 export type Transport = (m: OutgoingMail) => Promise<EmailOutcome>;
 
@@ -113,6 +115,7 @@ function compose(d: Decision, to: Recipient, idem: string, now: number, env: Env
     // (scanner de lien) n'y désinscrit pas, il mène à la page de confirmation.
     headers: unsub ? { "List-Unsubscribe": `<${origin}/api/relances/desinscription?t=${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {},
     tags: [{ name: "relance", value: idem }],
+    ...(env.RELANCES_FROM?.trim() ? { from: env.RELANCES_FROM.trim() } : {}),
     ...(env.RELANCES_REPLY_TO?.trim() ? { replyTo: env.RELANCES_REPLY_TO.trim() } : {}),
   } };
 }

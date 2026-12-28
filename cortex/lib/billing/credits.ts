@@ -111,6 +111,23 @@ let _unitChecked = false;
  */
 export const DELTA_CENTI = `CASE WHEN unit = 'centi' THEN delta ELSE delta * ${CENTI} END`;
 
+/** Ligne de débit d'une réservation de génération ou d'aide (reserve.ts) : la seule qui porte la preuve de paiement. */
+export const GENERATION_DEBIT_SQL = `reason LIKE 'génération %'`;
+
+/**
+ * Preuve d'une aide COMPRISE dans l'abonnement (D9, lib/billing/reserve) : une ligne de débit qui ne
+ * déplace aucun crédit (ni acheté, ni abonnement, ni pass). Seule ligne de génération écrite ainsi.
+ * Elle autorise l'appel au modèle (lib/llm/authorization) et porte le plafond d'une aide payante
+ * (usage.ts reservationCapUsd) ; elle ne change aucun solde, ne se rembourse pas et ne s'affiche pas
+ * dans l'historique du compte.
+ */
+export const INCLUDED_AID_PROOF_SQL = `(${GENERATION_DEBIT_SQL} AND ${DELTA_CENTI} = 0 AND coalesce(sub_amount, 0) = 0 AND coalesce(pass_amount, 0) = 0)`;
+
+/** Même règle qu'INCLUDED_AID_PROOF_SQL, sur une ligne de débit déjà lue (`delta` en centièmes, DELTA_CENTI). */
+export function nothingDebited(row: { delta: number | string; sub_amount?: number | string | null; pass_amount?: number | string | null }): boolean {
+  return Number(row.delta) === 0 && !(Number(row.sub_amount ?? 0) > 0) && !(Number(row.pass_amount ?? 0) > 0);
+}
+
 /**
  * Convertit en centièmes les lignes encore en crédits entiers (`unit IS NULL`).
  * PAR LIGNE et idempotent : deux instances qui démarrent ensemble ne
@@ -529,10 +546,12 @@ export async function refundGeneration(
     if (await authGet<{ id: number }>(`SELECT id FROM credit_transactions WHERE ref = ?`, marker)) return 0;
     const { reservationSpendUsd } = await import("./usage");
     const offered = opts.afterSpend === true || (await reservationSpendUsd(ref)) > 0;
-    const debited = await authGet<{ delta: number; user_id: string; sub_amount: number | null; created_at: string }>(
-      `SELECT ${DELTA_CENTI} AS delta, user_id, sub_amount, created_at FROM credit_transactions WHERE ref = ?`, ref,
+    const debited = await authGet<{ delta: number; user_id: string; sub_amount: number | null; pass_amount: number | null; created_at: string }>(
+      `SELECT ${DELTA_CENTI} AS delta, user_id, sub_amount, pass_amount, created_at FROM credit_transactions WHERE ref = ?`, ref,
     );
     if (!debited) return 0;             // jamais débité → rien à rendre
+    // Preuve d'une aide comprise (INCLUDED_AID_PROOF_SQL) : rien n'a été pris, rien à rendre — et aucun marqueur écrit.
+    if (nothingDebited(debited)) return 0;
     const u = debited.user_id || userId;
     const purchasedDebit = Math.max(0, -Number(debited.delta));
     const subDebit = Math.max(0, Number(debited.sub_amount ?? 0));
@@ -604,7 +623,7 @@ export async function ledgerBalanceCenti(userId: string): Promise<number> {
 
 export async function listTransactions(userId = currentUser(), limit = 50) {
   return authAll<{ delta: number; reason: string; ref: string | null; sub_amount: number; pass_amount: number; created_at: string }>(
-    `SELECT ${DELTA_CENTI} AS delta, reason, ref, sub_amount, pass_amount, created_at FROM credit_transactions WHERE user_id = ? ORDER BY id DESC LIMIT ?`,
+    `SELECT ${DELTA_CENTI} AS delta, reason, ref, sub_amount, pass_amount, created_at FROM credit_transactions WHERE user_id = ? AND NOT ${INCLUDED_AID_PROOF_SQL} ORDER BY id DESC LIMIT ?`,
     userId, limit,
   );
 }

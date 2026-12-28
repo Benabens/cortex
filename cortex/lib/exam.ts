@@ -10,7 +10,7 @@ import { generationShortfallCause, type ShortfallCause } from "@/lib/shortfall-c
 import { search } from "@/lib/search";
 import { difficultyBlockForExam } from "@/lib/difficulty";
 import { buildExamArtifact, buildExerciseArtifact, examOrder } from "@/lib/exam-latex";
-import { numberSubquestions } from "@/lib/subq-numbers";
+import { numberExamQuestions } from "@/lib/subq-numbers";
 import { examBudgetFor } from "@/lib/exam-format";
 import { dueConcepts, markTested } from "@/lib/schedule";
 import { loadJobCheckpoint, saveJobCheckpoint } from "@/lib/jobs";
@@ -393,7 +393,7 @@ export async function persistExam(given: ExamSpec, report?: VerifyReport, counts
   // leur place : \subq{N.k}, quoi qu'ait écrit le modèle (lib/subq-numbers). `order[pos]` garde
   // l'indice d'origine, celui du rapport de vérification.
   const order = examOrder(given.questions);
-  const spec: ExamSpec = { ...given, questions: order.map((i, pos) => numberSubquestions(given.questions[i], pos + 1)) };
+  const spec: ExamSpec = { ...given, questions: numberExamQuestions(order.map((i) => given.questions[i])) };
 
   const weaknessIds = (await q.all<{ id: number }>(`SELECT id FROM weaknesses`)).map((r) => r.id);
   // L'examen, ses exercices et la marque « livré » du job, ensemble : une reprise ne l'enregistre pas deux fois.
@@ -621,7 +621,7 @@ export async function generateTargetedExercise(
 
 export async function persistExercise(given: ExamQuestion, report?: VerifyReport, sourceTag?: string): Promise<{ id: number; url: string; texError?: string }> {
   await ensureExamCols();
-  const question = numberSubquestions(given, 1);
+  const [question] = numberExamQuestions([given]);
   const written = await q.tx(async () => {
     const id = await q.insert(`INSERT INTO exams (format_template, status) VALUES ('exercise','ready')`);
     const r = report?.results?.[0];
@@ -790,6 +790,40 @@ async function generateSlots(ctx: Ctx, slots: Slot[]): Promise<{ qs: (ExamQuesti
 }
 
 /**
+ * « Mets l'accent sur… » (focus générique) — force 1-2 slots à porter sur le thème choisi
+ * SANS monopoliser (le reste du blueprint est préservé). Catégorie/barème gardés ; on remplace par
+ * un objet NEUF (les slots peuvent être partagés par référence) et on efface archetypeId pour que
+ * pickArchetype rechoisisse selon le thème.
+ * CS-202 (architecte) : le slot ciblé prend le thème pour brief, l'architecte rechoisit l'archétype.
+ * Ailleurs, le focus est un ACCENT THÉMATIQUE : il remplace le thème du slot, jamais sa construction
+ * (un focus « QCM de 20 questions » ne transforme pas un exercice en 20 sous-questions), et il ne
+ * prend jamais tout l'examen dès qu'il y a plus de deux sujets.
+ */
+export function focusSlots(given: Slot[], focus: string, opts: { architect: boolean }): { slots: Slot[]; targeted: number } {
+  // Focus qui nomme plusieurs chapitres, déjà servis un par sujet par le blueprint (Slot.focusBlock) :
+  // le remplacer sur 1-2 sujets effacerait un chapitre nommé (PHYS-114, job 23 : le magnétisme).
+  // Le reste de la demande (niveau, angle) accompagne chaque sujet qui couvre un bloc nommé.
+  const served = given.filter((s) => s.focusBlock).length;
+  if (served) {
+    const request = (s: Slot) => ` Demande de l'étudiant pour l'examen : « ${focus} » (ce sujet en couvre le bloc « ${s.focusBlock} » ; jamais une forme ni un nombre de questions).`;
+    return { slots: given.map((s) => (s.focusBlock && s.focusBlock !== focus ? { ...s, brief: s.brief + request(s) } : s)), targeted: served };
+  }
+  const slots = given.slice();
+  const architect = opts.architect;
+  const nFocus = architect ? Math.min(2, slots.length) : slots.length <= 2 ? 1 : 2;
+  const accent = `THÈME : « ${focus} » (accent demandé par l'étudiant : un thème, jamais une forme ni un nombre de questions).`;
+  for (let i = 0; i < nFocus; i++) {
+    const j = slots.length - 1 - i;
+    const brief = architect
+      ? focus
+      : /THÈME : « [^»]*»[^.]*\./.test(slots[j].brief) ? slots[j].brief.replace(/THÈME : « [^»]*»[^.]*\./, accent) : `${slots[j].brief} ${accent}`;
+    // Le passage du sujet remplacé part avec lui.
+    slots[j] = { ...(slots[j] as any), brief, archetypeId: undefined, matter: undefined };
+  }
+  return { slots, targeted: nFocus };
+}
+
+/**
  * GÉNÉRATION EN LOTS : 2 lots de 3 exos en parallèle (timeouts courts),
  * checkpoint disque par lot (résumable : un lot déjà réussi n'est pas rebrûlé),
  * puis vérif à l'aveugle + durcissement (garde-6), puis compilation PDF.
@@ -807,10 +841,12 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
   // Blueprint : slots pilotés par les archétypes du cours × poids × faiblesses (repli : slots du profil).
   const p = profile();
   let slots: Slot[];
+  // Nombre et focus demandés : un cours adaptatif en tire un sujet par chapitre (lib/coverage) ; les autres les ignorent.
+  const request = { count: opts.count, focus: (opts.focus ?? "").trim() || undefined };
   try {
-    slots = await p.buildBlueprint();
+    slots = await p.buildBlueprint(request);
   } catch {
-    slots = await p.examSlots();
+    slots = await p.examSlots(request);
   }
   // composeur (CS-202 calcul/trace) : l'utilisateur peut choisir le NOMBRE d'exercices. Défaut (count absent)
   // = longueur du blueprint → comportement HISTORIQUE inchangé (régression byte-identique). count>0
@@ -827,28 +863,11 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
     const pts = exercisePoints(slots.map((s) => s.points), blueprintTotal, await annaleExercisePoints());
     slots = slots.map((s, i) => ({ ...s, points: pts[i] }));
   }
-  // « Mets l'accent sur… » (focus générique) — force 1-2 slots à porter sur le thème choisi
-  // SANS monopoliser (le reste du blueprint est préservé). Catégorie/barème gardés ; on remplace par
-  // un objet NEUF (les slots peuvent être partagés par référence) et on efface archetypeId pour que
-  // pickArchetype rechoisisse selon le thème.
   const focus = (opts.focus ?? "").trim();
   if (focus && slots.length) {
-    // CS-202 (architecte) : le slot ciblé prend le thème pour brief, l'architecte rechoisit l'archétype.
-    // Ailleurs, le focus est un ACCENT THÉMATIQUE : il remplace le thème du slot, jamais sa construction
-    // (un focus « QCM de 20 questions » ne transforme pas un exercice en 20 sous-questions), et il ne
-    // prend jamais tout l'examen dès qu'il y a plus de deux sujets.
-    const architect = currentCourse() === DEFAULT_COURSE;
-    const nFocus = architect ? Math.min(2, slots.length) : slots.length <= 2 ? 1 : 2;
-    const accent = `THÈME : « ${focus} » (accent demandé par l'étudiant : un thème, jamais une forme ni un nombre de questions).`;
-    for (let i = 0; i < nFocus; i++) {
-      const j = slots.length - 1 - i;
-      const brief = architect
-        ? focus
-        : /THÈME : « [^»]*»[^.]*\./.test(slots[j].brief) ? slots[j].brief.replace(/THÈME : « [^»]*»[^.]*\./, accent) : `${slots[j].brief} ${accent}`;
-      // Le passage du sujet remplacé part avec lui.
-      slots[j] = { ...(slots[j] as any), brief, archetypeId: undefined, matter: undefined };
-    }
-    step(`Accent demandé : « ${focus} », ${nFocus} exercice(s) ciblé(s)`, 5);
+    const f = focusSlots(slots, focus, { architect: currentCourse() === DEFAULT_COURSE });
+    slots = f.slots;
+    step(`Accent demandé : « ${focus} », ${f.targeted} exercice(s) ciblé(s)`, 5);
   }
   // (stub de test : vérifier des questions factices n'a aucun sens et appellerait le vrai LLM)
   const doVerify = opts.verify !== false && !process.env.CORTEX_TEST_STUB_BATCH;

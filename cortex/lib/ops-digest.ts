@@ -7,7 +7,8 @@ import { RULE_LABELS, RULES, watchedRules, type AlertSettings, type RuleKey, typ
 import { failureCheck, FINISHED, isStuck } from "@/lib/admin/job-rules";
 import { counted } from "@/lib/admin/present";
 import { DELTA_CENTI, REFUND_LINE_SQL, refundMarkerOf } from "@/lib/billing/credits";
-import { GENERATION_DEBIT_SQL, reservationCapUsd } from "@/lib/billing/usage";
+import { reservationCapUsd } from "@/lib/billing/usage";
+import { GENERATION_DEBIT_SQL } from "@/lib/billing/credits";
 import { claimOnce, forgetClaims, releaseClaim, settleClaim } from "@/lib/claim-once";
 import { ensureCoursesLoaded, listCourses } from "@/lib/courses";
 import { JOB_TYPES } from "@/lib/jobs";

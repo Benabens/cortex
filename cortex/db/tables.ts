@@ -439,6 +439,31 @@ export const TABLES: TableSpec[] = [
       // (libellé générique, null si aucune). Additif ; rattrapé en lazy sur les index existants.
       { name: "mold", type: "text" },
       { name: "figure_kind", type: "text" },
+      // ÉPREUVE de l'exercice (exam_sessions.session_key) : versions et corrigé d'un même examen = une épreuve.
+      // Additif ; null sur un index d'avant (l'épreuve se déduit alors du titre et de l'année).
+      { name: "session_key", type: "text" },
+      // Exercices repris à l'identique d'une épreuve à l'autre (même numéro = même exercice), null sinon.
+      { name: "repeat_group", type: "int" },
+    ],
+  },
+  {
+    // ÉPREUVES d'un cours (lib/exam-sessions) : une ligne par session d'examen indexée, avec ce que sa
+    // page de garde dit (date, enseignants, lus par l'indexation, sinon par le code) et les fichiers qui
+    // la portent (versions, corrigés). Reconstruite à chaque indexation (lib/exam-index).
+    name: "exam_sessions",
+    cols: [
+      { name: "id", type: "int", pk: true, ai: true },
+      { name: "session_key", type: "text", nn: true, unique: true },
+      { name: "title", type: "text", nn: true },
+      { name: "kind", type: "text", nn: true },
+      { name: "mock", type: "int", nn: true, def: 0 },
+      { name: "exam_year", type: "int" },
+      { name: "exam_date", type: "text" },
+      { name: "teachers", type: "text" },
+      { name: "versions", type: "text" },
+      { name: "solutions", type: "text" },
+      { name: "rep_path", type: "text" },
+      { name: "created_at", type: "text", def: now },
     ],
   },
   {

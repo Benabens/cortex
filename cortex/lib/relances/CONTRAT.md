@@ -78,7 +78,7 @@ Ordre d'un envoi : `planAll` → journal des décisions finales → si `canSend`
 refus net : `releaseSend` ; issue inconnue : la réclamation reste (reprise après 15 min, même clé).
 Ajouts au store : `readSend(key, by)`, `noteClickPath()`, et `recordDecision` ne réécrit plus une
 décision inchangée (même statut, même raison) : sa date reste celle de la première fois.
-Variables : `RELANCES_ENABLED`, `RESEND_WEBHOOK_SECRET`, `RELANCES_REPLY_TO` (`.env.example`).
+Variables : `RELANCES_ENABLED`, `RESEND_WEBHOOK_SECRET`, `RELANCES_FROM`, `RELANCES_REPLY_TO` (`.env.example`).
 Points faibles dans les mails (`{{weak}}`) : `MailInput.weak` existe, la tâche ne le remplit pas encore
 (base par cours, contexte de tenant) ; sans eux, la phrase qui les cite disparaît.
 
@@ -118,7 +118,7 @@ clients compris).
   passe à « parti » (limites, journal) ; plus aucune reprise 20 h après le premier essai
   (`UNCERTAIN_RESEND_MAX_MS`, colonne additive `relance_sends.first_claimed_at`), la clé d'idempotence de
   Resend ne valant que 24 h.
-- `COMPLAINT_RATE_MAX` vit dans `rules.ts` : le webhook (coupure) et la console (alerte) lisent la même valeur.
+- `complaintVerdict` vit dans `rules.ts` : le webhook (alerte à la première plainte, coupure à partir de deux au-delà de 0,1 %) et la console lisent le même verdict.
 - **Pause générale** (consigne du 27/12, prototype + règle dure 2) : `saveSettings` ouvre une ligne
   `relance_pauses` quand l'interrupteur se coupe et la ferme quand il se rallume (`readPauses()`).
   `PlanInput.pauses` : un conseil, une offre ou un rappel **en attente à un moment d'une pause** (devenu dû

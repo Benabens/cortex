@@ -1,10 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { authGet } from "@/db/auth-store";
 import { currentUser } from "@/db/context";
-import { billingEnabled } from "@/lib/billing/credits";
+import { GENERATION_DEBIT_SQL, billingEnabled } from "@/lib/billing/credits";
 import { isOwner } from "@/lib/billing/owner";
 import { currentJob } from "@/lib/billing/usage-context";
-import { GENERATION_DEBIT_SQL } from "@/lib/billing/usage";
 import { FREE_TOOL_USER } from "@/lib/exam-topics/config";
 import { LlmError } from "./types";
 

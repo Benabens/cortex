@@ -10,7 +10,11 @@ import type { Archetype } from "@/lib/archetypes";
  * (pas de \examtopo réseau ni d'inode OS forcés ; archétypes & figures de la matière).
  */
 /** `matter` : le passage du sujet, sur un cours jamais préparé (lib/course-extracts). */
-export type Slot = { category: string; points: number; brief: string; mold?: string | null; matter?: { src: string; text: string } };
+/** `focusBlock` : le chapitre nommé par le focus de l'étudiant que ce sujet couvre déjà (lib/coverage focusChapters). */
+export type Slot = { category: string; points: number; brief: string; mold?: string | null; matter?: { src: string; text: string }; focusBlock?: string };
+
+/** Ce que le job demande au blueprint : nombre de sujets et focus de l'étudiant (ignorés par les profils figés). */
+export type BlueprintRequest = { count?: number; focus?: string };
 
 export type CourseProfile = {
   /** Bloc de contraintes dures en tête du prompt. */
@@ -26,9 +30,9 @@ export type CourseProfile = {
   /** Archétypes de questions de la matière. */
   archetypes: Archetype[];
   /** Slots de repli (si le blueprint échoue). */
-  examSlots(): Promise<Slot[]>;
-  /** Blueprint : 6 slots pondérés (faiblesses × poids). */
-  buildBlueprint(): Promise<Slot[]>;
+  examSlots(req?: BlueprintRequest): Promise<Slot[]>;
+  /** Blueprint : slots pondérés (6 pour un profil figé, faiblesses × poids) ; un cours adaptatif suit le nombre et le focus demandés. */
+  buildBlueprint(req?: BlueprintRequest): Promise<Slot[]>;
   /** Intro + structure du prompt complet (lignes). */
   promptIntroFull(): string[];
   /** Intro du prompt par lots (lignes). */

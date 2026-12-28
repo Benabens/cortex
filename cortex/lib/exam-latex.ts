@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assertTexSafe } from "@/lib/tex-guard";
+import { assertTexSafe, findTexHazards, TexHazardError } from "@/lib/tex-guard";
 import { TEX_SYMBOLS, texMathSymbols } from "@/lib/tex-symbols";
 import { currentCourse } from "@/db/client";
 import { DEFAULT_COURSE } from "@/lib/courses";
@@ -159,11 +159,29 @@ export async function renderExamTex(spec: ExamSpec, dateLabel: string, includeSo
 }
 
 // ---------------- Compilation ----------------
+/** Variables que le compilateur garde du serveur : binaires TeX, cache tectonic, polices, locale. */
+const TEX_ENV_KEYS = new Set(["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "SOURCE_DATE_EPOCH"]);
+const TEX_ENV_PREFIXES = ["TECTONIC_", "TEXMF", "FONTCONFIG_"];
+
+/**
+ * Environnement du compilateur LaTeX : la liste ci-dessus seulement, rien d'autre du serveur (clés
+ * d'API, jetons, URL de base). Le source compilé porte du texte du modèle ; si une primitive passait
+ * la garde, elle ne trouverait aucun secret à lire (relecture des menaces du 27/12/2026, S-5).
+ * HOME reste celui du serveur : le cache de bundles de tectonic y vit (compilation hors ligne).
+ */
+export function texEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = {} as NodeJS.ProcessEnv; // les types de Next exigent NODE_ENV : absent ici, exprès
+  for (const [k, v] of Object.entries(from)) {
+    if (v !== undefined && (TEX_ENV_KEYS.has(k) || TEX_ENV_PREFIXES.some((p) => k.startsWith(p)))) env[k] = v;
+  }
+  return env;
+}
+
 function spawnP(bin: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number | null; err: string }> {
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawn(bin, args, { cwd });
+      child = spawn(bin, args, { cwd, env: texEnv() });
     } catch (e: any) {
       return reject(Object.assign(new Error(String(e?.message ?? e)), { enoent: e?.code === "ENOENT" }));
     }
@@ -192,11 +210,14 @@ function texCandidates(): { bin: string; kind: "tectonic" | "pdflatex" }[] {
 export function texAvailable(): boolean {
   for (const { bin } of texCandidates()) {
     if (bin.includes("/")) { try { if (fs.existsSync(bin)) return true; } catch {} }
-    else {
-      for (const d of (process.env.PATH ?? "").split(path.delimiter)) {
-        try { if (d && fs.existsSync(path.join(d, bin))) return true; } catch {}
-      }
-    }
+    else if (texAvailableOnPath(bin)) return true;
+  }
+  return false;
+}
+
+function texAvailableOnPath(bin: string): boolean {
+  for (const d of (process.env.PATH ?? "").split(path.delimiter)) {
+    try { if (d && fs.existsSync(path.join(d, bin))) return true; } catch {}
   }
   return false;
 }
@@ -208,7 +229,7 @@ export function tectonicSupportsUntrusted(bin: string): boolean {
   if (known !== undefined) return known;
   let ok = false;
   try {
-    const r = spawnSync(bin, ["--help"], { encoding: "utf8", timeout: 10_000 });
+    const r = spawnSync(bin, ["--help"], { encoding: "utf8", timeout: 10_000, env: texEnv() });
     ok = /--untrusted/.test(`${r.stdout ?? ""}${r.stderr ?? ""}`);
   } catch { ok = false; }
   _untrusted.set(bin, ok);
@@ -218,7 +239,9 @@ export function tectonicSupportsUntrusted(bin: string): boolean {
 /**
  * Arguments de tectonic. `--untrusted` désactive les fonctions connues comme
  * dangereuses (shell-escape) — le source a déjà passé lib/tex-guard, ceci est
- * la seconde barrière. Sans support (vieille version), on compile sans.
+ * la seconde barrière. Un tectonic qui ne le connaît pas (vieille version) n'est
+ * jamais lancé sur un source (compileOnce passe au moteur suivant) ; le cas
+ * `untrustedSupported: false` ne sert plus qu'au diagnostic des tests.
  */
 export function tectonicArgs(tex: string, opts: { untrustedSupported: boolean }): string[] {
   return [...(opts.untrustedSupported ? ["--untrusted"] : []), "--chatter", "minimal", "--keep-logs", tex];
@@ -452,6 +475,17 @@ export async function compileExamPdf(base: string): Promise<string> {
       // est signalée dans la macro qui l'emploie) : la ligne fautive ne les désigne pas.
       const fixed = atLine ?? (src ? repairTextttPercents(src) ?? repairCancelPackage(src) : null);
       if (!fixed) throw publicCompileError(base, e as Error & { detail?: string }, line);
+      // La garde ne lisait que le premier état du fichier (S-4) : une réparation retire du texte et
+      // peut recoller deux morceaux (« \in\nombre{}put » → « \input »). Tout motif dangereux qu'elle
+      // ajoute fait refuser le source, avant toute réécriture ou compilation. (Delta plutôt
+      // qu'assertTexSafe : les appelants de prod ont gardé le source d'origine, donc delta = garde
+      // complète ; les sources de test et de scripts, non gardés, gardent leurs réparations.)
+      const before = new Set(findTexHazards(src!));
+      const added = findTexHazards(fixed).filter((h) => !before.has(h));
+      if (added.length) {
+        console.error(`[latex] ${base}.tex : réparation refusée, elle ajoutait ${added.join(", ")}`);
+        throw new TexHazardError(added);
+      }
       fs.writeFileSync(texAbs, fixed);
     }
   }
@@ -508,13 +542,23 @@ async function compileOnce(base: string): Promise<string> {
       const forEngine = src === null ? null : kind === "tectonic" ? withUnicodeFonts(src) : withoutUnicodeFonts(src);
       if (forEngine !== null && forEngine !== src) fs.writeFileSync(texAbs, forEngine);
       if (kind === "tectonic") {
-        const r = await spawnP(bin, tectonicArgs(tex, { untrustedSupported: tectonicSupportsUntrusted(bin) }), examsDir(), 240_000);
+        if (!tectonicSupportsUntrusted(bin)) {
+          // Refus plutôt que compilation sans seconde barrière (S-5) : un binaire absent répond
+          // aussi « non » à la sonde, d'où le message seulement s'il existe.
+          if (bin.includes("/") ? fs.existsSync(bin) : texAvailableOnPath(bin)) {
+            lastErr = `${bin} ne connaît pas --untrusted (version trop ancienne) : compilation refusée, mets tectonic à jour.`;
+            console.error(`[latex] ${lastErr}`);
+          }
+          continue;
+        }
+        const r = await spawnP(bin, tectonicArgs(tex, { untrustedSupported: true }), examsDir(), 240_000);
         if (r.code === 0 && fs.existsSync(pdfAbs)) return pdf;
         raw = r.err ?? "";
         detail = tailLog(base) || r.err || `tectonic code ${r.code}`;
       } else {
         // pdflatex : 2 passes (header/page refs)
-        const a = ["-interaction=nonstopmode", "-halt-on-error", tex];
+        // -no-shell-escape explicite : ne dépend pas du texmf.cnf de la machine (S-5).
+        const a = ["-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", tex];
         const r1 = await spawnP(bin, a, examsDir(), 120_000);
         if (r1.code === 0) await spawnP(bin, a, examsDir(), 120_000);
         if (fs.existsSync(pdfAbs) && r1.code === 0) return pdf;

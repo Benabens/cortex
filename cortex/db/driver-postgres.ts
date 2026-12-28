@@ -316,7 +316,7 @@ function rawExec(schema: string): TenantExec {
  */
 const SEED_CONTENT_TABLES = [
   "sources", "items", "vocab", "exam_refs", "exam_labels", "topics", "plan_chapters", "program_supports",
-  "bank_questions", "revision_plan", "format_profile", "exam_dna", "exam_exercises", "course_facts",
+  "bank_questions", "revision_plan", "format_profile", "exam_dna", "exam_exercises", "exam_sessions", "course_facts",
 ];
 
 async function hydrateFromSeedTenant(ex: TenantExec, schema: string): Promise<void> {

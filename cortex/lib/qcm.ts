@@ -39,7 +39,7 @@ import { log } from "@/lib/metrics";
 import { genLightEnabled, keysConfirmedEnabled, verifyV2Enabled } from "@/lib/verif-switches";
 import { dominantCause, shortfallCauseOf, type ShortfallCause } from "@/lib/shortfall-cause";
 import { selfContainedLines } from "@/lib/self-contained";
-import { numberSubquestions } from "@/lib/subq-numbers";
+import { numberExamQuestions } from "@/lib/subq-numbers";
 import { qcmCheckpointKey, readQcmCheckpoint, withFigurePresent, type QcmBatchState, type QcmCheckpoint, type QcmCheckpointStore, type QcmMissingState, type QcmPlan, type QcmReserveState } from "@/lib/qcm-checkpoint";
 import { corpusOrderBy } from "@/lib/corpus-order";
 
@@ -3067,7 +3067,7 @@ async function runQcmExam(opts: QcmExamOptions, live: QcmLive): Promise<QcmExamR
   if (openCount > 0) logPhase("Questions ouvertes", tOpen);
 
   // Sous-questions numérotées d'après la place de l'ouverte dans sa partie (\subq{N.k}, lib/subq-numbers).
-  const openQs = [...openBySlot.entries()].sort((a, b) => a[0] - b[0]).map(([, oq], i) => numberSubquestions(oq, i + 1));
+  const openQs = numberExamQuestions([...openBySlot.entries()].sort((a, b) => a[0] - b[0]).map(([, oq]) => oq));
   // Contrôle final du total demandé : ce qui manque encore est dit ici, et remboursé par le job.
   if (all.length + openQs.length < count + openCount) {
     step(`⚠ ${all.length + openQs.length} questions sur ${count + openCount} demandées (${all.length}/${count} QCM, ${openQs.length}/${openCount} ouvertes)`, 90);

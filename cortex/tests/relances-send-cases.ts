@@ -19,7 +19,7 @@ const D = 24 * H;
 export const SEND_START = Date.UTC(2027, 0, 4, 8, 0); // lundi : première mise en marche
 export const SEND_NOW = Date.UTC(2027, 0, 5, 9, 0); // mardi, 10 h à Paris
 const iso = (t: number) => new Date(t).toISOString();
-export const SEND_ENV = { RELANCES_ENABLED: "1", AUTH_SECRET: "secret-de-test-relances", AUTH_URL: "https://app.test", RELANCES_REPLY_TO: "ben@example.test" };
+export const SEND_ENV = { RELANCES_ENABLED: "1", AUTH_SECRET: "secret-de-test-relances", AUTH_URL: "https://app.test", RELANCES_REPLY_TO: "ben@example.test", RELANCES_FROM: "Ben from Cortex <ben@example.test>" };
 
 export function sendCases(opts: { label: string; skip?: string | false }) {
   const t = (name: string, fn: () => Promise<void>) => test(`${opts.label} : ${name}`, { skip: opts.skip }, async () => { await setup(); await fn(); });
@@ -91,6 +91,7 @@ export function sendCases(opts: { label: string; skip?: string | false }) {
     assert.match(m.text, /https:\/\/app\.test\/api\/relances\/clic\?t=/);
     assert.deepEqual(m.tags, [{ name: "relance", value: idempotencyKey(key) }]);
     assert.equal(m.replyTo, "ben@example.test", "« réponds à ce mail » arrive chez Ben");
+    assert.equal(m.from, "Ben from Cortex <ben@example.test>", "l'expéditeur des relances remplace le noreply");
     const h = (await readHistory(["s-ok"])).get("s-ok") ?? [];
     assert.deepEqual(h.map((x) => [x.key, x.sentAt]), [[key, SEND_NOW]]);
     const j = await readJournal({ userId: "s-ok" });

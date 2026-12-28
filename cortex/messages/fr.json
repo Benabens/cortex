@@ -267,6 +267,7 @@
     "llm_global_spend_cap": "Limite de génération atteinte pour tout Cortex ce mois-ci. Le reste du site fonctionne normalement ; la génération rouvre le 1er du mois prochain.",
     "llm_user_spend_cap": "Plafond de génération atteint pour ce compte aujourd'hui. Réessaie demain : tes crédits n'ont pas été débités.",
     "llm_reservation_spend_cap": "Cette génération a atteint son plafond de calcul : ce qui est déjà prêt est livré, le reste de tes crédits t'est rendu.",
+    "llm_reservation_spend_cap_included": "Cette aide a atteint son plafond de calcul. Elle est comprise dans ton abonnement : rien n'a été débité.",
     "source_course_read_only": "Le contenu de ce cours est en lecture seule : seules des annales (category past_exam) peuvent y être ajoutées.",
     "source_duplicate_title": "Trop de fichiers du même nom dans ce cours : donne un autre titre.",
     "source_file_empty": "Fichier vide.",

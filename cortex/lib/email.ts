@@ -25,12 +25,13 @@ export type EmailOutcome = { ok: true; id?: string } | { ok: false; reason: stri
 
 /**
  * `headers` : en-têtes de l'e-mail (List-Unsubscribe des relances) ; `tags` : étiquettes Resend,
- * renvoyées par ses webhooks ; `replyTo` : adresse qui reçoit les réponses. `id` (succès) : l'identifiant Resend de l'e-mail, absent quand un
+ * renvoyées par ses webhooks ; `replyTo` : adresse qui reçoit les réponses ;
+ * `from` : expéditeur propre à cet envoi (relances), sinon AUTH_EMAIL_FROM. `id` (succès) : l'identifiant Resend de l'e-mail, absent quand un
  * nouvel essai idempotent reçoit un 409.
  */
 export async function sendEmail(mail: {
   to: string; subject: string; text: string; html?: string; idempotencyKey?: string;
-  headers?: Record<string, string>; tags?: Array<{ name: string; value: string }>; replyTo?: string;
+  headers?: Record<string, string>; tags?: Array<{ name: string; value: string }>; replyTo?: string; from?: string;
 }): Promise<EmailOutcome> {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { ok: false, reason: "RESEND_API_KEY absente" };
@@ -41,7 +42,7 @@ export async function sendEmail(mail: {
         authorization: `Bearer ${key}`, "content-type": "application/json",
         ...(mail.idempotencyKey ? { "idempotency-key": mail.idempotencyKey } : {}),
       },
-      body: JSON.stringify({ from: process.env.AUTH_EMAIL_FROM ?? "Cortex <onboarding@resend.dev>", to: mail.to, subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}),
+      body: JSON.stringify({ from: mail.from ?? process.env.AUTH_EMAIL_FROM ?? "Cortex <onboarding@resend.dev>", to: mail.to, subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}),
         ...(mail.headers ? { headers: mail.headers } : {}), ...(mail.tags?.length ? { tags: mail.tags } : {}),
         ...(mail.replyTo ? { reply_to: mail.replyTo } : {}),
       }),

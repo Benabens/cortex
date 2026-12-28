@@ -9,6 +9,6 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const denied = useCourseOr404(req);
   if (denied) return denied;
-  const { topics, chapters, planOk, stats } = await programOverview();
-  return NextResponse.json({ topics, chapters, planOk, stats, next: await nextTopic(), coverNext: await coverageNext() });
+  const { topics, chapters, planOk, stats, falls } = await programOverview();
+  return NextResponse.json({ topics, chapters, planOk, stats, falls, next: await nextTopic(), coverNext: await coverageNext() });
 }

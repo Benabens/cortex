@@ -7,12 +7,48 @@
  * Appliqué une fois, à l'enregistrement (lib/exam persistExam / persistExercise), sur l'énoncé ET
  * le corrigé avec la même table : le corrigé garde le lien avec ses sous-questions (contrôle de
  * complétude, lib/verify-arith). Hors `\subq{…}`, une étiquette n'est réécrite que là où elle cite
- * une sous-question (« Question 1.2 », `\textbf{1.2}`, « (1.2) », début de ligne) : un nombre du
- * texte (« 1.2 ms », une coordonnée TikZ `(0,-1.1)`) ne bouge pas.
+ * une sous-question (« Question 1.2 », « questions 1.5 et 1.6 », `\textbf{1.2}`, « (1.2) », début
+ * de ligne) : un nombre du texte (« 1.2 ms », une coordonnée TikZ `(0,-1.1)`) ne bouge pas, ni un
+ * renvoi d'équation (« éq. (1.5) », `\eqref{…}`).
+ *
+ * FIGURES (27/12/2026, PHYS-114 job 23) : chaque exercice numérotait ses figures à partir de 1,
+ * l'exercice 3 portait « Figure 1 », déjà prise par l'exercice 1. Les figures que l'exercice
+ * DESSINE (légende `\figcaption{Figure N: …}`) prennent le numéro suivant de l'examen, et ses
+ * renvois suivent. Un renvoi à une figure qu'il ne dessine pas (figure partagée de CS-202,
+ * « refer to Figure 1 ») reste tel quel : rien n'est deviné.
  */
 
 const SUBQ = /\\subq\{\s*(\d+)\s*\.\s*(\d+)\s*\}/g;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Un mot, majuscule ou minuscule à l'initiale (« Questions », « questions ») ; le reste tel quel. */
+const initialCase = (w: string) => `[${w[0].toUpperCase()}${w[0]}]${w.slice(1)}`;
+
+/**
+ * Mots qui annoncent un renvoi à une sous-question, par langue (singulier et pluriel). Une langue
+ * de plus = une ligne de plus. « Q » seulement en majuscule : « q 1.5 » peut être une charge.
+ */
+const SUBQ_WORDS = [
+  /* fr */ "sous-questions?", "questions?", "parties", "partie",
+  /* en */ "sub-?questions?", "parts?",
+  /* de */ "teilaufgaben?", "teilfragen?", "aufgaben?", "fragen?", "teile?",
+  /* it */ "sottodomand[ae]", "domand[ae]", "quesit[oi]", "part[ei]",
+  /* es */ "subpreguntas?", "preguntas?", "apartados?", "partes?",
+].map(initialCase).concat("Q").join("|");
+
+/** Mots au pluriel : eux seuls annoncent une LISTE (« questions 1.5 et 1.6 ») ; « question 1.2, 1.5 m » garde son 1.5. */
+const SUBQ_MANY = /^(?:sous-questions|questions|parties|sub-?questions|parts|teilaufgaben|teilfragen|aufgaben|fragen|teile|sottodomande|domande|quesiti|parti|subpreguntas|preguntas|apartados|partes)$/i;
+
+/** Mots d'une figure : ceux d'une légende ou d'un renvoi au singulier, et ceux qui en citent plusieurs. */
+const FIG_ONE = String.raw`figures?|figs?\.|figuras?|figuren|figur|abbildungen|abbildung|abb\.`;
+const FIG_MANY = /^(?:figures|figs\.|figuras|figuren|abbildungen)$/i;
+
+/** Liaisons d'une liste de renvois (« 1.5 et 1.6 », « 1.2, 1.3 and 1.4 », « 2.1--2.3 », « 1.5 à 1.7 »). */
+const JOIN = String.raw`(?:\s*[,;/&]\s*|\s*(?:-{1,3}|–|—)\s*|\s+(?:et|and|und|e|y|ou|or|oder|o|à|au|to|through|bis|al|a)\s+)+`;
+
+/** Mots d'un renvoi d'équation : « (1.5) » derrière eux est une équation, jamais une sous-question. */
+const EQUATION_BEFORE = String.raw`(?<!(?<!\p{L})(?:${["[ÉEée]q", "[ÉEée]qs", "eqn", "[ÉEée]quations?", "gl", "gleichung(?:en)?", "ec", "ecuaci[óo]n(?:es)?", "equazion[ei]", "formule", "formula"]
+  .map((w) => (w.startsWith("[") ? w : initialCase(w))).join("|")})\.?\s*~?\s*)`;
 
 /** Étiquettes numériques des `\subq` d'un énoncé, dans l'ordre, sans doublon (« 6.1 », « 6.2 »…). */
 function labels(statement: string): string[] {
@@ -33,20 +69,30 @@ export function subquestionMap(statement: string, n: number): Map<string, string
 function rewrite(text: string, map: Map<string, string>): string {
   if (!text || !map.size) return text;
   const alt = [...map.keys()].sort((a, b) => b.length - a.length).map(escape).join("|");
+  const one = new RegExp(String.raw`(?<![\d.])(?:${alt})(?!\d)`, "g");
   // 1) les en-têtes \subq{…} (espaces tolérés dans l'étiquette du modèle)
   let t = text.replace(SUBQ, (m, a: string, b: string) => {
     const to = map.get(`${a}.${b}`);
     return to ? String.raw`\subq{${to}}` : m;
   });
-  // 2) les citations, en une passe (une étiquette déjà réécrite n'est jamais relue)
+  // 2) les citations, en une passe (une étiquette déjà réécrite n'est jamais relue) : après un mot
+  // de renvoi, toute la liste qui suit (« questions 1.5 et 1.6 ») ; en tête de ligne ou en gras,
+  // l'étiquette seule ; entre parenthèses, sauf derrière un mot d'équation.
+  const label = String.raw`(?:${alt})(?!\d)`;
   const cite = new RegExp(
-    String.raw`(\\textbf\{\s*|\\paragraph\{\s*|\\emph\{\s*|^[ \t]*(?:\\item(?:\[[^\]]*\])?\s*|\\noindent\s*)?|\b(?:Q|[Qq]uestion|[Ss]ous-question|[Pp]artie|[Ss]ubquestion|[Pp]art)\s*\.?\s*)(${alt})(?![\d])` +
-      String.raw`|\((${alt})\)`,
-    "gm",
+    String.raw`(\b(?:${SUBQ_WORDS})\s*\.?\s*~?\s*)(${label}(?:${JOIN}${label})*)` +
+      String.raw`|(\\textbf\{\s*|\\paragraph\{\s*|\\emph\{\s*|^[ \t]*(?:\\item(?:\[[^\]]*\])?\s*|\\noindent\s*)?)(${label})` +
+      String.raw`|${EQUATION_BEFORE}\((${alt})\)`,
+    "gmu",
   );
-  t = t.replace(cite, (m, pre: string | undefined, label: string | undefined, paren: string | undefined) => {
+  t = t.replace(cite, (m, word?: string, list?: string, pre?: string, head?: string, paren?: string) => {
     if (paren !== undefined) return `(${map.get(paren) ?? paren})`;
-    return `${pre ?? ""}${map.get(label ?? "") ?? label}`;
+    if (list !== undefined) {
+      const many = SUBQ_MANY.test((word ?? "").replace(/[\s.~]+$/, ""));
+      const cited = many ? list : (new RegExp(`^(?:${alt})`).exec(list)?.[0] ?? list);
+      return `${word}${cited.replace(one, (l) => map.get(l) ?? l)}${list.slice(cited.length)}`;
+    }
+    return `${pre ?? ""}${map.get(head ?? "") ?? head}`;
   });
   return t;
 }
@@ -56,4 +102,59 @@ export function numberSubquestions<Q extends { statement_tex: string; solution_t
   const map = subquestionMap(q.statement_tex, n);
   if (!map.size) return q;
   return { ...q, statement_tex: rewrite(q.statement_tex, map), solution_tex: rewrite(q.solution_tex, map) };
+}
+
+/** Macros de figure à numéro écrit en dur (latex/figures.tex) : leur numéro n'est jamais redonné. */
+const FIXED_FIGURES: [macro: RegExp, n: number][] = [[/\\examtopo\b/, 1]];
+
+/** Numéro de figure : un entier, pas le début d'un décimal ni d'une numérotation « 1.2 ». */
+const FIG_NUM = String.raw`\d+(?![\d]|[.,]\d)`;
+
+/** Figures que l'énoncé dessine (sa légende porte leur numéro), dans l'ordre, sans doublon. */
+function drawnFigures(statement: string): number[] {
+  const caption = new RegExp(
+    String.raw`\\(?:fig)?caption\{\s*(?:\\text(?:bf|it)\{|\\emph\{)?\s*(?:${FIG_ONE})\s*~?\s*(${FIG_NUM})` +
+      String.raw`|^[ \t]*(?:\\(?:textbf|textit|emph)\{)?\s*(?:${FIG_ONE})\s*~?\s*(${FIG_NUM})\s*\}?\s*[:—–]`,
+    "gmiu",
+  );
+  const out: number[] = [];
+  for (const m of (statement ?? "").matchAll(caption)) {
+    const n = Number(m[1] ?? m[2]);
+    if (!out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
+function rewriteFigures(text: string, map: Map<number, number>): string {
+  if (!text || !map.size) return text;
+  const ref = new RegExp(String.raw`(?<![\p{L}\\])(${FIG_ONE})(\s*~?\s*)(${FIG_NUM}(?:${JOIN}${FIG_NUM})*)`, "giu");
+  return text.replace(ref, (m, word: string, gap: string, list: string) => {
+    // Une liste seulement derrière un pluriel (« Figures 1 et 2 ») : « Figure 1 et 2 kg » garde son 2.
+    const nums = FIG_MANY.test(word) ? list : (/^\d+/.exec(list)?.[0] ?? list);
+    const rest = list.slice(nums.length);
+    return `${word}${gap}${nums.replace(/\d+/g, (d) => String(map.get(Number(d)) ?? d))}${rest}`;
+  });
+}
+
+/**
+ * Exercices d'un examen, dans son ordre final : sous-questions numérotées d'après la place de
+ * chacun, figures dessinées numérotées à la suite dans tout l'examen, renvois compris (énoncé
+ * et corrigé). Un exercice déjà juste revient tel quel (même objet).
+ */
+export function numberExamQuestions<Q extends { statement_tex: string; solution_tex: string }>(qs: Q[]): Q[] {
+  const reserved = new Set<number>();
+  for (const q of qs) for (const [macro, n] of FIXED_FIGURES) if (macro.test(q.statement_tex ?? "")) reserved.add(n);
+  let next = 1;
+  const take = () => {
+    while (reserved.has(next)) next++;
+    return next++;
+  };
+  return qs.map((given, i) => {
+    const q = numberSubquestions(given, i + 1);
+    // Un exercice qui pose la figure à numéro fixe y renvoie par ce numéro : il n'est jamais redonné.
+    const own = new Set(FIXED_FIGURES.filter(([macro]) => macro.test(q.statement_tex ?? "")).map(([, n]) => n));
+    const map = new Map(drawnFigures(q.statement_tex).filter((n) => !own.has(n)).map((n) => [n, take()] as const));
+    if ([...map].every(([from, to]) => from === to)) return q;
+    return { ...q, statement_tex: rewriteFigures(q.statement_tex, map), solution_tex: rewriteFigures(q.solution_tex, map) };
+  });
 }

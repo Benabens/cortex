@@ -1,7 +1,7 @@
 import { authAll, authGet } from "@/db/auth-store";
 import { nowStr } from "@/db/q";
 import { log } from "@/lib/metrics";
-import { DELTA_CENTI, REFUND_LINE_PREFIXES, REFUND_LINE_SQL, billingEnabled, fromCenti, ledgerBalanceCenti, type SubRow } from "./credits";
+import { DELTA_CENTI, INCLUDED_AID_PROOF_SQL, REFUND_LINE_PREFIXES, REFUND_LINE_SQL, billingEnabled, fromCenti, ledgerBalanceCenti, type SubRow } from "./credits";
 import { accountPasses, passBalanceCenti, type PassView } from "./exam-pass";
 import { isOwner } from "./owner";
 import { anchorOf, isYearly, nextRechargeDate, nextWindowStart, rechargeDue, standingOf } from "./subscription-windows";
@@ -127,6 +127,7 @@ export async function getUsageHistory(userId: string, opts: { cursor?: number | 
     `SELECT id, ${DELTA_CENTI} AS delta, reason, ref, sub_amount, pass_amount, created_at FROM credit_transactions
       WHERE user_id = ? ${cursor ? "AND id < ?" : ""}
         AND (ref IS NULL OR NOT ${REFUND_LINE_SQL})
+        AND NOT ${INCLUDED_AID_PROOF_SQL}
       ORDER BY id DESC LIMIT ?`,
     ...(cursor ? [userId, cursor, limit + 1] : [userId, limit + 1]),
   );

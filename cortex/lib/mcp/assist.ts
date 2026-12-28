@@ -18,7 +18,9 @@ export async function runAssist<T>(kind: string, fn: () => Promise<T>, included 
   try {
     return await assistCall(kind, paidAid(kind, fn), included);
   } catch (e) {
-    if (e instanceof AssistRefused) throw new ToolError(codeForStatus(e.status), errorText("en", e), undefined, e.code);
+    if (e instanceof AssistRefused) {
+      throw new ToolError(e.code === "method_pro_required" ? "plan_required" : codeForStatus(e.status), errorText("en", e), undefined, e.code);
+    }
     const code = llmErrorCode(e);
     const userError = llmUserError(e);
     if (code && OWN_LLM_CODES.has(code)) throw new ToolError("unavailable", errorText("en", userError), undefined, userError.code);

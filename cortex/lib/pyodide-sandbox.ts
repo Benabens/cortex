@@ -258,6 +258,9 @@ export async function runPythonWasm(source: string, opts: PythonWasmOptions = {}
     try {
       worker = new Worker(WORKER_SOURCE, {
         eval: true,
+        // Rien de l'environnement du serveur dans le worker (défense en profondeur : le pont JS est
+        // déjà fermé et la garde AST refuse os ; le worker ne lit aucune variable).
+        env: {},
         workerData: { source, stdin: opts.stdin ?? "", args: opts.args ?? [], memoryMb, maxOutputBytes },
         resourceLimits: { maxOldGenerationSizeMb: memoryMb, maxYoungGenerationSizeMb: Math.min(32, memoryMb / 4), stackSizeMb: 4 },
       });
