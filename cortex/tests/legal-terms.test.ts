@@ -39,6 +39,9 @@ after(() => {
 const post = (url: string, body: unknown, user = "alice") =>
   new NextRequest(url, { method: "POST", headers: { "content-type": "application/json", "x-cortex-user": user, "accept-language": "fr" }, body: JSON.stringify(body) });
 
+/** La route est allée jusqu'à Stripe : clé factice refusée, ou Stripe injoignable (machine de test sans cet accès). */
+const STRIPE_ATTEINT = /Invalid API Key|connection to Stripe/;
+
 test("legalLinks / purchasesAllowed : liens depuis l'env ; en production sans les quatre liens, achat fermé", async () => {
   const legal = await import("../lib/legal");
   clearLegal();
@@ -95,7 +98,7 @@ test("checkout exige le consentement correspondant à l'achat", async () => {
   const r400Text = await r400.text();
   assert.equal(r400.status, 400, r400Text);
   assert.match(r400Text, /rétractation/i);
-  await assert.rejects(POST(post("http://cortex.test/api/billing/checkout", { plan: "credits_10", consent: true }, "carl")), /Invalid API Key/);
+  await assert.rejects(POST(post("http://cortex.test/api/billing/checkout", { plan: "credits_10", consent: true }, "carl")), STRIPE_ATTEINT);
 });
 
 test("checkout de la méthode sans consentement : le refus parle de la méthode, pas de crédits", async () => {
@@ -158,6 +161,6 @@ test("un compte déjà abonné ne peut pas ouvrir un second abonnement (refus se
   // factice de ce test. C'est la preuve qu'on a passé la garde.
   await assert.rejects(
     POST(post("http://cortex.test/api/billing/checkout", { plan: "credits_10", consent: true }, "nina")),
-    /Invalid API Key/,
+    STRIPE_ATTEINT,
   );
 });

@@ -18,7 +18,9 @@ export default defineConfig({
   reporter: [["html", { open: "never" }], ["list"]],
   // Langue du navigateur : français, comme les libellés que cherchent les parcours (l'app suit
   // Accept-Language). e2e/i18n.spec.ts change de langue lui-même.
-  use: { baseURL, locale: "fr-FR", trace: "retain-on-failure", screenshot: "only-on-failure" },
+  use: { baseURL, locale: "fr-FR", trace: "retain-on-failure", screenshot: "only-on-failure",
+    // Machine sans accès au CDN de Playwright (scripts/ci-cloud.sh) : Chrome déjà installé.
+    ...(process.env.E2E_CHROMIUM ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM } } : {}) },
   webServer: external ? undefined : [{
     command: `tsx e2e/reset-runtime.ts && npm run build && npm run start -- --hostname 127.0.0.1 --port ${port}`,
     url: `http://localhost:${port}/api/health`, reuseExistingServer: !process.env.CI, timeout: 300_000,
@@ -35,6 +37,8 @@ export default defineConfig({
       CORTEX_LOCAL_FOLDER: "1",
       AUTH_EMAIL_ENABLED: "1", AUTH_EMAIL_ENDPOINT: "http://127.0.0.1:3211/capture",
       CORTEX_OWNER_EMAIL: "owner@e2e.cortex.test", RATE_LIMIT_PER_MIN: "unlimited",
+      // Sélecteur de cours à 12 cours (e2e/selecteur-cours.spec.ts) : au-delà des 10 créations par heure de la prod.
+      MAX_COURSES_CREATED_PER_HOUR: "unlimited",
       // Connexion relecteur (e2e/review-login.spec.ts) : identifiants inventés pour le banc.
       REVIEW_LOGIN_EMAIL: REVIEW_E2E_EMAIL, REVIEW_LOGIN_PASSWORD_HASH: reviewE2eHash(),
     },
@@ -45,6 +49,9 @@ export default defineConfig({
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] }, grepInvert: /@google|@smoke/ },
     { name: "iphone", use: { ...devices["iPhone 13"], browserName: "chromium" }, grep: /@principal/, grepInvert: /@google/ },
+    // Safari de bureau : parcours étiquetés @webkit (sélecteur de cours en verre). À la main :
+    // `npx playwright install webkit && npx playwright test --project=webkit`.
+    { name: "webkit", use: { ...devices["Desktop Safari"] }, grep: /@webkit/, grepInvert: /@google|@smoke/ },
     { name: "google", use: { channel: "chrome", baseURL: googleBaseURL }, grep: /@google\b/ },
     { name: "google-redirect", use: { ...devices["Desktop Chrome"], baseURL: googleBaseURL }, grep: /@googleredirect/ },
     // Après chaque déploiement de la prod (post-deploy.yml) : lecture seule, voir e2e/smoke.spec.ts.

@@ -22,6 +22,8 @@ export type PdfCheck = { file: string; exists: boolean; pages: number; textChars
 
 export type TapeCall = {
   site: string; model: string; promptChars: number; systemChars: number; outputChars: number; ms: number;
+  /** Id réellement servi (bande enregistrée depuis le 28/12/2026) ; absent : seul l'alias est connu. */
+  modelId?: string;
   /** Empreinte du prompt système (cache de prompt de l'API : même préfixe = lecture en cache). */
   systemHash?: string;
   /** Redemande de completeJson après une réponse JSON illisible. */

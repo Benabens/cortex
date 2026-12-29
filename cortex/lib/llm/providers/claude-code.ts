@@ -41,7 +41,8 @@ export const claudeCodeProvider: LlmProvider = {
         signal: req.signal,
         ...(lean ? { system: req.system, effort: req.effort } : {}),
       });
-      return { text: r.text, usage: r.usage, provider: this.name, model };
+      // L'id réellement servi par le CLI (banc : le rapport dit quel modèle a tourné, pas l'alias).
+      return { text: r.text, usage: r.usage, provider: this.name, model: r.model ?? model };
     } catch (e) {
       if (e instanceof ClaudeCodeError) {
         // Codes préservés (TIMEOUT / UNAVAILABLE / ABORTED) — mapping HTTP des routes inchangé.

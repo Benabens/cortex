@@ -41,7 +41,8 @@ export function CourseNotice({ className }: { className?: string }) {
 
   const Icon = notice?.kind === "error" ? AlertTriangle : notice?.kind === "restored" ? ArchiveRestore : Archive;
   return (
-    <div role="status" aria-live="polite">
+    // `data-course-notice` : cliquer « Annuler » ne compte pas comme un clic hors du panneau des cours.
+    <div role="status" aria-live="polite" data-course-notice>
       {notice && (
         <div ref={box} className={cn("gen-toast pointer-events-auto flex items-center gap-3 rounded-md border border-line-strong bg-surface-2 py-1.5 pl-4 pr-1.5 shadow-[var(--shadow-pop)]", className)}>
           <Icon className={cn("size-4 shrink-0", notice.kind === "error" ? "text-danger-hi" : "text-ink-3")} strokeWidth={2} aria-hidden="true" />

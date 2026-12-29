@@ -23,6 +23,8 @@ type Entry = {
   site: string;
   rank: number;
   model: string;
+  /** Id réellement servi par le fournisseur (claude-code : lu dans modelUsage du CLI). */
+  modelId?: string;
   promptChars: number;
   systemChars: number;
   outputChars: number;
@@ -90,7 +92,7 @@ export function recordCall(t: Mode, req: CompleteRequest, site: string, rank: nu
     ...(/\nATTENTION \(essai \d+\/\d+\)/.test(req.prompt) ? { jsonRetry: true } : {}),
     at: Date.now() - ms,
     sketch: promptSketch(`${req.system ?? ""}\n${req.prompt}`),
-    ...(out.result ? { text: out.result.text, provider: out.result.provider, usage: out.result.usage } : {}),
+    ...(out.result ? { text: out.result.text, provider: out.result.provider, modelId: out.result.model, usage: out.result.usage } : {}),
     ...(e ? { error: { code: e instanceof LlmError ? e.code : undefined, message: e instanceof Error ? e.message : String(e) } } : {}),
   };
   fs.appendFileSync(t.file, `${JSON.stringify(entry)}\n`);

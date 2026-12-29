@@ -157,7 +157,7 @@ test("examen en mode light : un appel Opus par lot de rédaction, rien d'autre",
   assert.deepEqual(labelled(steps), [], "aucune étape ne parle de vérification ni de relecture");
   // 4 exercices hors architecte : 2 lots de 2.
   assert.equal(of("batch").length, 2, summary());
-  assert.ok(calls.every((c) => c.kind === "batch" && c.model === "claude-opus-5-5"), `ni vérification, ni passe légère, ni réécriture : ${summary()}`);
+  assert.ok(calls.every((c) => c.kind === "batch" && c.model === "claude-opus-5-6"), `ni vérification, ni passe légère, ni réécriture : ${summary()}`);
   assert.equal(calls.length, 2, summary());
   assert.ok(rows.every((x) => x.verified === 1 && x.verify_method === "light"), JSON.stringify(rows));
   // La consigne d'énoncés auto-suffisants reste dans la rédaction.
@@ -193,7 +193,7 @@ test("exercice seul en mode light : UN appel Opus qui conçoit et rédige (site 
     const out = await runWithCourse("ml", () => generateTargetedExercise("cache ARP"));
     assert.ok(out.id > 0);
     assert.equal(calls.length, 1, `un seul appel : ${summary()}`);
-    assert.equal(calls[0].model, "claude-opus-5-5");
+    assert.equal(calls[0].model, "claude-opus-5-6");
   } finally {
     delete process.env.LLM_EFFORT_BY_SITE;
   }
@@ -208,7 +208,7 @@ test("architecte en mode light : conception et rédaction en UN appel Opus, mêm
     const r = await runWithCourse("cs-202", () => architectQuestion(getProfile("cs-202").archetypes[0], "arbres binaires de recherche", 20, { maxRounds: 0 }));
     assert.equal(calls.length, 1, `ni conception à part, ni audit : ${summary()}`);
     assert.equal(calls[0].kind, "write", summary());
-    assert.equal(calls[0].model, "claude-opus-5-5");
+    assert.equal(calls[0].model, "claude-opus-5-6");
     assert.equal(calls[0].effort, "medium", "LLM_EFFORT_BY_SITE s'applique au site writeFromDesign");
     // La consigne de conception est dans le prompt de rédaction, sans fiche à remplir à part.
     assert.match(calls[0].body, /CONÇOIS/);
@@ -280,7 +280,7 @@ test("QCM en mode light : un appel Opus par lot de QCM, aucune revue (ni Sonnet 
   const { r, items, steps } = await qcmExam(8);
   assert.equal(r.count, 8, `${summary()}\n${steps.join("\n")}`);
   assert.deepEqual(labelled(steps), [], "aucune étape ne parle de vérification ni de relecture");
-  assert.ok(calls.length >= 1 && calls.every((c) => c.kind === "qcm-design" && c.model === "claude-opus-5-5"), summary());
+  assert.ok(calls.length >= 1 && calls.every((c) => c.kind === "qcm-design" && c.model === "claude-opus-5-6"), summary());
   assert.equal(items.length, 8);
 });
 
@@ -288,7 +288,7 @@ test("QCM en mode light : options répétées et explication hors options → co
   flawedQcm = true;
   const { r } = await qcmExam(8);
   assert.ok(r.count >= 1, summary());
-  assert.deepEqual([...new Set(calls.map((c) => `${c.kind}:${c.model}`))], ["qcm-design:claude-opus-5-5"], `Opus ne fait que rédiger : ${summary()}`);
+  assert.deepEqual([...new Set(calls.map((c) => `${c.kind}:${c.model}`))], ["qcm-design:claude-opus-5-6"], `Opus ne fait que rédiger : ${summary()}`);
 });
 
 test("QCM en mode light avec questions ouvertes : chaque ouverte = UN appel Opus", async () => {
@@ -300,7 +300,7 @@ test("QCM en mode light avec questions ouvertes : chaque ouverte = UN appel Opus
   assert.equal(r.count, 8, `${summary()}\n${steps.join("\n")}`);
   assert.equal(of("write").length, 2, `une rédaction par ouverte : ${summary()}`);
   assert.equal(of("design").length, 0, summary());
-  assert.ok(calls.every((c) => c.model === "claude-opus-5-5" && ["qcm-design", "write"].includes(c.kind)), summary());
+  assert.ok(calls.every((c) => c.model === "claude-opus-5-6" && ["qcm-design", "write"].includes(c.kind)), summary());
   // Les deux ouvertes sont rédigées en \subq{1.x} : la seconde sort en 2.x (11/12/2026), corrigé compris.
   const { q } = await import("../db/q");
   const open = await runWithCourse(id, () => q.all<{ statement_html: string; solution_html: string }>(

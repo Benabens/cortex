@@ -1791,7 +1791,15 @@ export async function authTx<T>(fn: (tx: AuthTx) => Promise<T>): Promise<T> {
       // (crédit Stripe acquitté, ligne llm_usage…).
       let release!: () => void;
       _sqliteTxOpen = new Promise<void>((r) => { release = r; });
-      db.exec("BEGIN IMMEDIATE");
+      try {
+        // Si le BEGIN lève (SQLITE_BUSY au-delà du busy_timeout), il faut libérer le drapeau,
+        // sinon toute écriture suivante du process attendrait pour toujours.
+        db.exec("BEGIN IMMEDIATE");
+      } catch (e) {
+        _sqliteTxOpen = null;
+        release();
+        throw e; // pas de ROLLBACK : aucune transaction ouverte, il masquerait l'erreur d'origine
+      }
       try {
         const out = await fn(tx);
         db.exec("COMMIT");

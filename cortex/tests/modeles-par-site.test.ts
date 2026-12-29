@@ -4,9 +4,9 @@
  * mécanique (extraction, classement, OCR, plan, analyse d'un point faible). Étape 1 (24/11) :
  * LLM_ALLOW_OPUS=assist, Opus pour le drill et la correction seulement ; étape 2 (01/12, prix
  * 30 / 18 / 8 / 0,5) : LLM_ALLOW_OPUS=1, Opus sur tous les sites difficiles. Verrouillé :
- *  - LLM_ALLOW_OPUS=assist : « opus » → claude-opus-5-5 pour une aide, claude-sonnet-5-5 pour un job ;
- *    LLM_ALLOW_OPUS=1 : claude-opus-5-5 partout ; absent : claude-sonnet-5-5 ; « sonnet » → claude-sonnet-5-5 ;
- *  - un drill et une correction partent sur claude-opus-5-5 à l'effort haut — l'ancienne règle
+ *  - LLM_ALLOW_OPUS=assist : « opus » → claude-opus-5-6 pour une aide, claude-sonnet-5-6 pour un job ;
+ *    LLM_ALLOW_OPUS=1 : claude-opus-5-6 partout ; absent : claude-sonnet-5-6 ; « sonnet » → claude-sonnet-5-6 ;
+ *  - un drill et une correction partent sur claude-opus-5-6 à l'effort haut — l'ancienne règle
  *    « une aide ne part jamais sur Opus » a coûté deux corrigés faux le 22/11 ;
  *  - les sites mécaniques demandent « sonnet », les sites difficiles « opus » ;
  *  - la grille de prix connaît Opus 5.5 et Sonnet 5.5 (sinon : tarif le plus cher, surcompté).
@@ -92,55 +92,55 @@ const asAssist = async <T,>(fn: () => Promise<T>) => {
 
 test("alias : LLM_ALLOW_OPUS=assist n'ouvre Opus qu'aux aides ; =1 partout ; absent : Sonnet 5 ; sonnet → Sonnet 5.5", async () => {
   const { mapModel } = await import("../lib/llm/config");
-  assert.equal(mapModel("sonnet", "anthropic"), "claude-sonnet-5-5");
-  assert.equal(mapModel("opus", "anthropic", true), "claude-opus-5-5", "aide : Opus 5.5");
-  assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5-5", "job : modèle actuel des examens");
+  assert.equal(mapModel("sonnet", "anthropic"), "claude-sonnet-5-6");
+  assert.equal(mapModel("opus", "anthropic", true), "claude-opus-5-6", "aide : Opus 5.6");
+  assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5-6", "job : modèle actuel des examens");
   try {
     process.env.LLM_ALLOW_OPUS = "1";
-    assert.equal(mapModel("opus", "anthropic"), "claude-opus-5-5");
-    assert.equal(mapModel("opus", "anthropic", true), "claude-opus-5-5");
+    assert.equal(mapModel("opus", "anthropic"), "claude-opus-5-6");
+    assert.equal(mapModel("opus", "anthropic", true), "claude-opus-5-6");
     delete process.env.LLM_ALLOW_OPUS;
-    assert.equal(mapModel("opus", "anthropic", true), "claude-sonnet-5-5");
-    assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5-5");
+    assert.equal(mapModel("opus", "anthropic", true), "claude-sonnet-5-6");
+    assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5-6");
   } finally { process.env.LLM_ALLOW_OPUS = "assist"; }
 });
 
-test("un job (examen, QCM, exercice) qui demande « opus » reste sur claude-sonnet-5-5 avec LLM_ALLOW_OPUS=assist", async () => {
+test("un job (examen, QCM, exercice) qui demande « opus » reste sur claude-sonnet-5-6 avec LLM_ALLOW_OPUS=assist", async () => {
   reply = "ok";
   const { complete } = await import("../lib/llm");
   const { runWithCourse } = await import("../db/client");
   await runWithCourse("cs-202", () => complete({ prompt: "Énoncé", model: "opus" }));
   assert.equal(bodies.length, 1);
-  assert.equal(bodies[0].model, "claude-sonnet-5-5");
+  assert.equal(bodies[0].model, "claude-sonnet-5-6");
 });
 
-test("un drill (aide) part sur claude-opus-5-5 à l'effort haut quand LLM_ALLOW_OPUS=assist", async () => {
+test("un drill (aide) part sur claude-opus-5-6 à l'effort haut quand LLM_ALLOW_OPUS=assist", async () => {
   reply = JSON.stringify(DRILL);
   const { generateDrill } = await import("../lib/drill");
   const d = await asAssist(() => generateDrill("Arbre couvrant minimal"));
   assert.equal(d.hints.length, 5);
   assert.ok(bodies.length >= 1);
-  assert.equal(bodies[0].model, "claude-opus-5-5", "le drill rédige un corrigé : Opus");
+  assert.equal(bodies[0].model, "claude-opus-5-6", "le drill rédige un corrigé : Opus");
   assert.equal(bodies[0].output_config?.effort, "high");
   const { ASSIST_MAX_TOKENS_CAP } = await import("../lib/llm");
   assert.ok(bodies[0].max_tokens <= ASSIST_MAX_TOKENS_CAP, `réponse bornée (${bodies[0].max_tokens})`);
 });
 
-test("une correction (check_answer) part sur claude-opus-5-5 à l'effort haut, avec LLM_ALLOW_OPUS=assist comme =1", async () => {
+test("une correction (check_answer) part sur claude-opus-5-6 à l'effort haut, avec LLM_ALLOW_OPUS=assist comme =1", async () => {
   reply = JSON.stringify(CHECK);
   const { checkSolution } = await import("../lib/check-solution");
   const r = await asAssist(() => checkSolution({ statement: "<p>Kruskal sur 4 sommets.</p>", answer: "(a,b) puis (b,c)." }));
   assert.equal(r.verdict, "partial");
   assert.equal(grading().length, 1);
-  assert.equal(grading()[0].model, "claude-opus-5-5", "corriger une réponse : Opus");
+  assert.equal(grading()[0].model, "claude-opus-5-6", "corriger une réponse : Opus");
   assert.equal(grading()[0].output_config?.effort, "high");
   // Relecture (re-résolution sans la réponse, comparaison) : Opus aussi, à l'effort moyen.
-  assert.ok(bodies.length > 1 && bodies.every((b) => b.model === "claude-opus-5-5"), JSON.stringify(bodies.map((b) => b.model)));
+  assert.ok(bodies.length > 1 && bodies.every((b) => b.model === "claude-opus-5-6"), JSON.stringify(bodies.map((b) => b.model)));
   bodies.length = 0;
   process.env.LLM_ALLOW_OPUS = "1";
   try {
     await asAssist(() => checkSolution({ statement: "<p>Kruskal sur 4 sommets.</p>", answer: "(a,b) puis (b,c)." }));
-    assert.equal(grading()[0].model, "claude-opus-5-5");
+    assert.equal(grading()[0].model, "claude-opus-5-6");
   } finally { process.env.LLM_ALLOW_OPUS = "assist"; }
 });
 
@@ -187,8 +187,8 @@ test("classement des sites : le mécanique demande sonnet, le difficile opus", (
 
 test("grille de prix : Opus 5.5 4/20 $ (cache 0,20/5), Sonnet 5.5 2/10 $ (cache 0,10/2,5), Opus 4.x inchangé", async () => {
   const { rateFor, estimateCostUsd } = await import("../lib/billing/usage");
-  assert.deepEqual(rateFor("claude-opus-5-5"), { prefix: "claude-opus-5-5", inPerM: 4, outPerM: 20, cacheReadPerM: 0.2, cacheWritePerM: 5 });
-  assert.deepEqual(rateFor("claude-sonnet-5-5"), { prefix: "claude-sonnet-5-5", inPerM: 2, outPerM: 10, cacheReadPerM: 0.1, cacheWritePerM: 2.5 });
+  assert.deepEqual(rateFor("claude-opus-5-5"), { inPerM: 4, outPerM: 20, cacheReadPerM: 0.2, cacheWritePerM: 5 });
+  assert.deepEqual(rateFor("claude-sonnet-5-5"), { inPerM: 2, outPerM: 10, cacheReadPerM: 0.1, cacheWritePerM: 2.5 });
   assert.equal(rateFor("claude-opus-4-8").outPerM, 25);
   assert.equal(rateFor("claude-sonnet-5").cacheReadPerM, 0.2, "Sonnet 5 : lignes anciennes de llm_usage");
   // 10 k tokens de sortie Opus 5.5 = 0,20 $.
@@ -244,10 +244,10 @@ test("génération seule : un appel « sonnet » sans effort part à l'effort ba
       await complete({ prompt: "Énoncé", model: "opus" });
     });
   } finally { delete process.env.CORTEX_GEN_MODE; }
-  assert.deepEqual(bodies.map((b) => [b.model, b.output_config?.effort]), [["claude-sonnet-5-5", "low"], ["claude-sonnet-5-5", "medium"], ["claude-sonnet-5-5", undefined]]);
+  assert.deepEqual(bodies.map((b) => [b.model, b.output_config?.effort]), [["claude-sonnet-5-6", "low"], ["claude-sonnet-5-6", "medium"], ["claude-sonnet-5-6", "high"]], "Opus non autorisé → Sonnet 5.6, à l'effort de Sonnet 5.5 (high) et non au défaut de Sonnet 5.6 (medium)");
   bodies.length = 0;
   await runWithCourse("cs-202", () => complete({ prompt: "Classe ce document", model: "sonnet" }));
-  assert.equal(bodies[0].output_config?.effort, undefined, "sans l'interrupteur, rien ne change");
+  assert.equal(bodies[0].output_config?.effort, "high", "sans l'interrupteur : l'effort qu'avait Sonnet 5.5 par défaut, épinglé (Sonnet 5.6 descend à medium)");
 });
 
 test("génération seule : l'architecte fait UN appel Opus, site writeFromDesign (effort et compteur par site)", async () => {
@@ -263,7 +263,17 @@ test("génération seule : l'architecte fait UN appel Opus, site writeFromDesign
     for (const k of ["CORTEX_GEN_MODE", "LLM_EFFORT_BY_SITE"]) delete process.env[k];
     process.env.LLM_ALLOW_OPUS = "assist";
   }
-  assert.deepEqual(bodies.map((b) => [b.model, b.output_config?.effort]), [["claude-opus-5-5", "medium"]], "un appel, réglé par writeFromDesign, même si l'appelant demande une passe d'audit");
+  assert.deepEqual(bodies.map((b) => [b.model, b.output_config?.effort]), [["claude-opus-5-6", "medium"]], "un appel, réglé par writeFromDesign, même si l'appelant demande une passe d'audit");
   const sites = await authAll<{ call_site: string | null }>(`SELECT call_site FROM llm_usage ORDER BY id DESC LIMIT 1`);
   assert.equal(sites[0]?.call_site, "writeFromDesign");
+});
+
+test("Sonnet 5.6 (défaut medium à l'API) reste à l'effort haut de Sonnet 5.5, instantané daté compris ; les autres ids gardent leur défaut", async () => {
+  const { pinnedEffort, effortWhenUnset } = await import("../lib/llm/config");
+  for (const id of ["claude-sonnet-5-6", "claude-sonnet-5-6-20261221"]) {
+    assert.equal(pinnedEffort(id), "high", id);
+    assert.equal(effortWhenUnset(id), "high", id);
+  }
+  for (const id of ["claude-sonnet-5-5", "claude-opus-5-6", "claude-sonnet-5-6-beta"]) assert.equal(pinnedEffort(id), undefined, id);
+  assert.equal(effortWhenUnset("claude-opus-5-6"), "medium");
 });

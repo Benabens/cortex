@@ -75,11 +75,11 @@ test("anthropic : stream + modèle par défaut + output_config + thinking + imag
   });
   delete process.env.LLM_ALLOW_OPUS;
   assert.equal(out.text, '{"topic":"ok"}');
-  assert.equal(out.model, "claude-opus-5-5"); // « opus » sous LLM_ALLOW_OPUS=1 : Opus 5.5
+  assert.equal(out.model, "claude-opus-5-6"); // « opus » sous LLM_ALLOW_OPUS=1 : Opus 5.6
   assert.deepEqual(out.usage, { inputTokens: 21, outputTokens: 9 });
 
   assert.ok(captured);
-  assert.equal(captured!.model, "claude-opus-5-5");
+  assert.equal(captured!.model, "claude-opus-5-6");
   assert.equal(captured!.max_tokens, 2000);
   assert.equal(captured!.stream, true);
   assert.deepEqual(captured!.thinking, { type: "adaptive" });
@@ -104,8 +104,15 @@ test("anthropic : l'effort d'un site d'appel part dans output_config, avec ou sa
   assert.equal((captured!.output_config as { effort?: string }).effort, "medium");
   assert.ok((captured!.output_config as { format?: unknown }).format, "le schéma reste envoyé");
 
+  // Sans effort demandé : Sonnet 5.6 descend à « medium » par défaut (Sonnet 5.5 : « high ») ; les
+  // réglages calibrés sur la 5.5 restent, donc « high » est envoyé. Opus 5.6 garde le défaut d'Opus
+  // 5.5 (« medium ») : rien d'imposé.
   await anthropicProvider.complete({ prompt: "p", model: "sonnet" });
-  assert.equal(captured!.output_config, undefined, "sans effort ni schéma : défaut du modèle, rien d'imposé");
+  assert.deepEqual(captured!.output_config, { effort: "high" }, "Sonnet 5.6 sans effort : l'effort de Sonnet 5.5");
+  process.env.LLM_ALLOW_OPUS = "1";
+  try { await anthropicProvider.complete({ prompt: "p", model: "opus" }); } finally { delete process.env.LLM_ALLOW_OPUS; }
+  assert.equal(captured!.model, "claude-opus-5-6");
+  assert.equal(captured!.output_config, undefined, "Opus 5.6 sans effort : défaut du modèle, inchangé depuis Opus 5.5");
 });
 
 test("anthropic : clé absente → UNAVAILABLE avec message ANTHROPIC_API_KEY (mapping 400 de la route analyze)", async () => {

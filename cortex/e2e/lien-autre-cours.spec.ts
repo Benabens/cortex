@@ -58,17 +58,18 @@ function requestsFor(page: Page, course: string): string[] {
  */
 type Code = "ICI-101" | "AUT-202" | "NEU-303";
 const pill = (page: Page) => page.getByRole("link", { name: /Ouvrir le suivi/ });
-/** La liste « Mes cours » de la barre latérale (ordinateur). */
-const courseList = (page: Page) => page.getByRole("complementary").getByRole("listbox", { name: "Mes cours" });
+/** Le bouton du cours ouvert, en haut de la barre latérale (ordinateur) : il ouvre le panneau des cours. */
+const courseButton = (page: Page) => page.getByRole("complementary").getByRole("button", { name: /changer de cours/ });
 
-/** Le cours affiché : l'option choisie de la liste. */
+/** Le cours affiché : le nom porté par le bouton de la barre. */
 async function expectCourse(page: Page, code: Code) {
-  await expect(courseList(page).getByRole("option", { selected: true })).toContainText(`Cours ${code}`);
+  await expect(courseButton(page)).toContainText(`Cours ${code}`);
 }
 
-/** Choisir un cours dans la liste de la barre. */
+/** Choisir un cours dans le panneau de la barre. */
 async function pickCourse(page: Page, code: Code) {
-  await courseList(page).getByRole("option", { name: new RegExp(`Cours ${code}`) }).click();
+  await courseButton(page).click();
+  await page.getByRole("listbox", { name: "Mes cours" }).getByRole("option", { name: new RegExp(`Cours ${code}`) }).click();
 }
 
 /** Sources du cours `code` : la liste ET le contenu. */

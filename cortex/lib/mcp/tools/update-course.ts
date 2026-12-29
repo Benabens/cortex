@@ -7,6 +7,7 @@ import { errorText } from "@/lib/i18n/user-error";
 import { courseLabel, sameCourseCode } from "../courses";
 import { courseArg, courseRef, courseRefOf, examFormatInput, examFormatOf, examFormatSchema } from "../schemas";
 import { ToolError, defineTool } from "../tool";
+import { isCalendarDate } from "@/lib/exam-date";
 
 const output = z.object({
   status: z.enum(["updated"]),
@@ -40,7 +41,7 @@ export default defineTool({
     course: courseArg,
     name: z.string().min(2).max(80).optional().describe("New course name."),
     code: z.string().max(24).optional().describe("New exam / course code, e.g. \"MATH-203\"; an empty string removes it."),
-    exam_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe("Exam date, YYYY-MM-DD; null clears it."),
+    exam_date: z.string().max(10).refine(isCalendarDate, "exam_date must be a real calendar date, YYYY-MM-DD").nullable().optional().describe("Exam date, YYYY-MM-DD (a real calendar date; anything else is refused); null clears it."),
     exam_format: z.object(examFormatInput).nullable().optional().describe("Real format of the exam; null clears the declared format."),
     archived: z.boolean().optional().describe("true archives the course (hidden from lists and plans), false brings it back."),
   }),

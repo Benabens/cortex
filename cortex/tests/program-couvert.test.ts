@@ -86,7 +86,11 @@ test("un seul polycopié : découpé à ses en-têtes de chapitre, le dernier ch
     { sid: 101 + 2 * k, title: `Série ${k + 1} — corrigé`, text: filler(3000, "c"), solution: true },
   ]).flat();
   const s = readSupports(many, "series", 6000);
-  assert.equal(s.shown.length, 60, "un corrigé n'est pas un support");
+  // Chaque série, et chacun de ses deux exercices, citable à part (« [S7.2] ») ; un corrigé n'est ni l'un ni l'autre.
+  const parents = s.shown.filter((x) => x.kind === "series");
+  assert.equal(parents.length, 60, "un corrigé n'est pas un support");
+  assert.equal(s.shown.filter((x) => x.kind === "section").length, 120, "deux exercices citables par série");
+  assert.ok(s.text.includes("[S60.2] Exercice 2"), "le repère de l'exercice précède son énoncé");
   for (let k = 1; k <= 60; k++) assert.ok(s.text.includes(`[S${k}] Série ${k} —`) && s.text.includes(`Thème ${k}.`), `série ${k} lue`);
   assert.ok(s.text.length <= 12_500, `au plus le double du budget (${s.text.length})`);
   assert.doesNotMatch(s.text, /corrigé/);
@@ -94,9 +98,9 @@ test("un seul polycopié : découpé à ses en-têtes de chapitre, le dernier ch
   const few = readSupports(many.slice(0, 4), "series", 6000);
   assert.ok(few.text.indexOf("corrigé") > few.text.indexOf("[S2]"), "corrigés après les énoncés");
 
-  assert.deepEqual(citedKeys(["[S2]", "S1 et P9", 3, null], s.shown), [s.shown[1].key, s.shown[0].key], "repères recopiés, inconnus ignorés");
-  assert.deepEqual(uncoveredSupports(s.shown.slice(0, 3), []), [], "aucune citation : on ne sait pas, rien n'est signalé");
-  assert.deepEqual(uncoveredSupports(s.shown.slice(0, 3), [s.shown[0].key]).map((u) => u.title), ["Série 2", "Série 3"]);
+  assert.deepEqual(citedKeys(["[S2]", "S1 et P9", 3, null], s.shown), [parents[1].key, parents[0].key], "repères recopiés, inconnus ignorés");
+  assert.deepEqual(uncoveredSupports(parents.slice(0, 3), []), [], "aucune citation : on ne sait pas, rien n'est signalé");
+  assert.deepEqual(uncoveredSupports(parents.slice(0, 3), [parents[0].key]).map((u) => u.title), ["Série 2", "Série 3"]);
 });
 
 test("carte bâtie sans citations (index des annales) : les chapitres du plan du prof sans notion rattachée sont signalés, sinon rien", async () => {

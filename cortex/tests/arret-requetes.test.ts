@@ -152,13 +152,14 @@ test("requêtes enchaînées sur une connexion coupée : aucune ne reste compté
   await waitFor(() => inFlightRequests() === 0 || Date.now() - t0 > 1_000);
   assert.equal(inFlightRequests(), 0);
 
-  // Node 22 (la prod) : seule la réponse en cours reçoit 'close', les suivantes jamais (corrigé en Node 26).
+  // Node 22 (la prod) : seule la réponse en cours reçoit 'close', les suivantes jamais (corrigé en Node 26) ; d'où la
+  // fermeture de la connexion en filet.
   // Rejoué sur le canal, pour échouer sur toute version.
   const socket = new EventEmitter();
   const answers = Array.from({ length: 3 }, () => Object.assign(new EventEmitter(), { getHeader: () => undefined }));
   for (const response of answers) channel("http.server.request.start").publish({ request: { url: "/a", method: "GET", socket }, response });
   assert.deepEqual([inFlightRequests(), socket.listenerCount("close")], [3, 1]);
-  answers[0].emit("close");
+  answers[0].emit("finish");
   assert.equal(inFlightRequests(), 2);
   socket.emit("close");
   assert.equal(inFlightRequests(), 0);
@@ -172,6 +173,21 @@ test("requêtes enchaînées sur une connexion coupée : aucune ne reste compté
   assert.equal(sockets.at(-1), kept, "même connexion");
   assert.equal(kept.listenerCount("close"), listeners);
   agent.destroy();
+});
+
+test("le suivi ne prend aucune place sur l'événement 'close' d'une réponse (MaxListenersExceededWarning en prod)", async () => {
+  // Prod : Next (≈ 7) + Sentry (3, via son contexte) posent déjà 10 écouteurs 'close' par réponse ; le nôtre faisait le 11e et
+  // Node alertait « 11 close listeners added to [ServerResponse] » à chaque requête. Constant par réponse : du bruit, pas une fuite.
+  const seen: number[] = [];
+  const url = new URL(await server((req, res) => { seen.push(res.listenerCount("close")); res.end("ok"); }));
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+  const get = () => new Promise<void>((ok, ko) => http.get(new URL("/ok", url), { agent }, (r) => { r.resume(); r.on("end", ok); }).on("error", ko));
+  for (let i = 0; i < 4; i++) await get();
+  agent.destroy();
+  assert.deepEqual(seen, [0, 0, 0, 0]);
+  // et la requête terminée n'est plus comptée
+  await waitFor(() => inFlightRequests() === 0);
+  assert.equal(inFlightRequests(), 0);
 });
 
 test("aide payée finie pendant l'arrêt : livrée et débitée", async () => {
@@ -213,7 +229,8 @@ test("sans volume : durée minimale de service même au repos ; tâche de fond a
 test("vrai process, vrai SIGTERM : la réponse en cours arrive entière, puis sortie 0", async () => {
   const child = spawn(process.execPath, ["--import", "tsx", "-e", `
     (async () => {
-      const d = await import("./lib/drain.ts");
+      const m = await import("./lib/drain.ts");
+      const d = m.trackHttpRequests ? m : m.default; // Node 22 (la prod) range les exports sous default
       d.trackHttpRequests();
       const s = require("node:http").createServer((_q, r) => { r.write("début "); setTimeout(() => r.end("fin"), 700); });
       d.installGracefulShutdown({ handOff: async () => {}, log: () => {} });

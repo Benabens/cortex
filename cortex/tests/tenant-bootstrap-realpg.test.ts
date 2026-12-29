@@ -26,9 +26,10 @@ async function wipe() {
 function firstAccess(user: string): Promise<{ code: number | null; ms: number }> {
   const child = spawn(process.execPath, ["--import", "tsx", "-e", `
     (async () => {
-      const { runWithCourse } = await import("./db/client.ts"); const { runWithUser } = await import("./db/context.ts");
-      const { q } = await import("./db/q.ts"); const { TABLES } = await import("./db/tables.ts");
-      await (await import("./lib/courses.ts")).ensureCoursesLoaded();
+      const load = async (p) => { const m = await import(p); return { ...m.default, ...m }; }; // Node 22 : exports sous default
+      const { runWithCourse } = await load("./db/client.ts"); const { runWithUser } = await load("./db/context.ts");
+      const { q } = await load("./db/q.ts"); const { TABLES } = await load("./db/tables.ts");
+      await (await load("./lib/courses.ts")).ensureCoursesLoaded();
       const t0 = Date.now();
       setTimeout(() => process.exit(3), 12000);
       await runWithUser("${user}", () => runWithCourse("ml", async () => {

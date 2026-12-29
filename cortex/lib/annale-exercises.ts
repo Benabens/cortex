@@ -66,6 +66,10 @@ const NUM = String.raw`\s*(?:n[°o]\.?\s*)?(?<num>\d{1,2}|[IVX]{1,5})(?![\p{L}\d
 const FAMILIES: RegExp[] = [
   new RegExp(`${LEAD}(?<kw>exercices?|exercises?|exos?|probl[eè]mes?|problems?|aufgaben?|ejercicios?|esercizi[oi]?|opgaven?|opdracht(?:en)?|tasks?)${NUM}`, "iu"),
   new RegExp(`${LEAD}(?<kw>questions?|fragen?|preguntas?|domande?|domanda|vragen?|vraag)${NUM}`, "iu"),
+  // Question numérotée sans mot-clé, barème entre crochets ou parenthèses juste après : « 16. [5 points] Consider… »
+  // (final retranscrit de MATH-203, 27/12/2026 : aucun exercice reconnu, l'épreuve lue d'un bloc). Le barème
+  // est exigé : une énumération « 1. Montrer… 2. En déduire… » n'est pas une suite d'exercices.
+  new RegExp(String.raw`^[\s#*>•\-–—|]*(?<num>\d{1,2})[.)]\s*(?=[(\[]\s*\d{1,3}(?:[.,]\d{1,2})?\s*(?:points?|pts?|marks?|punkte?|pkt|puntos?|punti|punten)\.?\s*[)\]])`, "iu"),
 ];
 
 /** Mots d'un tableau de barème (« Total », « points »…), sans énoncé. */
@@ -155,7 +159,15 @@ export function fairSamples(texts: string[], budget: number): string[] {
   return texts.map((t, i) => spreadSample(t, parts[i]));
 }
 
-export type AnnaleForWeights = { id: string; kind: AnnaleKind; exercises: { id: string; points: number | null }[] };
+/** `title` : le nom lisible de l'épreuve, pour dire à l'étudiant laquelle est lue d'un bloc ou quel exercice n'a pas de notion. */
+export type AnnaleForWeights = { id: string; kind: AnnaleKind; title?: string; exercises: { id: string; points: number | null }[] };
+
+/** Un repère d'exercice (« A2-E3 ») dit à l'étudiant : « Final 2024 #3 » ; le repère tel quel si l'épreuve est inconnue. */
+export function exerciseName(mark: string, annales: AnnaleForWeights[]): string {
+  const m = /^A(\d+)-E(\d+)$/.exec(mark);
+  const a = m ? annales.find((x) => x.id === `A${m[1]}`) : undefined;
+  return a?.title && m ? `${a.title} #${m[2]}` : mark;
+}
 
 /**
  * Part (en %) de chaque exercice dans l'examen préparé. Chaque épreuve a une part égale de son

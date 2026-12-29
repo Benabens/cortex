@@ -28,7 +28,12 @@ export type JobStepInfo =
   /** `cause` : la panne qui a empêché de combler (lib/shortfall-cause), pour le bilan d'exploitation. */
   | { key: "doneIncomplete"; missing: number; requested: number; backCenti?: number; cause?: string }
   | { key: "resumed"; attempt: number; max: number }
-  | { key: "waiting"; position: number; ingest: boolean; assist?: boolean; own?: boolean };
+  | { key: "waiting"; position: number; ingest: boolean; assist?: boolean; own?: boolean }
+  /**
+   * Fin d'une préparation de cours (lib/program `preparationDone`) : ce que la carte d'examen n'a pas pu
+   * rattacher. Des noms tirés du cours (titres de séries, de chapitres, d'épreuves ; libellés de notions).
+   */
+  | { key: "prepared"; uncovered: string[]; kept: string[]; unsplit: string[]; uncited: string[] };
 
 export type LocalizableJob = {
   type: string;
@@ -79,6 +84,7 @@ function stepText(job: LocalizableJob, locale: Locale, generic: boolean): string
   const info = job.stepInfo;
   if (info?.key === "done") return t("jobText.stepDone");
   if (info?.key === "doneIncomplete") return t("jobText.stepDoneIncomplete", { shortfall: shortfallText(info, locale) });
+  if (info?.key === "prepared" && job.status === "done") return preparedText(info, locale);
   if (info?.key === "resumed" && job.status === "queued") return t("jobText.stepResumed", { attempt: info.attempt, max: info.max });
   if (info?.key === "waiting" && job.status === "queued" && info.own) return t("jobText.stepWaitingOwn", { what: info.ingest ? "ingest" : "assist" });
   if (info?.key === "waiting" && job.status === "queued") return t("jobText.stepWaiting", { position: info.position, what: info.ingest ? "ingest" : info.assist ? "assist" : "generation" });
@@ -91,6 +97,16 @@ function stepText(job: LocalizableJob, locale: Locale, generic: boolean): string
     case "canceled": return t("jobText.stepCanceled");
     default: return t("jobText.stepFailed");
   }
+}
+
+/** La fin d'une préparation : « Terminé ✓ », puis chaque liste non vide (thèmes sans notion, notions gardées…). */
+export function preparedText(info: Extract<JobStepInfo, { key: "prepared" }>, locale: Locale): string {
+  const t = translator(locale);
+  const list = (xs: string[]) => `${xs.slice(0, 4).map((x) => (x.length > 60 ? `${x.slice(0, 59)}…` : x)).join(", ")}${xs.length > 4 ? ", …" : ""}`;
+  const parts = (["uncovered", "kept", "unsplit", "uncited"] as const)
+    .filter((k) => info[k]?.length)
+    .map((k) => t(`jobText.prepared.${k}`, { count: info[k].length, list: list(info[k]) }));
+  return [t("jobText.stepDone"), ...parts].join(" · ");
 }
 
 /** L'étape lisible dans la langue du lecteur, avec son compteur (« Rédaction des questions · 4/7 prêtes »). */

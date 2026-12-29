@@ -274,7 +274,12 @@ export async function judgeExam(run: BenchRun): Promise<Verdicts> {
     const passages: Passage[] = [];
     for (const it of batch) passages.push(...(await itemPassages(it)));
     const solver = await solve(batch, passages);
-    const rounds = await Promise.all([0, 1, 2].map(() => adjudicate(batch, passages, solver, run.plan.chapters)));
+    const round = () => adjudicate(batch, passages, solver, run.plan.chapters);
+    // CORTEX_BENCH_JUDGE_SERIAL=1 (banc par site) : les trois votes l'un après l'autre, mêmes verdicts,
+    // sans la rafale qui déclenche la limite de débit de Codex (429, 28/12/2026).
+    const rounds = process.env.CORTEX_BENCH_JUDGE_SERIAL === "1"
+      ? [await round(), await round(), await round()]
+      : await Promise.all([0, 1, 2].map(round));
     for (const it of batch) {
       const v = votedVerdict(rounds.map((raw) => raw.find((x) => x.q === it.idx)).filter((x): x is RawVerdict => !!x));
       const code = v?.code?.source ? await runCode(v.code) : undefined;

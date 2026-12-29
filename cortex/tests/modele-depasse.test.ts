@@ -22,6 +22,8 @@ delete process.env.CORTEX_USER;
 
 type Listed = { id: string; created_at: string };
 const CURRENT: Listed[] = [
+  { id: "claude-opus-5-6", created_at: "2026-12-21T00:00:00Z" },
+  { id: "claude-sonnet-5-6", created_at: "2026-12-21T00:00:00Z" },
   { id: "claude-opus-5-5", created_at: "2026-11-10T00:00:00Z" },
   { id: "claude-sonnet-5-5", created_at: "2026-11-10T00:00:00Z" },
   { id: "claude-sonnet-5", created_at: "2026-08-01T00:00:00Z" },
@@ -34,7 +36,7 @@ let server: http.Server;
 let base = "";
 
 const DAY = 86_400_000;
-const NOW = new Date("2026-12-07T08:00:00Z");
+const NOW = new Date("2026-12-28T08:00:00Z");
 const later = (ms: number) => new Date(NOW.getTime() + ms);
 
 before(async () => {
@@ -69,12 +71,12 @@ beforeEach(async () => {
 test("comparaison pure : un instantané daté vaut son alias ; un id partagé par deux alias fait une seule ligne", async () => {
   const { modelFindings, findingText } = await import("../lib/model-freshness");
   const used = new Map([["claude-haiku-4-5", ["haiku"]], ["claude-sonnet-5-5", ["opus", "sonnet"]]]);
-  const f = modelFindings([...CURRENT, { id: "claude-sonnet-6", created_at: "2026-12-01T00:00:00Z" }], used);
+  const f = modelFindings([...CURRENT, { id: "claude-sonnet-6", created_at: "2026-12-25T00:00:00Z" }], used);
   assert.equal(f.length, 2);
   const haiku = f.find((x) => x.used === "claude-haiku-4-5")!;
   assert.equal(haiku.gone, false, "claude-haiku-4-5-20251001 est l'instantané de claude-haiku-4-5");
   assert.equal(haiku.newer?.id, "claude-haiku-5-5");
-  assert.equal(findingText(f.find((x) => x.used === "claude-sonnet-5-5")!), "Modèle à mettre à jour : opus et sonnet utilisent claude-sonnet-5-5, claude-sonnet-6 est disponible depuis le 01/12.");
+  assert.equal(findingText(f.find((x) => x.used === "claude-sonnet-5-5")!), "Modèle à mettre à jour : opus et sonnet utilisent claude-sonnet-5-5, claude-sonnet-6 est disponible depuis le 25/12.");
   // Un id hors famille Claude (fournisseur compatible OpenAI) n'est pas comparé.
   assert.deepEqual(modelFindings(CURRENT, new Map([["gpt-5.6-sol", ["opus"]]])), []);
 });
@@ -96,6 +98,20 @@ test("plus récent disponible : « haiku utilise X, Y est disponible depuis le J
   const r = await readModelFreshness({ now: NOW });
   assert.ok(r.state === "ok");
   assert.deepEqual(r.findings.map(findingText), ["Modèle à mettre à jour : haiku utilise claude-haiku-5-5, claude-haiku-6 est disponible depuis le 03/12."]);
+});
+
+test("les 5.6 sorties le 21/12 : les défauts du code sont à jour, un id 5.5 forcé par variable est signalé", async () => {
+  const { readModelFreshness, findingText } = await import("../lib/model-freshness");
+  const r = await readModelFreshness({ now: NOW });
+  assert.ok(r.state === "ok");
+  assert.deepEqual(r.findings, [], "opus → claude-opus-5-6, sonnet → claude-sonnet-5-6 : rien de plus récent");
+  await (await import("../db/auth-store")).authRun(`DELETE FROM app_meta WHERE key LIKE 'model_%'`);
+  process.env.LLM_MODEL_OPUS = "claude-opus-5-5";
+  try {
+    const old = await readModelFreshness({ now: NOW });
+    assert.ok(old.state === "ok");
+    assert.deepEqual(old.findings.map(findingText), ["Modèle à mettre à jour : opus utilise claude-opus-5-5, claude-opus-5-6 est disponible depuis le 21/12."]);
+  } finally { delete process.env.LLM_MODEL_OPUS; }
 });
 
 test("déprécié : l'id utilisé n'apparaît plus dans la liste", async () => {

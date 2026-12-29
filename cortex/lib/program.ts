@@ -3,6 +3,7 @@ import { timesFallen } from "@/lib/next-up";
 import { q, nowStr, nowPlusDays } from "@/db/q";
 import { completeText, extractJson } from "@/lib/llm";
 import type { LlmModel } from "@/lib/llm/types";
+import type { JobStepInfo } from "@/lib/i18n/job-text";
 import { profile } from "@/lib/course-profile";
 import { ensureIndexSchema, indexExamExercises } from "@/lib/exam-index";
 import { createWeakness, ensureSchema as ensureWeaknessSchema } from "@/lib/weaknesses";
@@ -15,11 +16,11 @@ import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { COURSE_MATTER_RULE } from "@/lib/course-grounding";
 import { courseLanguageName, currentExamGenre, readStoredProfile } from "@/lib/exam-format";
 import { courseMatter, excludedSourceIds, readableTitle } from "@/lib/source-scope";
-import { annaleKind, annaleTopicWeights, balanceWeights, exerciseMark, exerciseShares, fairBudgets, fairSamples, splitExercises, type AnnaleForWeights, type AnnaleKind } from "@/lib/annale-exercises";
+import { UNSEEN_WEIGHT_MIN, annaleKind, annaleTopicWeights, balanceWeights, exerciseMark, exerciseName, exerciseShares, fairBudgets, fairSamples, splitExercises, type AnnaleForWeights, type AnnaleKind } from "@/lib/annale-exercises";
 import { isSolutionName, pickEnonces } from "@/lib/exam-names";
-import { isPastExamFiledAsSheet } from "@/lib/method/exercises";
+import { isExerciseSheet, isPastExamFiledAsSheet } from "@/lib/method/exercises";
 import { corpusOrderBy } from "@/lib/corpus-order";
-import { citedKeys, readSupports, supportKind, supportMarksRule, uncoveredNote, uncoveredSupports, type ReadKind, type ShownSupport, type SupportDoc, type UncoveredTheme } from "@/lib/program-supports";
+import { checkedSupports, citedKeys, keptNote, labelOverlap, readSupports, shortList, supportKind, supportMarksRule, uncoveredKeys, uncoveredNote, uncoveredSupports, vanishedNotions, type CitedNotion, type ReadKind, type ShownSupport, type SupportDoc, type UncoveredTheme } from "@/lib/program-supports";
 
 export type { UncoveredTheme };
 
@@ -171,7 +172,7 @@ async function gatherForBlueprint() {
       // Aucun en-tête d'exercice reconnu : l'épreuve entière, échantillonnée sur toute sa longueur.
       const texts = split[k].length ? split[k].map((e) => e.text) : [x.text];
       const bodies = fairSamples(texts, parts[k]);
-      weights.push({ id: `A${k + 1}`, kind: x.kind, exercises: texts.map((_, j) => ({ id: exerciseMark(k + 1, j + 1), points: split[k][j]?.points ?? null })) });
+      weights.push({ id: `A${k + 1}`, kind: x.kind, title: readableTitle(x.title), exercises: texts.map((_, j) => ({ id: exerciseMark(k + 1, j + 1), points: split[k][j]?.points ?? null })) });
       blocks.push(`${heads[k]}\n${bodies.map((b, j) => `${marks[k][j]}${b}`).join("\n")}`);
     });
     let out = blocks.join("\n\n");
@@ -213,6 +214,9 @@ async function gatherForBlueprint() {
  */
 const PLAN_BUDGET_WITH_ANNALES = 4000;
 
+/** Un document de programme d'après son nom (syllabus, plan, descriptif du cours) : rangé en note, il reste contrôlé. */
+const PROGRAMME_DOC = /syllabus|\bplan\b|scope|programme|\bprogram\b|outline|descriptif|course.?description/i;
+
 async function programSupports(excluded: Set<number>, planBudget: number): Promise<{ series: string; plan: string; shown: ShownSupport[] }> {
   const supportsOf = async (types: string[], kind: ReadKind, cap: number) => {
     const ph = types.map(() => "?").join(",");
@@ -235,7 +239,13 @@ async function programSupports(excluded: Set<number>, planBudget: number): Promi
       else bySource.set(Number(r.sid), { sid: Number(r.sid), title: readableTitle(r.title), text: r.text, solution: isSolutionName(r.path) || isSolutionName(r.title), doc: { type: r.type, title: r.title, path: r.path } });
     }
     // Une annale rangée en série n'est pas un thème du programme (même règle que les séries déclarées faites).
-    const docs = [...bySource.values()].filter((d) => kind !== "series" || !isPastExamFiledAsSheet(d.doc, d.text));
+    // Documents d'appui, lus mais jamais un thème à couvrir : une note (celles de l'étudiant : « À revoir
+    // avant examen », un dépouillement des annales) n'est pas un chapitre du cours, sauf un document de
+    // programme rangé en note (syllabus, plan du cours : lib/classify-file) ; un document fourre-tout qui
+    // n'est pas une feuille d'exercices (lib/method/exercises) n'est pas une série.
+    const docs = [...bySource.values()]
+      .filter((d) => kind !== "series" || !isPastExamFiledAsSheet(d.doc, d.text))
+      .map((d) => ({ ...d, unchecked: kind === "series" ? !isExerciseSheet(d.doc, d.text) : d.doc.type === "note" && !PROGRAMME_DOC.test(`${d.doc.title} ${d.doc.path.split("/").pop() ?? ""}`) }));
     return readSupports(docs, kind, cap);
   };
   const plan = await supportsOf(["note", "course_pdf", "course"], "chapter", planBudget);
@@ -296,7 +306,47 @@ export type AnalyzeResult = {
   topics: TopicView[];
   /** Séries et chapitres montrés au modèle qu'aucune notion ne cite (contrôle sans modèle). */
   uncovered: UncoveredTheme[];
+} & PreparationSignals;
+
+/**
+ * Ce qu'une préparation doit dire à l'étudiant dans l'étape finale de son job (preparationDone), en plus
+ * des thèmes non couverts : sans cela, ces étapes intermédiaires étaient écrasées par la suivante.
+ */
+export type PreparationSignals = {
+  /** Notions de la préparation précédente que le modèle n'a pas rendues, gardées (vanishedNotions). */
+  kept: string[];
+  /** Épreuves lues d'un bloc (aucun exercice reconnu) : leur part ne va à aucune notion. */
+  unsplit: string[];
+  /** Exercices d'annale qu'aucune notion ne cite (« Final 2024 #3 ») : leur part revient aux autres. */
+  uncited: string[];
 };
+
+/** Les citations rangées d'une notion (`topics.supports`), [] si illisibles. */
+function storedKeys(raw: string | null | undefined): string[] {
+  try { return raw ? (JSON.parse(raw) as unknown[]).map(String) : []; } catch { return []; }
+}
+
+/**
+ * Les notions que cette préparation ne rend plus (`stale`, citations de la passe précédente) : gardées quand leur
+ * départ serait silencieux (vanishedNotions), supprimées sinon. Une notion gardée n'est pas tombée cette fois
+ * (aucun exercice ne lui est rattaché) : poids plancher (ramené avec les autres par balanceStoredWeights), ses
+ * supports encore là. `shown` : tous les supports montrés au modèle ; `cited` : les citations de cette passe.
+ * Dans la transaction de l'appelant. Rend les notions gardées.
+ */
+async function settleVanished(stale: { id: number; label: string; supports: string[] }[], labels: Iterable<string>, shown: ShownSupport[], cited: string[]): Promise<CitedNotion[]> {
+  const checked = checkedSupports(shown);
+  const kept = vanishedNotions(stale, labels, new Set(shown.map((s) => s.key)), uncoveredKeys(checked, cited));
+  for (const r of stale) {
+    const k = kept.find((x) => x.label === r.label);
+    if (k) {
+      await q.run(
+        `UPDATE topics SET exam_count = 0, exam_weight = ?, source = CASE WHEN source = 'final' THEN 'cours' ELSE source END, supports = ? WHERE id = ?`,
+        UNSEEN_WEIGHT_MIN, JSON.stringify(k.supports), r.id,
+      );
+    } else await q.run(`DELETE FROM topics WHERE id = ?`, r.id);
+  }
+  return kept;
+}
 
 /**
  * Classe chaque exercice des vrais finals en un TYPE/MÉTHODE et en compte la fréquence → un
@@ -410,12 +460,14 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
   );
   const computed = verdict.weights;
   const exercisesRead = corpus.annales.weights.reduce((n, a) => n + (a.exercises.length > 1 ? a.exercises.length : 0), 0);
+  const unsplit = verdict.blocks.map((id) => corpus.annales.weights.find((a) => a.id === id)?.title).filter((t): t is string => !!t);
+  const uncited = (computed?.uncited ?? []).map((m) => exerciseName(m, corpus.annales.weights));
   if (corpus.annales.weights.length && !computed) {
     step(`Poids des notions : ${exercisesRead} exercice(s) reconnu(s) dans ${corpus.annales.weights.length} épreuve(s), ${Math.round(verdict.citedShare)} % de l'examen rattaché à une notion : poids du modèle gardés.`, 78);
-  } else if (computed && verdict.blocks.length) {
-    step(`${verdict.blocks.length} épreuve(s) sans exercice reconnu (${verdict.blocks.join(", ")}) : leur part ne va à aucune notion en particulier.`, 78);
+  } else if (computed && unsplit.length) {
+    step(`${unsplit.length} épreuve(s) sans exercice reconnu (${shortList(unsplit, 6)}) : leur part ne va à aucune notion en particulier.`, 78);
   }
-  if (computed?.uncited.length) step(`${computed.uncited.length} exercice(s) d'annale sans notion (${computed.uncited.slice(0, 6).join(", ")}) : leur part revient aux autres notions.`, 78);
+  if (uncited.length) step(`${uncited.length} exercice(s) d'annale sans notion (${shortList(uncited, 6)}) : leur part revient aux autres notions.`, 78);
   const upSql = `INSERT INTO topics (label, method, exo_type, trap, category, archetype, exam_weight, exam_count, source, description, supports)
      VALUES (?,?,?,?,?,?,?,?,?,?,?)
      ON CONFLICT(label) DO UPDATE SET
@@ -425,13 +477,16 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
        source=excluded.source, description=excluded.description, supports=excluded.supports`;
   const knownArche = new Set(p.archetypes.map((a) => a.id));
   const labels = new Set(cleaned.map((t) => t.label.trim().slice(0, 160)));
+  let kept: CitedNotion[] = [];
   await q.tx(async () => {
     // L'analyse REFAIT la carte : une notion qu'elle ne rend plus (préparation précédente, source
-    // reclassée depuis, index d'une grille d'évaluation) disparaît, sauf si l'étudiant l'a travaillée.
-    const stale = await q.all<{ id: number; label: string }>(
-      `SELECT t.id, t.label FROM topics t WHERE NOT EXISTS (SELECT 1 FROM mastery m WHERE m.topic_id = t.id AND m.attempts > 0)`,
-    );
-    for (const r of stale) if (!labels.has(r.label)) await q.run(`DELETE FROM topics WHERE id = ?`, r.id);
+    // reclassée depuis, index d'une grille d'évaluation) disparaît, sauf si l'étudiant l'a travaillée,
+    // ou si ses supports sont toujours là sans qu'une notion nouvelle la reprenne (vanishedNotions) :
+    // gardée, et l'étape le dit.
+    const stale = (await q.all<{ id: number; label: string; supports: string | null }>(
+      `SELECT t.id, t.label, t.supports FROM topics t WHERE NOT EXISTS (SELECT 1 FROM mastery m WHERE m.topic_id = t.id AND m.attempts > 0)`,
+    )).filter((r) => !labels.has(r.label));
+    kept = await settleVanished(stale.map((r) => ({ id: r.id, label: r.label, supports: storedKeys(r.supports) })), labels, corpus.shown, supportKeys.flat());
     for (const [k, t] of cleaned.entries()) {
       const w = computed?.weights[k];
       await q.run(
@@ -451,12 +506,16 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
     }
     // Les supports montrés cette fois : le contrôle de couverture les compare aux citations.
     await q.exec(`DELETE FROM program_supports`);
-    for (const [k, s] of corpus.shown.entries()) await q.run(`INSERT INTO program_supports (ref, kind, title, seq) VALUES (?,?,?,?)`, s.key, s.kind, s.title, k);
+    for (const [k, s] of checkedSupports(corpus.shown).entries()) await q.run(`INSERT INTO program_supports (ref, kind, title, seq) VALUES (?,?,?,?)`, s.key, s.kind, s.title, k);
   });
+  if (kept.length) {
+    await balanceStoredWeights();
+    step(`Programme${keptNote(kept.map((k) => k.label))}`, 90);
+  }
   const overview = await programOverview();
   if (overview.uncovered.length) step(`Programme${uncoveredNote(overview.uncovered)}`, 95);
   step("Taxonomie prête ✓", 100);
-  return { count: cleaned.length, topics: overview.topics, uncovered: overview.uncovered };
+  return { count: cleaned.length + kept.length, topics: overview.topics, uncovered: overview.uncovered, kept: kept.map((k) => k.label), unsplit, uncited };
 }
 
 // ---------------- Agrégation de la partition DEPUIS l'index exo-par-exo ----------------
@@ -671,6 +730,8 @@ export type AggregateResult = {
   types: PartitionType[];
   /** Thèmes du programme jamais tombés rendus par le regroupement (notions à exam_count 0). */
   programme: string[];
+  /** Notions jamais tombées de la préparation précédente, absentes de ce regroupement, gardées (vanishedNotions). */
+  kept: string[];
 };
 
 /**
@@ -723,7 +784,7 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
   const aggs = partitionIndex(exos, clusters, knownArche);
   const clustered = clusters.length > 0;
   const cover = programCoverage(clusters, aggs, rawCount, program?.shown ?? []);
-  if (opts.dryRun) return { count: aggs.length, exercises: exos.length, clustered, types: aggs, programme: cover.programme.map((c) => c.label) };
+  if (opts.dryRun) return { count: aggs.length, exercises: exos.length, clustered, types: aggs, programme: cover.programme.map((c) => c.label), kept: [] };
   const weightOf = await indexWeights(exos, aggs);
 
   // reconstruit `topics` (depuis l'index) — on remplace les types d'index, on PRÉSERVE la maîtrise
@@ -740,7 +801,10 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
      VALUES (?,?,?,?,0,0,?,?,?)
      ON CONFLICT(label) DO UPDATE SET method=excluded.method, category=excluded.category, archetype=excluded.archetype,
        exam_weight=0, exam_count=0, source=excluded.source, description=excluded.description, supports=excluded.supports`;
+  let kept: CitedNotion[] = [];
   await q.tx(async () => {
+    // Citations de la passe précédente, lues avant d'être effacées : une notion qui disparaît se juge sur elles.
+    const before = new Map((await q.all<{ id: number; supports: string | null }>(`SELECT id, supports FROM topics`)).map((r) => [r.id, storedKeys(r.supports)]));
     // table rase des types DÉRIVÉS DE L'INDEX (source='final') qui ne sont plus dans la partition
     // (évite les types périmés d'un run précédent). Les types séries/cours sont préservés ;
     // la maîtrise des types supprimés cascade (sur cold-start il n'y en a pas).
@@ -765,11 +829,13 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
     }
     if (cover.cited) {
       // Le regroupement a refait le programme : une notion jamais tombée qu'il ne rend plus (passe
-      // précédente) disparaît, sauf si l'étudiant l'a travaillée (même règle que l'analyse résumée).
-      const stale = await q.all<{ id: number; label: string }>(
+      // précédente) disparaît, sauf si l'étudiant l'a travaillée, ou si ses supports sont toujours là sans
+      // qu'une notion de ce regroupement la reprenne (même règle que l'analyse résumée) : gardée.
+      const stale = (await q.all<{ id: number; label: string }>(
         `SELECT t.id, t.label FROM topics t WHERE t.exam_count = 0 AND NOT EXISTS (SELECT 1 FROM mastery m WHERE m.topic_id = t.id AND m.attempts > 0)`,
-      );
-      for (const r of stale) if (!programmeLabels.has(r.label) && !newLabels.has(r.label)) await q.run(`DELETE FROM topics WHERE id = ?`, r.id);
+      )).filter((r) => !programmeLabels.has(r.label) && !newLabels.has(r.label));
+      const cited = [...[...cover.supportsOf.values()].flat(), ...cover.programme.flatMap((c) => c.keys)];
+      kept = await settleVanished(stale.map((r) => ({ id: r.id, label: r.label, supports: before.get(r.id) ?? [] })), [...newLabels, ...programmeLabels], program!.shown, cited);
     }
     for (const c of cover.programme) {
       const keys = c.keys;
@@ -784,16 +850,17 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
     }
     // Les supports montrés cette fois : le contrôle de couverture les compare aux citations.
     await q.exec(`DELETE FROM program_supports`);
-    if (cover.cited) for (const [k, sup] of program!.shown.entries()) await q.run(`INSERT INTO program_supports (ref, kind, title, seq) VALUES (?,?,?,?)`, sup.key, sup.kind, sup.title, k);
+    if (cover.cited) for (const [k, sup] of checkedSupports(program!.shown).entries()) await q.run(`INSERT INTO program_supports (ref, kind, title, seq) VALUES (?,?,?,?)`, sup.key, sup.kind, sup.title, k);
   });
   // dé-doublonnage « à la source » : retire les notions EMPILÉES (analyses passées, FR/EN,
   // séries/cours SANS exos) qui font DOUBLON d'une notion réellement tombée. Zéro perte de signal :
   // on ne touche qu'aux notions jamais tombées (exam_count=0) subsumées par une notion tombée. Les
   // thèmes du programme rendus par ce regroupement restent : le modèle les a distingués dans le même appel.
-  const removed = await dedupeStackedTopics(programmeLabels);
+  const removed = await dedupeStackedTopics(new Set([...programmeLabels, ...kept.map((k) => k.label)]));
   await balanceStoredWeights();
+  if (kept.length) step(`Programme${keptNote(kept.map((k) => k.label))}`, 99);
   step(`Partition : ${aggs.length} types sur ${exos.length} exos indexés${cover.programme.length ? `, ${cover.programme.length} thème(s) du programme jamais tombé(s)` : ""}${removed ? ` (+${removed} doublons empilés retirés)` : ""} ✓`, 100);
-  return { count: aggs.length + cover.programme.length - removed, exercises: exos.length, clustered, types: aggs, programme: cover.programme.map((c) => c.label) };
+  return { count: aggs.length + cover.programme.length + kept.length - removed, exercises: exos.length, clustered, types: aggs, programme: cover.programme.map((c) => c.label), kept: kept.map((k) => k.label) };
 }
 
 /**
@@ -841,11 +908,6 @@ async function balanceStoredWeights(): Promise<void> {
   });
 }
 
-/** Tokens signifiants d'un label (≥ 3 lettres, sans accents), pour comparer deux notions. */
-function labelTokens(label: string): Set<string> {
-  return new Set(norm(label).split(" ").filter((w) => w.length >= 3));
-}
-
 /**
  * Retire les notions JAMAIS TOMBÉES (exam_count = 0, typiquement source série/cours issue d'analyses
  * empilées) qui DOUBLONNENT une notion réellement tombée (recouvrement de tokens ≥ 50 % du plus petit).
@@ -855,41 +917,40 @@ function labelTokens(label: string): Set<string> {
 export async function dedupeStackedTopics(keep: Set<string> = new Set()): Promise<number> {
   await ensureProgramSchema();
   const rows = await q.all<{ id: number; label: string; exam_count: number }>(`SELECT id, label, exam_count FROM topics`);
-  const fallen = rows.filter((r) => (r.exam_count ?? 0) > 0).map((r) => ({ ...r, toks: labelTokens(r.label) }));
+  const fallen = rows.filter((r) => (r.exam_count ?? 0) > 0);
   if (!fallen.length) return 0;
   let removed = 0;
   for (const r of rows) {
     if ((r.exam_count ?? 0) > 0 || keep.has(r.label)) continue; // jamais toucher une notion tombée
-    const t = labelTokens(r.label);
-    if (!t.size) continue;
-    const dup = fallen.some((f) => {
-      if (f.id === r.id) return false;
-      let inter = 0;
-      for (const w of t) if (f.toks.has(w)) inter++;
-      const denom = Math.min(t.size, f.toks.size) || 1;
-      return inter / denom >= 0.5;
-    });
+    const dup = fallen.some((f) => f.id !== r.id && labelOverlap(r.label, f.label) >= 0.5);
     if (dup) { await q.run(`DELETE FROM topics WHERE id = ?`, r.id); removed++; }
   }
   return removed;
 }
 
+export type PreparationResult = { exams: number; exercises: number; types: number; chapters: number; mapped: number; uncovered: UncoveredTheme[] } & PreparationSignals;
+
 /**
  * Construit le blueprint EXHAUSTIF : index exo-par-exo des finals → agrégation en partition
  * typée à vrais poids. Repli sur l'ancien résumé (analyzeBlueprint) si aucun final indexable.
  */
-export async function rebuildBlueprintFromIndex(opts: { onStep?: (m: string, p: number) => void } = {}): Promise<{ exams: number; exercises: number; types: number; chapters: number; mapped: number; uncovered: UncoveredTheme[] }> {
+
+export async function rebuildBlueprintFromIndex(opts: { onStep?: (m: string, p: number) => void } = {}): Promise<PreparationResult> {
   const step = opts.onStep ?? (() => {});
   const idx = await indexExamExercises({ onStep: (s, p) => step(s, Math.round(p * 0.65)) });
   let types: number;
+  let signals: PreparationSignals;
   if (!idx.exercises) {
     step("Aucun final indexable → repli sur l'analyse résumée…", 66);
     const r = await analyzeBlueprint({ onStep: (s, p) => step(s, 66 + Math.round(p * 0.08)) });
     types = r.count;
+    signals = { kept: r.kept, unsplit: r.unsplit, uncited: r.uncited };
   } else {
     // Programme (séries, plan) lu dans le même appel de regroupement : citations et thèmes jamais tombés.
     const agg = await aggregateTopicsFromIndex({ onStep: (s, p) => step(s, 65 + Math.round(p * 0.09)) });
     types = agg.count;
+    // Chemin index : chaque exercice indexé a un type (aucun « sans notion »), une épreuve se lit en images.
+    signals = { kept: agg.kept, unsplit: [], uncited: [] };
   }
   // plan de cours du prof + rattachement des notions (repli propre si non dérivable).
   const plan = await rebuildCoursePlan({ onStep: (s, p) => step(`Plan de cours : ${s}`, 74 + Math.round(p * 0.12)) });
@@ -903,7 +964,25 @@ export async function rebuildBlueprintFromIndex(opts: { onStep?: (m: string, p: 
   }
   const { uncovered } = await programOverview();
   if (uncovered.length) step(`Programme${uncoveredNote(uncovered)}`, 100);
-  return { exams: idx.exams, exercises: idx.exercises, types, chapters: plan.plan.chapters, mapped: plan.map.mapped, uncovered };
+  return { exams: idx.exams, exercises: idx.exercises, types, chapters: plan.plan.chapters, mapped: plan.map.mapped, uncovered, ...signals };
+}
+
+/**
+ * L'étape finale d'un job de préparation : `prefix` (« Index : … ✓ »), puis ce que l'étudiant doit savoir de la
+ * carte (thèmes sans notion, notions gardées, épreuves lues d'un bloc, exercices d'annale sans notion). La
+ * phrase française fait le journal ; `stepInfo` porte les mêmes listes sans langue (lib/i18n/job-text).
+ */
+export function preparationDone(prefix: string, res: { uncovered: UncoveredTheme[] } & PreparationSignals): { currentStep: string; stepInfo: JobStepInfo } {
+  const unsplit = res.unsplit.length ? ` · ${res.unsplit.length} épreuve(s) lue(s) d'un bloc, aucun exercice reconnu (leur part ne va à aucune notion) : ${shortList(res.unsplit)}` : "";
+  const uncited = res.uncited.length ? ` · ${res.uncited.length} exercice(s) d'annale sans notion (leur part revient aux autres) : ${shortList(res.uncited)}` : "";
+  const currentStep = `${prefix}${uncoveredNote(res.uncovered)}${keptNote(res.kept)}${unsplit}${uncited}`;
+  const any = res.uncovered.length || res.kept.length || res.unsplit.length || res.uncited.length;
+  return {
+    currentStep,
+    stepInfo: any
+      ? { key: "prepared", uncovered: res.uncovered.map((u) => u.title), kept: res.kept, unsplit: res.unsplit, uncited: res.uncited }
+      : { key: "done" },
+  };
 }
 
 // ---------------- Vue « Couverture & Maîtrise » ----------------

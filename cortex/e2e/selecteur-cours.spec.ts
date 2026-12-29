@@ -3,9 +3,10 @@ import { APP_TIME_ZONE } from "../lib/i18n/messages";
 import { expectNoHorizontalScroll, loginPersona } from "./helpers";
 
 /**
- * CHANGER DE COURS — la liste permanente de la barre latérale (ordinateur), la feuille du bas (iPhone) et la page
- * Mes cours. Verrouillé : choisir écrit `?course=` (rechargement et lien partagé gardent le cours), seule la liste
- * défile, archiver se fait d'un geste et s'annule, un archivé se réactive sur place, tout marche au clavier.
+ * CHANGER DE COURS — le bouton du cours ouvert et son panneau de verre (barre latérale, ordinateur), la feuille du
+ * bas (iPhone) et la page Mes cours. Verrouillé : choisir écrit `?course=` (rechargement et lien partagé gardent le
+ * cours), le panneau défile seul, archiver se fait d'un geste et s'annule, un archivé se réactive sur place, tout
+ * marche au clavier, un clic en plein mouvement repart sans attendre.
  * Cours fictifs, un compte neuf par test.
  */
 // Date de calendrier à Zurich, comme `daysToFinal` : en UTC, entre minuit et 1 h, « dans 12 j » devenait « 11 j ».
@@ -41,15 +42,23 @@ async function account(page: Page, courses: readonly { name: string; code: strin
 }
 
 const option = (root: Locator, name: string) => root.getByRole("option", { name: new RegExp(name) });
+/** Ordinateur : le bouton du cours ouvert, en haut de la barre latérale, et la liste de son panneau de verre. */
+const railButton = (page: Page) => page.getByRole("complementary").getByRole("button", { name: /changer de cours/ });
+const panelList = (page: Page) => page.getByRole("listbox", { name: "Mes cours" });
 const courseParam = (page: Page) => new URL(page.url()).searchParams.get("course");
 
-test.describe("ordinateur", () => {
-  test("choisir dans la barre écrit l'adresse, archiver s'annule, réactiver ramène le cours", async ({ page }) => {
+test.describe("ordinateur", { tag: "@webkit" }, () => {
+  test("le bouton ouvre le panneau ; choisir écrit l'adresse, archiver s'annule, réactiver ramène le cours", async ({ page }) => {
     const ids = await account(page, COURSES);
     await page.goto(`/examens?course=${ids["Chimie des couleurs"]}`);
-    const rail = page.getByRole("complementary");
-    const list = rail.getByRole("listbox", { name: "Mes cours" });
+    const button = railButton(page);
+    await expect(button).toContainText("Chimie des couleurs");
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await expect(panelList(page)).toHaveCount(0);
 
+    await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    const list = panelList(page);
     // Ordre : prochain final d'abord, sans date à la fin par nom.
     await expect(list.getByRole("option")).toHaveCount(10);
     const names = await list.getByRole("option").allInnerTexts();
@@ -57,78 +66,156 @@ test.describe("ordinateur", () => {
     expect(names[0]).toContain("CS-902 · final dans 12 j");
     expect(names[8]).toContain("Botanique urbaine");
     expect(names[9]).toContain("Chimie des couleurs");
-
-    // Le cours ouvert (dernier de la liste) est visible sans défiler, et seule la liste défile.
     await expect(option(list, "Chimie des couleurs")).toHaveAttribute("aria-selected", "true");
-    await expect(option(list, "Chimie des couleurs")).toBeInViewport({ ratio: 0.9 });
-    const nav = rail.getByRole("navigation", { name: "Navigation principale" });
-    const before = await nav.boundingBox();
-    await option(list, "Chimie des couleurs").hover();
-    await page.mouse.wheel(0, -2000);
-    await expect(option(list, FIRST)).toBeInViewport({ ratio: 0.9 });
-    expect(await nav.boundingBox()).toEqual(before);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
-    // Choisir : l'adresse porte le cours, un rechargement le garde.
+    // Choisir : le panneau se ferme, le bouton porte le cours, l'adresse aussi, un rechargement le garde.
     await option(list, "Algèbre des nuages").click();
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await expect(button).toContainText("Algèbre des nuages");
+    await expect(button).toBeFocused();
     await expect.poll(() => courseParam(page)).toBe(ids["Algèbre des nuages"]);
     await page.reload();
-    await expect(option(list, "Algèbre des nuages")).toHaveAttribute("aria-selected", "true");
+    await expect(button).toContainText("Algèbre des nuages");
 
-    // Filtre.
-    await rail.getByRole("searchbox", { name: "Filtrer mes cours" }).fill("ma906");
+    // Filtre (dès 8 cours).
+    await button.click();
+    await page.getByRole("searchbox", { name: "Filtrer mes cours" }).fill("ma906");
     await expect(list.getByRole("option")).toHaveCount(1);
-    await rail.getByRole("searchbox", { name: "Filtrer mes cours" }).fill("");
+    await page.getByRole("searchbox", { name: "Filtrer mes cours" }).fill("");
+    await expect(list.getByRole("option")).toHaveCount(10);
 
-    // Archiver le cours ouvert : le prochain final prend sa place ; Annuler le ramène, ouvert.
+    // Archiver le cours ouvert : le prochain final prend sa place, le panneau reste ouvert ; Annuler le ramène.
     await option(list, "Algèbre des nuages").hover();
-    await rail.getByRole("button", { name: "Archiver Algèbre des nuages" }).click();
+    await page.getByRole("button", { name: "Archiver Algèbre des nuages" }).click();
     await expect(option(list, "Algèbre des nuages")).toHaveCount(0);
     await expect(option(list, FIRST)).toHaveAttribute("aria-selected", "true");
+    await expect(button).toContainText(FIRST);
     await expect.poll(() => courseParam(page)).toBe(ids[FIRST]);
     await page.getByRole("button", { name: "Annuler" }).click();
     await expect(option(list, "Algèbre des nuages")).toHaveAttribute("aria-selected", "true");
+    await expect(button).toHaveAttribute("aria-expanded", "true");
 
     // Archiver un autre cours, le retrouver dans Archivés, le réactiver : le cours ouvert ne bouge pas.
     await option(list, "Probabilités du quotidien").hover();
-    await rail.getByRole("button", { name: "Archiver Probabilités du quotidien" }).click();
-    const archived = rail.getByRole("button", { name: "Archivés (1)" });
+    await page.getByRole("button", { name: "Archiver Probabilités du quotidien" }).click();
+    const archived = page.getByRole("button", { name: "Archivés (1)" });
     await archived.click();
     await expect(archived).toHaveAttribute("aria-expanded", "true");
-    await rail.getByRole("button", { name: "Réactiver Probabilités du quotidien" }).click();
+    await page.getByRole("button", { name: "Réactiver Probabilités du quotidien" }).click();
     await expect(option(list, "Probabilités du quotidien")).toHaveCount(1);
     await expect(archived).toHaveCount(0);
     await expect(option(list, "Algèbre des nuages")).toHaveAttribute("aria-selected", "true");
+
+    // Clic dehors : le panneau se ferme.
+    await page.getByRole("main").click({ position: { x: 700, y: 400 } });
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await expect(list).toHaveCount(0);
   });
 
-  test("clavier : les flèches parcourent sans changer de cours, Entrée choisit, Échap revient au cours ouvert", async ({ page }) => {
+  test("clavier : Entrée ouvre sur le cours ouvert, flèches, Début, Fin, Entrée choisit, Échap ferme et rend le focus", async ({ page }) => {
     const ids = await account(page, COURSES.slice(1, 5));
     await page.goto(`/examens?course=${ids[FIRST]}`);
-    const list = page.getByRole("complementary").getByRole("listbox", { name: "Mes cours" });
-    await option(list, FIRST).focus();
+    const button = railButton(page);
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const list = panelList(page);
+    await expect(option(list, FIRST)).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(option(list, "Algèbre des nuages")).toBeFocused();
     await expect(option(list, FIRST)).toHaveAttribute("aria-selected", "true");
-    await page.keyboard.press("Escape");
+    await page.keyboard.press("Home");
     await expect(option(list, FIRST)).toBeFocused();
     await page.keyboard.press("End");
     await expect(option(list, "Histoire des cartes")).toBeFocused();
+    // Un seul arrêt de tabulation dans la liste : Tab mène à l'action de la ligne atteinte.
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Archiver Histoire des cartes" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(option(list, "Histoire des cartes")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await expect(button).toBeFocused();
+    await expect(button).toContainText(FIRST);
+
+    await page.keyboard.press("Enter");
+    await expect(option(list, FIRST)).toBeFocused();
+    await page.keyboard.press("End");
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Enter");
-    await expect(option(list, "Systèmes imaginaires")).toHaveAttribute("aria-selected", "true");
+    await expect(button).toBeFocused();
+    await expect(button).toContainText("Systèmes imaginaires");
     await expect.poll(() => courseParam(page)).toBe(ids["Systèmes imaginaires"]);
-    // La touche Tab mène à l'action de la ligne : tout se fait sans souris.
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "Archiver Systèmes imaginaires" })).toBeFocused();
   });
 
-  test("un seul cours : son nom, sans liste ni choix promis", async ({ page }) => {
+  test("clic pendant l'ouverture : il referme sans attendre ; un troisième clic rouvre un panneau utilisable", async ({ page }) => {
+    await account(page, COURSES.slice(1, 8));
+    await page.goto("/examens");
+    const button = railButton(page);
+    await button.click();
+    await button.click({ delay: 0 });
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await expect(panelList(page)).toHaveCount(0);
+    await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    // Choisir tout de suite, sans attendre la fin du mouvement.
+    await option(panelList(page), "Probabilités du quotidien").click();
+    await expect(button).toContainText("Probabilités du quotidien");
+  });
+
+  for (const viewport of [{ width: 1512, height: 827 }, { width: 1280, height: 720 }]) {
+    test(`${viewport.width}×${viewport.height}, 7 cours : tout le panneau se lit sans rien couper, la barre tient sans défiler`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await account(page, COURSES.slice(0, 7));
+      await page.goto("/examens");
+      const rail = page.getByRole("complementary");
+      // Toute la navigation de la barre tient, jusqu'au compte en pied.
+      const overflow = await rail.evaluate((aside) => [...aside.querySelectorAll<HTMLElement>("*")].filter((el) => el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== "visible").length);
+      expect(overflow, "aucune zone de la barre ne défile").toBe(0);
+      await expect(rail.getByRole("button", { name: "Mon compte" })).toBeInViewport({ ratio: 1 });
+
+      await railButton(page).click();
+      const options = panelList(page).getByRole("option");
+      await expect(options).toHaveCount(7);
+      for (const o of await options.all()) {
+        await expect(o).toBeInViewport({ ratio: 1 });
+        const clipped = await o.evaluate((el) => [...el.querySelectorAll<HTMLElement>("[data-course-name]")].some((n) => n.scrollHeight > n.clientHeight + 1));
+        expect(clipped, "aucun nom coupé").toBe(false);
+      }
+      await expect(page.getByRole("link", { name: "Ajouter un cours" })).toBeInViewport({ ratio: 1 });
+    });
+  }
+
+  test("12 cours : le panneau défile seul et garde le pied à portée", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await account(page, [...COURSES, { name: "Géologie des toits", code: "GE-911" }, { name: "Logique des files", code: "CS-912", examDate: day(5) }]);
+    await page.goto("/examens");
+    await railButton(page).click();
+    const list = panelList(page);
+    await expect(list.getByRole("option")).toHaveCount(12);
+    await expect(page.getByRole("link", { name: "Ajouter un cours" })).toBeInViewport({ ratio: 1 });
+    const last = list.getByRole("option").last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test("un seul cours : son nom, sans bouton ni liste ; l'ajout reste à portée", async ({ page }) => {
     await account(page, COURSES.slice(1, 2));
     await page.goto("/examens");
     const rail = page.getByRole("complementary");
     await expect(rail.getByText("Systèmes imaginaires")).toBeVisible();
-    await expect(rail.getByRole("listbox")).toHaveCount(0);
+    await expect(rail.getByRole("button", { name: /changer de cours/ })).toHaveCount(0);
+    await expect(page.getByRole("listbox")).toHaveCount(0);
     await expect(rail.getByRole("link", { name: "Ajouter un cours" })).toBeVisible();
+    await expect(rail.getByRole("link", { name: "Gérer mes cours" })).toBeVisible();
+  });
+
+  test("aucun cours : l'ajout à la place du bouton", async ({ page }) => {
+    await account(page, []);
+    await page.goto("/examens");
+    const rail = page.getByRole("complementary");
+    await expect(rail.getByRole("link", { name: "Ajouter un cours" })).toBeVisible();
+    await expect(rail.getByRole("button", { name: /changer de cours/ })).toHaveCount(0);
   });
 
   test("Mes cours : la ligne ouvre le cours, « En cours » le marque, le menu archive et l'on réactive", async ({ page }) => {
@@ -147,7 +234,7 @@ test.describe("ordinateur", () => {
 
     await main.getByRole("link", { name: "Histoire des cartes" }).click();
     await expect(page).toHaveURL(new RegExp(`/tableau-de-bord\\?course=${ids["Histoire des cartes"]}$`));
-    await expect(option(page.getByRole("complementary"), "Histoire des cartes")).toHaveAttribute("aria-selected", "true");
+    await expect(railButton(page)).toContainText("Histoire des cartes");
   });
 });
 

@@ -1,6 +1,7 @@
 import { listCourses } from "@/lib/courses";
 import type { CoursePatch, CourseRow } from "@/db/courses-store";
 import { nowStr } from "@/db/q";
+import { isCalendarDate } from "@/lib/exam-date";
 import { InvalidFormatError, LANGUAGES, parseDeclaredFormat, type DeclaredFormat } from "@/lib/exam-format";
 import { UserFacingError, type UserError } from "@/lib/i18n/user-error";
 
@@ -156,7 +157,7 @@ export function buildCourseRow(input: CourseInput, ownerUserId: string): CourseR
   }
 
   const examDate = str(input.examDate, "examDate", { max: 10 });
-  if (examDate && !/^\d{4}-\d{2}-\d{2}$/.test(examDate)) {
+  if (examDate && !isCalendarDate(examDate)) {
     throw new InvalidCourseError({ code: "course_exam_date_invalid" });
   }
   // Non saisie → null : la durée de l'épreuve vient alors du format (annale, déclaration), jamais
@@ -234,7 +235,7 @@ export function coursePatchOf(body: Record<string, unknown>): CoursePatch {
   if (body.teachers !== undefined) patch.teachers = JSON.stringify(parseTeachers(body.teachers));
   if (body.examDate !== undefined) {
     const d = body.examDate === null ? "" : text(body.examDate, 10, "examDate");
-    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new InvalidCourseError({ code: "course_exam_date_expected" });
+    if (d && !isCalendarDate(d)) throw new InvalidCourseError({ code: "course_exam_date_expected" });
     patch.exam_date = d || null;
     // Dite par l'étudiant (page du cours, update_course) : plus la provenance d'une date venue de la fiche.
     patch.exam_date_meta = null;

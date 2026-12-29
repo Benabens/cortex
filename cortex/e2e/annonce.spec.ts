@@ -94,7 +94,7 @@ test("trois arrêts avec des cours : la liste, la Méthode, le bouton principal 
   await expect(page).toHaveURL(/\/$/);
 
   await expect(dialog.getByText("1 sur 3")).toBeVisible();
-  await expect(dialog.getByText("Tes cours restent à gauche. Un clic pour en changer.")).toBeVisible();
+  await expect(dialog.getByText("Ton cours ouvert est en haut à gauche. Un clic dessus pour en changer.")).toBeVisible();
   await expectHaloAround(page, page.locator('aside [data-tour="courses"]'));
 
   await dialog.getByRole("button", { name: "Suivant" }).click();

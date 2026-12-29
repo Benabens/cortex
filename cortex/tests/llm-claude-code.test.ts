@@ -142,9 +142,27 @@ test("provider claude-code en mode banc (CORTEX_CLAUDE_CODE_LEAN=1) : harnais mi
 
     await claudeCodeProvider.complete({ prompt: "Question" });
     const bare = fs.readFileSync(argsFile, "utf8").split("\u001e").filter(Boolean);
-    assert.equal(bare[bare.indexOf("--effort") + 1], "high", "effort absent : défaut de l'API");
+    // Effort absent : celui que l'API prendrait (Opus 5.5 / 5.6 : medium), pas « high » pour tous.
+    assert.equal(bare[bare.indexOf("--effort") + 1], "medium", "effort absent sur Opus : défaut de l'API");
     assert.ok(bare[bare.indexOf("--system-prompt") + 1].length > 0, "système absent : un système minimal remplace celui de Claude Code");
+    for (const [model, effort] of [["claude-sonnet-5-6", "high"], ["claude-sonnet-5-5", "high"], ["claude-opus-5-6", "medium"], ["claude-haiku-5-5", "medium"]]) {
+      await claudeCodeProvider.complete({ prompt: "Question", model });
+      const a = fs.readFileSync(argsFile, "utf8").split("\u001e").filter(Boolean);
+      assert.equal(a[a.indexOf("--effort") + 1], effort, `${model} sans effort : comme l'API (Sonnet 5.6 épinglé à high)`);
+    }
   } finally {
     delete process.env.CORTEX_CLAUDE_CODE_LEAN;
   }
+});
+
+test("provider claude-code : l'id rendu est celui que le CLI a réellement utilisé (modelUsage), pas l'alias demandé", async () => {
+  installFakeBin(`printf '%s' '{"result":"ok","usage":{"input_tokens":3,"output_tokens":4},"modelUsage":{"claude-opus-5-6":{"inputTokens":3,"outputTokens":4}}}'`);
+  const res = await claudeCodeProvider.complete({ prompt: "Question", model: "opus" });
+  assert.equal(res.model, "claude-opus-5-6");
+  // Plusieurs modèles (sous-appel du CLI) : celui qui a produit le plus de sortie.
+  installFakeBin(`printf '%s' '{"result":"ok","modelUsage":{"claude-haiku-5-5":{"outputTokens":2},"claude-sonnet-5-6":{"outputTokens":40}}}'`);
+  assert.equal((await claudeCodeProvider.complete({ prompt: "Question", model: "sonnet" })).model, "claude-sonnet-5-6");
+  // Vieux CLI sans modelUsage : l'id passé au CLI.
+  installFakeBin(`printf '%s' '{"result":"ok"}'`);
+  assert.equal((await claudeCodeProvider.complete({ prompt: "Question", model: "claude-opus-5-5" })).model, "claude-opus-5-5");
 });

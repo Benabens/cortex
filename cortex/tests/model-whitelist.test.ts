@@ -30,7 +30,7 @@ after(() => {
 test("mapModel : un id complet est refusé sur un fournisseur payant, les alias logiques passent", async () => {
   const { mapModel, isLlmModel } = await import("../lib/llm/config");
   delete process.env.LLM_ALLOW_OPUS;
-  assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5-5", "opus → sonnet sans LLM_ALLOW_OPUS");
+  assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5-6", "opus → sonnet sans LLM_ALLOW_OPUS");
   assert.equal(mapModel("haiku", "anthropic"), "claude-haiku-5-5");
   assert.throws(() => mapModel("claude-opus-4-8" as never, "anthropic"), /refusé|non autorisé/i);
   assert.throws(() => mapModel("gpt-5" as never, "openai-compatible"), /refusé|non autorisé/i);
@@ -43,9 +43,11 @@ test("mapModel : un id complet est refusé sur un fournisseur payant, les alias 
 test("tarif inconnu → tarif le plus cher de la grille (jamais sous-compté)", async () => {
   const { rateFor } = await import("../lib/billing/usage");
   const unknown = rateFor("modele-inconnu-x");
-  const top = rateFor("claude-fable-5-1");
+  // Ligne la plus chère de la doc depuis le 28/12/2026 : Opus 4 / 4.1 (15 / 75), devant Fable (10 / 50).
+  const top = rateFor("claude-opus-4-1");
   assert.deepEqual(unknown, top);
   assert.ok(unknown.outPerM >= rateFor("claude-opus-4-8").outPerM);
+  assert.ok(unknown.outPerM >= rateFor("claude-fable-5-1").outPerM);
 });
 
 test("weaknesses/process : `model` hors liste blanche → 400 avant toute lecture ou débit", async () => {

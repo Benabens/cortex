@@ -1,4 +1,5 @@
 import { phaseDurationsFromLogs } from "../progress";
+import { callRate } from "./models";
 import type { BenchRun, Verdicts } from "./types";
 
 /**
@@ -244,7 +245,7 @@ function estimated(r: BenchRun): Spend {
   const spend = { tokensIn: 0, tokensOut: 0, cacheRead: 0, cost: 0, measuredCalls: 0 };
   const lastWrite = new Map<string, number>();
   for (const c of r.calls) {
-    const rate = r.rates[c.model] ?? r.rates.opus ?? { inPerM: 0, outPerM: 0, cacheReadPerM: 0, cacheWritePerM: 0 };
+    const rate = callRate(c, r.rates);
     const { total, sys, out, measured } = callTokens(c);
     if (measured) spend.measuredCalls += 1;
     let read = 0, write = 0;

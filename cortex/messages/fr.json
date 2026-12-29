@@ -656,7 +656,7 @@
   },
   "redesignTour": {
     "title": "Cortex a changé d’apparence.",
-    "courses": "Tes cours restent à gauche. Un clic pour en changer.",
+    "courses": "Ton cours ouvert est en haut à gauche. Un clic dessus pour en changer.",
     "coursesTouch": "Touche le nom du cours pour en changer.",
     "method": "La Méthode : ce que ton assistant fait avec toi, et son installation.",
     "primary": "Le bouton bleu, c’est l’action principale de la page.",
@@ -2046,6 +2046,12 @@
     "stepWaitingOwn": "En file : {what, select, ingest {ton autre import est en cours, celui-ci démarre juste après.} other {ton autre aide (exercice ou correction) s’écrit, celle-ci démarre juste après, en général d’ici 1 à 2 minutes.}}",
     "stepDone": "Terminé ✓",
     "stepDoneIncomplete": "Terminé ⚠ {shortfall}",
+    "prepared": {
+      "uncovered": "{count, plural, one {# thème du programme sans notion} other {# thèmes du programme sans notion}} : {list}",
+      "kept": "{count, plural, one {# notion de la préparation précédente gardée (absente de cette réponse du modèle, ses supports sont toujours là)} other {# notions de la préparation précédente gardées (absentes de cette réponse du modèle, leurs supports sont toujours là)}} : {list}",
+      "unsplit": "{count, plural, one {# épreuve lue d’un bloc, aucun exercice reconnu (sa part ne va à aucune notion)} other {# épreuves lues d’un bloc, aucun exercice reconnu (leur part ne va à aucune notion)}} : {list}",
+      "uncited": "{count, plural, one {# exercice d’annale sans notion (sa part revient aux autres)} other {# exercices d’annale sans notion (leur part revient aux autres)}} : {list}"
+    },
     "stepCanceled": "Annulé",
     "stepFailed": "Échec",
     "shortfall": "{missing, plural, one {# question sur {requested} n’a pas pu être générée} other {# questions sur {requested} n’ont pas pu être générées}}",

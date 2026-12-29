@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { effortWhenUnset } from "./llm/config";
 
 /**
  * Localise le binaire `claude`. Le serveur Node peut ne pas avoir le même PATH
@@ -66,7 +67,7 @@ export type RunOpts = {
   signal?: AbortSignal;
   /** Mode banc seulement (CORTEX_CLAUDE_CODE_LEAN=1) : prompt système passé à part. */
   system?: string;
-  /** Mode banc seulement : profondeur de réflexion du site (défaut de l'API : high). */
+  /** Mode banc seulement : profondeur de réflexion du site (absente : celle que l'API prendrait, lib/llm/config effortWhenUnset). */
   effort?: string;
 };
 
@@ -75,7 +76,20 @@ export type RunResult = {
   text: string;
   /** Tokens consommés si le CLI les rapporte (métriques/cache). */
   usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number };
+  /** Id réellement servi (clé de `modelUsage` qui a le plus produit) ; absent sur un vieux CLI. */
+  model?: string;
 };
+
+/** Modèle réellement utilisé d'après `modelUsage` du CLI : celui qui a produit le plus de sortie. */
+function servedModel(modelUsage: unknown): string | undefined {
+  if (!modelUsage || typeof modelUsage !== "object") return undefined;
+  let best: { id: string; out: number } | undefined;
+  for (const [id, u] of Object.entries(modelUsage as Record<string, { outputTokens?: unknown }>)) {
+    const out = numberOrUndef(u?.outputTokens) ?? 0;
+    if (!best || out > best.out) best = { id, out };
+  }
+  return best?.id;
+}
 
 /**
  * Mode banc (CORTEX_CLAUDE_CODE_LEAN=1, posé par scripts/bench) : sans lui, `claude -p` ajoute
@@ -92,7 +106,7 @@ function leanArgs(opts: RunOpts): string[] {
     "--tools", "Read",
     "--safe-mode",
     "--system-prompt", opts.system?.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, " ") || LEAN_SYSTEM,
-    "--effort", opts.effort ?? "high",
+    "--effort", opts.effort ?? effortWhenUnset(opts.model ?? "opus"),
   ];
 }
 
@@ -186,7 +200,8 @@ export function runClaudeCodeRaw(opts: RunOpts): Promise<RunResult> {
             ...(numberOrUndef(j.usage.cache_creation_input_tokens) !== undefined ? { cacheWriteTokens: j.usage.cache_creation_input_tokens } : {}),
           }
           : undefined;
-        done(() => resolve({ text: String(j.result ?? ""), usage }));
+        const model = servedModel(j.modelUsage);
+        done(() => resolve({ text: String(j.result ?? ""), usage, ...(model ? { model } : {}) }));
       } catch {
         done(() => reject(new ClaudeCodeError("Sortie de Claude Code illisible (JSON attendu).")));
       }

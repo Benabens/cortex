@@ -12,7 +12,8 @@ import { killProcessGroup, pgidOf } from "../lib/process-group";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const childrenOfGroup = (pgid: number) => {
-  try { return execFileSync("ps", ["-o", "pid=", "-g", String(pgid)]).toString().trim().split("\n").filter(Boolean).length; }
+  // Un zombie (Z) est mort : sous Linux il reste listé tant que son nouveau parent ne l'a pas relevé.
+  try { return execFileSync("ps", ["-o", "stat=", "-g", String(pgid)]).toString().split("\n").filter((l) => l.trim() && !l.trim().startsWith("Z")).length; }
   catch { return 0; } // ps sort en erreur quand le groupe est vide
 };
 

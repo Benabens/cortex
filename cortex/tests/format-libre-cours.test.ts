@@ -153,7 +153,7 @@ test("un texte libre pour un cours relié sans format devient le format du cours
   assert.deepEqual(r.rejected, []);
 
   assert.equal(bodies.length, 1, "un seul appel au modèle");
-  assert.equal(bodies[0].model, "claude-sonnet-5-5");
+  assert.equal(bodies[0].model, "claude-sonnet-5-6");
   assert.equal(bodies[0].output_config?.effort, "low");
   assert.match(prompt(bodies[0]), /écrit, 3 h, 4 exercices, sans documents/);
 

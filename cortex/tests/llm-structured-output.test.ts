@@ -5,7 +5,9 @@
  *    chaque objet, contraintes numériques / de longueur / de taille retirées) ;
  *    un objet libre (sans propriétés) ne peut pas l'être → texte libre ;
  *  - un 400 sur la sortie structurée retombe UNE fois en texte libre ;
- *  - une réponse coupée (max_tokens) ou refusée n'est jamais rendue comme du texte valide.
+ *  - une réponse coupée (max_tokens) ou refusée n'est jamais rendue comme du texte valide ;
+ *  - modèles 5.6 (doc du 21/12/2026) : `schema_enforcement_failed` (sortie non conforme au schéma)
+ *    est jetée et réessayable, et le JSON se lit dans le DERNIER bloc texte.
  */
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -14,21 +16,23 @@ import { after, before, beforeEach, test } from "node:test";
 import { anthropicProvider } from "../lib/llm/providers/anthropic-api";
 import { LlmError } from "../lib/llm/types";
 
-type Reply = { status?: number; text?: string; stop?: string };
+type Reply = { status?: number; text?: string; texts?: string[]; stop?: string };
 let server: http.Server;
 const bodies: Record<string, unknown>[] = [];
 let replies: Reply[] = [];
 
-function sse(res: http.ServerResponse, text: string, stop: string) {
+function sse(res: http.ServerResponse, texts: string[], stop: string) {
   res.writeHead(200, { "content-type": "text/event-stream" });
   const send = (event: string, data: object) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   send("message_start", {
     type: "message_start",
     message: { id: "msg_t", type: "message", role: "assistant", model: "claude-sonnet-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 30, output_tokens: 1 } },
   });
-  send("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
-  send("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
-  send("content_block_stop", { type: "content_block_stop", index: 0 });
+  texts.forEach((text, index) => {
+    send("content_block_start", { type: "content_block_start", index, content_block: { type: "text", text: "" } });
+    send("content_block_delta", { type: "content_block_delta", index, delta: { type: "text_delta", text } });
+    send("content_block_stop", { type: "content_block_stop", index });
+  });
   send("message_delta", { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 40 } });
   send("message_stop", { type: "message_stop" });
   res.end();
@@ -46,7 +50,7 @@ before(async () => {
         res.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "output_config.format.schema: unsupported" } }));
         return;
       }
-      sse(res, r.text ?? '{"ok":true}', r.stop ?? "end_turn");
+      sse(res, r.texts ?? [r.text ?? '{"ok":true}'], r.stop ?? "end_turn");
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -111,7 +115,8 @@ test("un 400 sur la sortie structurée retombe une fois en texte libre", async (
   assert.equal(out.text, '{"items":[]}');
   assert.equal(bodies.length, 2);
   assert.ok((bodies[0].output_config as { format?: unknown }).format);
-  assert.equal(bodies[1].output_config, undefined);
+  // Le rejeu n'enlève que le format : l'effort (épinglé sur Sonnet 5.6, lib/llm/config) reste.
+  assert.deepEqual(bodies[1].output_config, { effort: "high" });
 });
 
 test("un 400 sans sortie structurée n'est pas rejoué", async () => {
@@ -134,4 +139,18 @@ test("refus du modèle → REFUSAL (pas un texte à parser)", async () => {
     anthropicProvider.complete({ prompt: "p", model: "sonnet" }),
     (e: unknown) => e instanceof LlmError && e.code === "REFUSAL",
   );
+});
+
+test("5.6 : stop_reason schema_enforcement_failed → BAD_OUTPUT réessayable, la sortie non conforme n'est jamais rendue", async () => {
+  replies = [{ text: '{"items":[{"stem":"abc"}', stop: "schema_enforcement_failed" }];
+  await assert.rejects(
+    anthropicProvider.complete({ prompt: "p", model: "opus", json: { schema: QCM_LIKE } }),
+    (e: unknown) => e instanceof LlmError && e.code === "BAD_OUTPUT" && e.retryable === true && e.usage?.outputTokens === 40,
+  );
+});
+
+test("5.6 : plusieurs blocs texte (note d'avancement puis réponse) → le JSON vient du dernier", async () => {
+  replies = [{ texts: ["Je rédige les questions.", '{"items":[]}'] }];
+  const out = await anthropicProvider.complete({ prompt: "p", model: "opus", json: { schema: QCM_LIKE } });
+  assert.equal(out.text, '{"items":[]}');
 });

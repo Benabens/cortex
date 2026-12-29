@@ -48,6 +48,8 @@ let llm: http.Server;
 /** Ce que rend le modèle simulé à son n-ième appel ; rien d'utilisable par défaut, seuls les prompts comptent. */
 let reply: (n: number) => unknown = () => ({});
 const prompts: string[] = [];
+/** Délai (ms) avant la réponse du modèle simulé, par prompt ; sert à fixer l'ordre des échecs dans un test, jamais à « attendre assez ». */
+let delayOf: (prompt: string) => number = () => 0;
 
 /** Un cours fictif avec ces fichiers, indexé par le vrai script ; `topics` : les notions d'un cours préparé. */
 async function indexed(name: string, files: Record<string, Buffer>, topics: string[] = []): Promise<string> {
@@ -89,7 +91,10 @@ async function promptsOf(course: string, kind: "composite" | "qcm" | "exercises"
     const { generateMockExam } = await import("../lib/mock-exam");
     return generateMockExam({ kind, count: kind === "composite" ? 5 : 4 });
   }).catch(() => {});
-  return [...prompts];
+  // Un QCM dont tout échoue sait s'arrêter : les ouvertes encore à reprendre sont abandonnées (lib/qcm.ts, `abandoned`).
+  // Que la 2e ronde d'une ouverte ait lieu dépend donc de qui échoue le premier, d'un QCM ou d'une ouverte, donc de la
+  // charge de la machine : le MÊME prompt est alors posé une ou deux fois (CI cloud, 28/12). On compte les prompts distincts.
+  return kind === "qcm" ? [...new Set(prompts)] : [...prompts];
 }
 /** Le premier essai de chaque question composée, dans l'ordre de l'examen. */
 const blocksOf = (all: string[]) => [1, 2, 3, 4, 5].map((n) => all.find((p) => p.includes(`QUESTION ${n}/5`)) ?? "");
@@ -117,13 +122,16 @@ before(async () => {
     let body = "";
     req.on("data", (c) => { body += c; });
     req.on("end", () => {
-      prompts.push((JSON.parse(body) as { messages: { content: unknown }[] }).messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n"));
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply(prompts.length)) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }));
+      const prompt = (JSON.parse(body) as { messages: { content: unknown }[] }).messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+      prompts.push(prompt);
+      const answer = JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply(prompts.length)) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+      setTimeout(() => { res.setHeader("content-type", "application/json"); res.end(answer); }, delayOf(prompt));
     });
   });
   await new Promise<void>((r) => llm.listen(0, "127.0.0.1", r));
   process.env.LLM_BASE_URL = `http://127.0.0.1:${(llm.address() as AddressInfo).port}/v1`;
+  // Chargés d'avance : la phase des ouvertes d'un QCM ne doit pas démarrer après l'échec du QCM parce qu'un import tarde.
+  await Promise.all([import("../lib/qcm"), import("../lib/architect"), import("../lib/mock-exam")]);
   bare = await indexed("SANS-1", FILES);
   ready = await indexed("PRET-1", FILES, ["Protocole Zorvaline", "Bulle Vesprine", "Signe Orlandin"]);
 });
@@ -228,6 +236,18 @@ test("QCM et ouverte, cours jamais préparé : un passage par question, aucun no
     for (const l of p.split("\n").filter((x) => !x.startsWith("•"))) assert.doesNotMatch(l, FILE_NAME, "un nom de fichier n'est pas un sujet");
     assert.doesNotMatch(p, /portent sur : [^\n]*Extrait \d/, "« Extrait 3 » n'apprend rien aux autres lots");
   }
+});
+
+test("QCM et ouverte : les mêmes prompts, que le QCM ou l'ouverte échoue le premier", async () => {
+  const batch = (p: string) => p.includes("Couvre ces sujets");
+  const run = async (slow: (p: string) => boolean) => {
+    delayOf = (p) => (slow(p) ? 150 : 0);
+    try { return await promptsOf(ready, "qcm"); } finally { delayOf = () => 0; }
+  };
+  // Les lots du QCM répondent après les ouvertes : toutes leurs rondes ont lieu ; ou avant : le QCM échoue, les ouvertes s'arrêtent.
+  const [openFirst, qcmFirst] = [await run(batch), await run((p) => !batch(p))];
+  assert.ok(openFirst.length > 0 && qcmFirst.length > 0);
+  assert.deepEqual([...openFirst].sort(), [...qcmFirst].sort());
 });
 
 test("exercices, cours jamais préparé : chaque sujet a son passage du cours dans la matière", async () => {

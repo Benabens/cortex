@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { apiKey, baseUrl, mapModel } from "../config";
+import { apiKey, baseUrl, mapModel, pinnedEffort } from "../config";
 import { DEFAULT_MAX_TOKENS, LlmError, truncatedError, type CompleteRequest, type CompleteResult, type LlmProvider, type LlmUsage } from "../types";
 
 /**
@@ -152,9 +152,11 @@ export const anthropicProvider: LlmProvider = {
     // SORTIE STRUCTURÉE : la réponse est garantie conforme au schéma (plus de JSON
     // illisible). Schéma inexprimable → texte libre, lu par extractJson.
     const strict = req.json ? structuredSchema(req.json.schema) : null;
+    // Sans effort demandé : le défaut du modèle, sauf là où il a bougé avec la 5.6 (lib/llm/config).
+    const effort = req.effort ?? pinnedEffort(model);
     const outputConfig = {
       ...(strict ? { format: { type: "json_schema", schema: strict } } : {}),
-      ...(req.effort ? { effort: req.effort } : {}),
+      ...(effort ? { effort } : {}),
     };
     if (Object.keys(outputConfig).length) params.output_config = outputConfig;
 
@@ -198,7 +200,9 @@ export const anthropicProvider: LlmProvider = {
       throw toLlmError(e);
     }
 
-    const textBlock = msg.content.find((b) => b.type === "text") as { text?: string } | undefined;
+    // Le JSON d'une sortie structurée est dans le DERNIER bloc texte (doc des 5.6) : un bloc d'avant
+    // peut être une note d'avancement.
+    const textBlock = msg.content.findLast((b) => b.type === "text") as { text?: string } | undefined;
     // `usage` de l'API = comptes EXACTS (jamais estimés). cache_* renseignés dès
     // qu'un `cache_control` est envoyé (mesure du cache de prompt).
     const u = msg.usage as
@@ -214,6 +218,11 @@ export const anthropicProvider: LlmProvider = {
     // Une réponse COUPÉE ou REFUSÉE n'est jamais rendue comme un texte valide :
     // elle passerait à extractJson, qui ne doit pas la prendre pour une réponse complète.
     if (msg.stop_reason === "max_tokens") throw truncatedError(req.maxTokens, usage);
+    // Modèles 5.6 : sortie qui ne respecte pas le schéma (rare). La doc dit de la jeter et de
+    // réessayer un nombre limité de fois : réessayable (lib/llm/retry), compteurs réels gardés.
+    if ((msg.stop_reason as string) === "schema_enforcement_failed") {
+      throw new LlmError("Le modèle a rendu une sortie non conforme au schéma demandé.", "BAD_OUTPUT", true, usage);
+    }
     if (msg.stop_reason === "refusal") {
       throw new LlmError("Le modèle a refusé de traiter cette demande.", "REFUSAL", false, usage);
     }

@@ -30,8 +30,8 @@ const ENV: Record<string, string> = {
 Object.assign(process.env, ENV);
 for (const k of ["LLM_MODEL_OPUS", "LLM_MODEL_SONNET", "LLM_MODEL_HAIKU", "CORTEX_KEYS_CONFIRMED", "CORTEX_VERIFY_V2", "CORTEX_SELF_CONTAINED", "CORTEX_CHECK_REVIEW", "CORTEX_DRILL_REVIEW", "LLM_EFFORT_BY_SITE", "LLM_HARD_EFFORT"]) delete process.env[k];
 
-const OPUS = "claude-opus-5-5";
-const SONNET = "claude-sonnet-5-5";
+const OPUS = "claude-opus-5-6";
+const SONNET = "claude-sonnet-5-6";
 
 const DRILL = {
   concept: "Arbre couvrant minimal",

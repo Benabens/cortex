@@ -291,6 +291,28 @@ test("compte normal avec cortex.write : crée un cours (gratuit, comme dans l'ap
   assert.equal(await credits.getBalanceCenti(ALICE), 0, "rien n'est débité");
 });
 
+test("create_course et update_course : une date d'examen impossible est refusée par le schéma, une date réelle acceptée", async () => {
+  const { listCoursesOf } = await import("../lib/courses");
+  const before = listCoursesOf(ALICE).length;
+  for (const d of ["2027-13-45", "2027-02-29", "2027-04-31"]) {
+    const r = await call(alice, "create_course", { name: `Date ${d}`, code: `DT-${d}`, exam_date: d });
+    assert.equal(r.isError, true, `create ${d} : ${text(r)}`);
+    assert.match(text(r), /exam_date/);
+    const u = await call(alice, "update_course", { course: "MATH-232", exam_date: d });
+    assert.equal(u.isError, true, `update ${d} : ${text(u)}`);
+    assert.match(text(u), /exam_date/);
+  }
+  assert.equal(listCoursesOf(ALICE).length, before, "aucun cours créé");
+  const same = await call(alice, "list_courses");
+  assert.match(text(same), /2027-01-20/, "la date du cours n'a pas bougé");
+  const leap = await call(alice, "create_course", { name: "Bissextile", code: "LEAP-1", exam_date: "2028-02-29" });
+  assert.equal(leap.isError, undefined, text(leap));
+  const upd = await call(alice, "update_course", { course: "MATH-232", exam_date: "2027-01-21" });
+  assert.equal(upd.isError, undefined, text(upd));
+  assert.equal((upd.structuredContent as { exam_date: string }).exam_date, "2027-01-21");
+  await call(alice, "update_course", { course: "MATH-232", exam_date: "2027-01-20" });
+});
+
 test("add_course_source, texte collé : rangé selon la catégorie, jamais écrasé ; url ET text refusés", async () => {
   const exam = await call(alice, "add_course_source", { course: "MATH-232", text: "# Examen final 2025\n\nExercice 1 : loi normale.", title: "Final 2025", category: "past_exam" });
   assert.equal(exam.isError, undefined, text(exam));

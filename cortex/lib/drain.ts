@@ -92,7 +92,9 @@ export function trackWorker(child: ChildProcess, meta: Omit<TrackedWorker, "pid"
 /**
  * Compte les requêtes HTTP en cours, dès l'entrée dans le serveur de Node (canal de diagnostic
  * `http.server.request.start`) : `next start` crée ce serveur lui-même et ne le donne pas.
- * 'close' arrive après l'envoi complet comme après un abandon du client. Les sondes ne comptent pas.
+ * Une requête finit à 'finish' de sa réponse (envoi complet) ou à la fermeture de sa connexion (client
+ * parti). Jamais à 'close' sur la réponse : en prod Next et Sentry y posent déjà 10 écouteurs, le nôtre
+ * faisait le 11e (MaxListenersExceededWarning à chaque requête). Les sondes ne comptent pas.
  * Requêtes enchaînées sur une connexion (pipelining) : celles qui attendent leur tour n'ont pas de
  * 'close' quand elle tombe ; la fermeture de la connexion retire alors toutes les siennes. Un seul
  * écouteur par connexion, quel que soit le nombre de requêtes qu'elle porte.
@@ -114,7 +116,7 @@ export function trackHttpRequests(): void {
     }
     const entries = mine;
     entries.add(entry);
-    res.once("close", () => { now.http.delete(entry); entries.delete(entry); now.wake(); });
+    res.once("finish", () => { now.http.delete(entry); entries.delete(entry); now.wake(); });
   };
   subscribe("http.server.request.start", s.onRequest);
 }

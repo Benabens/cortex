@@ -33,7 +33,7 @@ after(async () => {
 function container(delayMs: number): Promise<string> {
   const child = spawn(process.execPath, ["--import", "tsx", "-e", `
     (async () => {
-      const b = await import("./lib/backup-schedule.ts");
+      const m = await import("./lib/backup-schedule.ts"); const b = m.dailyBackupTick ? m : m.default; // Node 22 : exports sous default
       await new Promise((r) => setTimeout(r, ${delayMs}));
       const out = await b.dailyBackupTick({
         now: new Date("${DAY}T04:00:00Z"), expectDump: true, log: () => {},

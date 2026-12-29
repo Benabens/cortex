@@ -97,7 +97,7 @@ async function completeWith(provider: LlmProvider, req: CompleteRequest): Promis
     req = { ...req, model: req.model === "opus" || req.model === "haiku" ? req.model : "sonnet", maxTokens: Math.min(req.maxTokens ?? assistMaxTokens(), ASSIST_MAX_TOKENS_CAP) };
   }
   // Génération seule (lib/verif-switches) : un appel mécanique (Sonnet) sans effort demandé part à
-  // l'effort bas, pas au défaut du modèle (« high » sur Sonnet 5.5).
+  // l'effort bas, pas au défaut du modèle (« high » sur Sonnet 5.5, épinglé sur Sonnet 5.6).
   if (genLightEnabled() && req.model === "sonnet" && !req.effort) req = { ...req, effort: "low" };
   const model = req.model ?? "opus";
   const labels = { provider: provider.name, model };

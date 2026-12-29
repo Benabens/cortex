@@ -40,9 +40,9 @@ after(() => {
 });
 
 test("mapping économe : opus → Sonnet 5 par défaut sur anthropic ; Opus si LLM_ALLOW_OPUS=1 ; claude-code intact", () => {
-  assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5-5");
+  assert.equal(mapModel("opus", "anthropic"), "claude-sonnet-5-6");
   process.env.LLM_ALLOW_OPUS = "1";
-  assert.equal(mapModel("opus", "anthropic"), "claude-opus-5-5");
+  assert.equal(mapModel("opus", "anthropic"), "claude-opus-5-6");
   delete process.env.LLM_ALLOW_OPUS;
   // LLM_MODEL_OPUS explicite prime toujours (mapping choisi par l'opérateur)
   process.env.LLM_MODEL_OPUS = "claude-haiku-5-5";
@@ -50,7 +50,7 @@ test("mapping économe : opus → Sonnet 5 par défaut sur anthropic ; Opus si L
   delete process.env.LLM_MODEL_OPUS;
   // dev €0 : passthrough historique du CLI
   assert.equal(mapModel("opus", "claude-code"), "opus");
-  assert.equal(mapModel("sonnet", "anthropic"), "claude-sonnet-5-5");
+  assert.equal(mapModel("sonnet", "anthropic"), "claude-sonnet-5-6");
   assert.equal(mapModel("haiku", "anthropic"), "claude-haiku-5-5");
 });
 
@@ -61,10 +61,38 @@ test("estimateCostUsd : tarifs par préfixe, inconnu → tarif le plus cher de l
   assert.ok(Math.abs(billing.estimateCostUsd("claude-opus-4-8", 1_000_000, 1_000_000) - 30) < 1e-9);
   // haiku 4.5 (lignes anciennes) : 1 + 5
   assert.ok(Math.abs(billing.estimateCostUsd("claude-haiku-4-5-20251001", 1_000_000, 1_000_000) - 6) < 1e-9);
-  // inconnu → surestimation volontaire : le tarif le PLUS CHER de la grille (fable/mythos : 10 $/MTok in)
-  assert.ok(Math.abs(billing.estimateCostUsd("mystere-9000", 1_000_000, 0) - 10) < 1e-9);
+  // inconnu → surestimation volontaire : le tarif le PLUS CHER de la grille (Opus 4 / 4.1 : 15 $/MTok in)
+  assert.ok(Math.abs(billing.estimateCostUsd("mystere-9000", 1_000_000, 0) - 15) < 1e-9);
   // tokens absents → 0, jamais NaN
   assert.equal(billing.estimateCostUsd("claude-sonnet-5-5"), 0);
+});
+
+test("Opus 5.6 et Sonnet 5.6 : tarif de la doc (21/12/2026), cache compris ; les 5.5 gardent le leur pour l'historique", () => {
+  // Doc platform.claude.com (models/opus-5-6, models/sonnet-5-6) : mêmes prix que les 5.5.
+  assert.deepEqual(billing.rateFor("claude-opus-5-6"), { inPerM: 4, outPerM: 20, cacheReadPerM: 0.2, cacheWritePerM: 5 });
+  assert.deepEqual(billing.rateFor("claude-sonnet-5-6"), { inPerM: 2, outPerM: 10, cacheReadPerM: 0.1, cacheWritePerM: 2.5 });
+  // 1 M d'entrée + 1 M de sortie + 1 M lus + 1 M écrits.
+  assert.ok(Math.abs(billing.estimateCostUsd("claude-opus-5-6", 1e6, 1e6, 1e6, 1e6) - 29.2) < 1e-9);
+  assert.ok(Math.abs(billing.estimateCostUsd("claude-sonnet-5-6", 1e6, 1e6, 1e6, 1e6) - 14.6) < 1e-9);
+  // Lignes anciennes de llm_usage : toujours au tarif 5.5.
+  assert.ok(Math.abs(billing.estimateCostUsd("claude-opus-5-5", 1e6, 1e6, 1e6, 1e6) - 29.2) < 1e-9);
+  assert.ok(Math.abs(billing.estimateCostUsd("claude-sonnet-5-5", 1e6, 1e6, 1e6, 1e6) - 14.6) < 1e-9);
+});
+
+test("Opus 4 et Opus 4.1 (lignes historiques de llm_usage) : leur tarif de la doc, pas celui des Opus récents", () => {
+  for (const id of ["claude-opus-4-1", "claude-opus-4-1-20250805", "claude-opus-4", "claude-opus-4-20250514"]) {
+    assert.deepEqual(billing.rateFor(id), { inPerM: 15, outPerM: 75, cacheReadPerM: 1.5, cacheWritePerM: 18.75 }, id);
+  }
+});
+
+test("id inconnu (futur modèle, faute de frappe) : chaque compteur au tarif le plus cher de la grille, jamais sous-compté", () => {
+  // Valeur de référence indépendante du code : Opus 4 / Opus 4.1, la ligne la plus chère de la doc (15 / 75 / 1,5 / 18,75).
+  for (const id of ["claude-opus-7", "claude-sonnet-9-1", "mystere-9000", "claude-haiku-3-9"]) {
+    const r = billing.rateFor(id);
+    assert.deepEqual({ in: r.inPerM, out: r.outPerM, read: r.cacheReadPerM, write: r.cacheWritePerM }, { in: 15, out: 75, read: 1.5, write: 18.75 }, id);
+  }
+  // Un futur Opus sans ligne à lui ne retombe PAS sur la ligne générique « claude-opus » (5 / 25).
+  assert.ok(billing.estimateCostUsd("claude-opus-7", 1e6, 1e6) >= billing.estimateCostUsd("claude-fable-5", 1e6, 1e6));
 });
 
 test("recordUsage : les CLI locaux (€0) n'écrivent RIEN ; anthropic écrit coût + user + cours", async () => {

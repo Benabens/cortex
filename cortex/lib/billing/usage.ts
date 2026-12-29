@@ -34,42 +34,58 @@ import { FREE_TOOL_USER, freeToolLimits } from "@/lib/exam-topics/config";
  * (comportement historique intact).
  */
 
-/** Tarifs USD par MTok {in, out, lecture cache, écriture cache} — préfixe d'id
- *  de modèle → tarif. Source : platform.claude.com/docs/en/about-claude/pricing,
- *  vérifié le 07/12/2026. Ordre = du plus spécifique au moins spécifique
- *  (« claude-opus-5-5 » avant « claude-opus ») ; inconnu → le tarif le plus cher
- *  (on SURestime). Écriture du cache 5 min = 1,25× l'entrée ; lecture = 0,1×
- *  l'entrée, sauf Opus 5.5 et Sonnet 5.5 (0,05×).
- *  Haiku 5.5 a deux paliers : un appel dont le prompt (entrée + lectures + écritures
- *  de cache) dépasse 100 000 tokens paie TOUT l'appel au palier haut (`long`). */
+/** Tarifs USD par MTok {in, out, lecture cache, écriture cache} — id de modèle → tarif.
+ *  Source : platform.claude.com/docs/en/about-claude/pricing et les pages des modèles, vérifiée le
+ *  28/12/2026 (Opus 5.6 et Sonnet 5.6 au prix des 5.5). Un id ne prend une ligne que s'il est l'id
+ *  EXACT, ou son instantané daté (« claude-haiku-4-5-20251001 ») : un modèle qui n'a pas sa ligne
+ *  (futur « claude-opus-7 », faute de frappe) prend le tarif le plus cher de la grille, Opus 4 / 4.1
+ *  (15 / 75) (on SURestime,
+ *  signalé une fois) au lieu de la ligne générique de sa famille, qui le sous-compterait. Les lignes
+ *  des modèles retirés de Cortex restent pour l'historique de llm_usage.
+ *  Fable et Mythos restent comptés au tarif de Fable 5 (10 / 50) : Fable 5.2 (8 / 40) y est
+ *  surestimé, jamais sous-compté.
+ *  Écriture du cache 5 min = 1,25× l'entrée ; lecture = 0,1× l'entrée, sauf Opus et Sonnet 5.5 / 5.6
+ *  (0,05×). Haiku 5.5 a deux paliers : un appel dont le prompt (entrée + lectures + écritures de
+ *  cache) dépasse 100 000 tokens paie TOUT l'appel au palier haut (`long`). */
 type Rate = { inPerM: number; outPerM: number; cacheReadPerM: number; cacheWritePerM: number };
-const PRICING_DATE = "2026-12-07";
-const PRICING: Array<Rate & { prefix: string; long?: { overTokens: number } & Rate }> = [
-  { prefix: "claude-fable", inPerM: 10, outPerM: 50, cacheReadPerM: 1, cacheWritePerM: 12.5 },
-  { prefix: "claude-mythos", inPerM: 10, outPerM: 50, cacheReadPerM: 1, cacheWritePerM: 12.5 },
-  { prefix: "claude-opus-5-5", inPerM: 4, outPerM: 20, cacheReadPerM: 0.2, cacheWritePerM: 5 },
-  { prefix: "claude-opus", inPerM: 5, outPerM: 25, cacheReadPerM: 0.5, cacheWritePerM: 6.25 },
-  { prefix: "claude-sonnet-5-5", inPerM: 2, outPerM: 10, cacheReadPerM: 0.1, cacheWritePerM: 2.5 },
-  { prefix: "claude-sonnet", inPerM: 2, outPerM: 10, cacheReadPerM: 0.2, cacheWritePerM: 2.5 },
+type PriceLine = Rate & { ids: string[]; family?: string; long?: { overTokens: number } & Rate };
+const PRICING_DATE = "2026-12-28";
+const OPUS_55: Rate = { inPerM: 4, outPerM: 20, cacheReadPerM: 0.2, cacheWritePerM: 5 };
+const SONNET_55: Rate = { inPerM: 2, outPerM: 10, cacheReadPerM: 0.1, cacheWritePerM: 2.5 };
+const PRICING: PriceLine[] = [
+  // Familles entières au tarif le plus haut : tout id de la famille (même futur) y est surestimé.
+  { ids: [], family: "claude-fable", inPerM: 10, outPerM: 50, cacheReadPerM: 1, cacheWritePerM: 12.5 },
+  { ids: [], family: "claude-mythos", inPerM: 10, outPerM: 50, cacheReadPerM: 1, cacheWritePerM: 12.5 },
+  { ids: ["claude-opus-5-6", "claude-opus-5-5"], ...OPUS_55 },
+  // Opus 4 et 4.1 : lignes historiques possibles, et le tarif le plus cher de la doc (donc celui d'un id inconnu).
+  { ids: ["claude-opus-4-1", "claude-opus-4"], inPerM: 15, outPerM: 75, cacheReadPerM: 1.5, cacheWritePerM: 18.75 },
+  { ids: ["claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"], inPerM: 5, outPerM: 25, cacheReadPerM: 0.5, cacheWritePerM: 6.25 },
+  { ids: ["claude-sonnet-5-6", "claude-sonnet-5-5"], ...SONNET_55 },
+  { ids: ["claude-sonnet-5"], inPerM: 2, outPerM: 10, cacheReadPerM: 0.2, cacheWritePerM: 2.5 },
+  { ids: ["claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4"], inPerM: 3, outPerM: 15, cacheReadPerM: 0.3, cacheWritePerM: 3.75 },
   {
-    prefix: "claude-haiku-5-5", inPerM: 0.1, outPerM: 0.5, cacheReadPerM: 0.01, cacheWritePerM: 0.125,
+    ids: ["claude-haiku-5-5"], inPerM: 0.1, outPerM: 0.5, cacheReadPerM: 0.01, cacheWritePerM: 0.125,
     long: { overTokens: 100_000, inPerM: 0.5, outPerM: 2.5, cacheReadPerM: 0.05, cacheWritePerM: 0.625 },
   },
-  { prefix: "claude-haiku", inPerM: 1, outPerM: 5, cacheReadPerM: 0.1, cacheWritePerM: 1.25 },
+  { ids: ["claude-haiku-4-5"], inPerM: 1, outPerM: 5, cacheReadPerM: 0.1, cacheWritePerM: 1.25 },
 ];
+/** L'id exact ou son instantané daté (id + « -AAAAMMJJ »). */
+const sameModel = (model: string, id: string) => model === id || (model.startsWith(`${id}-`) && /^\d{8}$/.test(model.slice(id.length + 1)));
 // Inconnu → le tarif LE PLUS CHER de la grille (jamais sous-compté), signalé une fois par modèle.
 const FALLBACK_RATE = PRICING.reduce((a, b) => (b.outPerM > a.outPerM ? b : a));
 const unknownRateWarned = new Set<string>();
 
+const rateOnly = (r: Rate): Rate => ({ inPerM: r.inPerM, outPerM: r.outPerM, cacheReadPerM: r.cacheReadPerM, cacheWritePerM: r.cacheWritePerM });
+
 /** Tarif d'un modèle ; `promptTokens` (entrée + cache) choisit le palier quand le modèle en a deux. */
 export function rateFor(model: string, promptTokens = 0): Rate {
-  const hit = PRICING.find((p) => model.startsWith(p.prefix));
-  if (hit) return hit.long && promptTokens > hit.long.overTokens ? hit.long : hit;
+  const hit = PRICING.find((p) => (p.family ? model.startsWith(p.family) : p.ids.some((id) => sameModel(model, id))));
+  if (hit) return hit.long && promptTokens > hit.long.overTokens ? hit.long : rateOnly(hit);
   if (!unknownRateWarned.has(model)) {
     unknownRateWarned.add(model);
-    log("warn", "usage.unknown_model_rate", { model, appliedPrefix: FALLBACK_RATE.prefix, pricingDate: PRICING_DATE });
+    log("warn", "usage.unknown_model_rate", { model, appliedRate: FALLBACK_RATE.family ?? FALLBACK_RATE.ids[0], pricingDate: PRICING_DATE });
   }
-  return FALLBACK_RATE;
+  return rateOnly(FALLBACK_RATE);
 }
 
 /** Coût USD d'un appel, cache compris. Entrées « pleines » facturées au tarif

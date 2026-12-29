@@ -76,7 +76,7 @@ test("base neuve : rien à migrer ; tenants à jour : aucune DDL, sans attendre 
     assert.ok(r.ms < 2_000, `${r.ms} ms`);
     // Le store global aussi : un process neuf (sa DDL de démarrage) n'attend pas la transaction.
     const code = await new Promise<number | null>((resolve) => {
-      const c = spawn(process.execPath, ["--import", "tsx", "-e", `(async () => { const t = setTimeout(() => process.exit(3), 8000); await (await import("./db/auth-store.ts")).authAll("SELECT 1"); clearTimeout(t); process.exit(0); })();`], { cwd: path.join(__dirname, ".."), env: process.env, stdio: "inherit" });
+      const c = spawn(process.execPath, ["--import", "tsx", "-e", `(async () => { const t = setTimeout(() => process.exit(3), 8000); const m = await import("./db/auth-store.ts"); await (m.authAll ?? m.default.authAll)("SELECT 1"); clearTimeout(t); process.exit(0); })();`], { cwd: path.join(__dirname, ".."), env: process.env, stdio: "inherit" });
       c.once("exit", resolve);
     });
     assert.equal(code, 0, "démarrage bloqué par une transaction ouverte");

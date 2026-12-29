@@ -656,7 +656,7 @@
   },
   "redesignTour": {
     "title": "Cortex has a new look.",
-    "courses": "Your courses stay on the left. One click to switch.",
+    "courses": "Your open course sits at the top left. Click it to switch.",
     "coursesTouch": "Tap the course name to switch.",
     "method": "Method: what your assistant does with you, and how to set it up.",
     "primary": "The blue button is the page’s main action.",
@@ -2046,6 +2046,12 @@
     "stepWaitingOwn": "In line: {what, select, ingest {your other import is running; this one starts right after it.} other {your other practice question or grading is being written; this one starts right after it, usually within 1-2 minutes.}}",
     "stepDone": "Done ✓",
     "stepDoneIncomplete": "Done ⚠ {shortfall}",
+    "prepared": {
+      "uncovered": "{count, plural, one {# syllabus theme has no topic} other {# syllabus themes have no topic}}: {list}",
+      "kept": "{count, plural, one {# topic from the previous preparation kept (missing from the model’s answer this time, its materials are still there)} other {# topics from the previous preparation kept (missing from the model’s answer this time, their materials are still there)}}: {list}",
+      "unsplit": "{count, plural, one {# past exam read as one block, no exercise recognised (its share goes to no topic)} other {# past exams read as one block, no exercise recognised (their share goes to no topic)}}: {list}",
+      "uncited": "{count, plural, one {# past-exam exercise linked to no topic (its share goes to the others)} other {# past-exam exercises linked to no topic (their share goes to the others)}}: {list}"
+    },
     "stepCanceled": "Canceled",
     "stepFailed": "Failed",
     "shortfall": "{missing, plural, one {# question of {requested} couldn’t be generated} other {# questions of {requested} couldn’t be generated}}",

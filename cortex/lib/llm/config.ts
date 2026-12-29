@@ -1,5 +1,5 @@
 import { LlmError } from "./types";
-import type { LlmModel } from "./types";
+import type { LlmEffort, LlmModel } from "./types";
 
 /**
  * Configuration du moteur LLM — 100 % pilotée par variables d'environnement,
@@ -39,18 +39,24 @@ const MODEL_ENV: Record<string, string> = {
 /**
  * Ids par défaut côté API Anthropic. Chaque site d'appel choisit son alias selon ce qu'il fait
  * (décision de Ben du 23/11/2026) :
- *  - « opus » (Opus 5.5) pour le DIFFICILE : rédiger un énoncé ou un corrigé (examen, QCM, drill,
+ *  - « opus » (Opus 5.6 depuis le 28/12/2026, Opus 5.5 avant) pour le DIFFICILE : rédiger un énoncé ou un corrigé (examen, QCM, drill,
  *    labs), corriger la réponse d'un étudiant, vérifier ou juger un exercice généré ;
- *  - « sonnet » (Sonnet 5.5, même prix que Sonnet 5) pour le MÉCANIQUE : extraction, classement,
+ *  - « sonnet » (Sonnet 5.6, même prix que Sonnet 5.5) pour le MÉCANIQUE : extraction, classement,
  *    OCR, plan du cours, résumés courts, analyse d'un point faible ;
  *  - « haiku » pour l'outil gratuit.
- * tests/modeles-par-site.test.ts garde la liste des sites mécaniques.
+ * tests/modeles-par-site.test.ts garde la liste des sites mécaniques. Passage aux 5.6 à réglages
+ * constants (mêmes efforts, mêmes sites) : docs/rapports/modeles-56.md.
  */
 const ANTHROPIC_DEFAULTS: Record<string, string> = {
-  opus: "claude-opus-5-5",
-  sonnet: "claude-sonnet-5-5",
+  opus: "claude-opus-5-6",
+  sonnet: "claude-sonnet-5-6",
   haiku: "claude-haiku-5-5",
 };
+
+/** Id complet par défaut d'un alias côté API (« opus » → claude-opus-5-6), sans la règle LLM_ALLOW_OPUS. */
+export function anthropicDefaultId(alias: "opus" | "sonnet" | "haiku"): string {
+  return ANTHROPIC_DEFAULTS[alias];
+}
 
 /**
  * Mappe un modèle logique ('opus' | 'sonnet' | 'haiku') vers l'id du backend.
@@ -67,14 +73,15 @@ export function isLlmModel(v: unknown): v is LlmModel {
 }
 
 /**
- * Modèle d'un site « opus » quand Opus n'y est pas autorisé : Sonnet 5.5, le même que l'alias
- * « sonnet » (07/12/2026 ; Sonnet 5 avant). Opus reste réservé à LLM_ALLOW_OPUS.
+ * Modèle d'un site « opus » quand Opus n'y est pas autorisé : le même que l'alias « sonnet »
+ * (Sonnet 5.6 depuis le 28/12/2026, Sonnet 5.5 depuis le 07/12, Sonnet 5 avant). Opus reste
+ * réservé à LLM_ALLOW_OPUS.
  */
-const OPUS_FALLBACK = "claude-sonnet-5-5";
+const OPUS_FALLBACK = ANTHROPIC_DEFAULTS.sonnet;
 
 /**
- * LLM_ALLOW_OPUS : « 1 » = Opus 5.5 sur tous les sites « opus » ; « assist » = seulement sur les
- * aides payées (drill, correction : étape 1) ; absent = Sonnet 5.5 partout.
+ * LLM_ALLOW_OPUS : « 1 » = Opus sur tous les sites « opus » ; « assist » = seulement sur les
+ * aides payées (drill, correction : étape 1) ; absent = Sonnet partout.
  */
 export function opusAllowed(assist = false): boolean {
   const v = process.env.LLM_ALLOW_OPUS?.trim();
@@ -95,12 +102,32 @@ export function mapModel(model: LlmModel, provider: ProviderName, assist = false
     // RÈGLE D'OR coûts : sur le provider API PAYANT, l'alias
     // logique « opus » ne se résout vers Opus (2× le prix de Sonnet) que si
     // EXPLICITEMENT autorisé — LLM_ALLOW_OPUS (opusAllowed) ou LLM_MODEL_OPUS
-    // posé. Sinon Sonnet 5.5 (OPUS_FALLBACK). Le provider claude-code (dev €0 via le CLI local) garde le
+    // posé. Sinon Sonnet (OPUS_FALLBACK). Le provider claude-code (dev €0 via le CLI local) garde le
     // passthrough historique : « opus » y reste opus.
     if (model === "opus" && !opusAllowed(assist)) return OPUS_FALLBACK;
     return ANTHROPIC_DEFAULTS[model];
   }
   return model;
+}
+
+/**
+ * Effort envoyé quand le site n'en demande aucun, pour garder les réglages calibrés sur les 5.5.
+ * Sonnet 5.6 descend par défaut à « medium » (Sonnet 5.5 : « high », doc du 21/12/2026) : on
+ * épingle « high ». Opus 5.6 garde le défaut d'Opus 5.5 (« medium ») et Haiku 5.5 ne change pas :
+ * rien à envoyer. Sur le CLI local (banc), l'effort est toujours passé : `effortWhenUnset` y donne
+ * le défaut de l'API pour que le banc tourne aux mêmes réglages que la prod.
+ */
+export function pinnedEffort(modelId: string): LlmEffort | undefined {
+  // L'id exact ou son instantané daté (« claude-sonnet-5-6-20261221 »), comme la grille de prix.
+  return /^claude-sonnet-5-6(-\d{8})?$/.test(modelId) ? "high" : undefined;
+}
+
+/** Effort de l'API quand le site n'en demande aucun (épinglé compris) : Opus et Haiku « medium », Sonnet « high ». */
+export function effortWhenUnset(modelId: string): LlmEffort {
+  const pinned = pinnedEffort(modelId);
+  if (pinned) return pinned;
+  if (/^(claude-)?(opus|haiku)\b/.test(modelId)) return "medium";
+  return "high";
 }
 
 function envInt(name: string, def: number): number {

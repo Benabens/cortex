@@ -24,9 +24,13 @@ export type ReadKind = Exclude<SupportKind, "section">;
  * Un support tel que montré au modèle : clé stable (rangée en base), repère du prompt, titre lisible.
  * Une section a pour clé `<clé du chapitre>#<n>` et pour repère `<repère du chapitre>.<n>` (« P6.2 »).
  */
-export type ShownSupport = { key: string; mark: string; kind: SupportKind; title: string };
+export type ShownSupport = { key: string; mark: string; kind: SupportKind; title: string; unchecked?: true };
 
-export type SupportDoc = { sid: number; title: string; text: string; solution: boolean };
+/**
+ * `unchecked` : un document d'appui (note de l'étudiant, document fourre-tout qui n'est pas une feuille
+ * d'exercices) : lu et citable comme les autres, jamais un thème du programme à couvrir (`checkedSupports`).
+ */
+export type SupportDoc = { sid: number; title: string; text: string; solution: boolean; unchecked?: boolean };
 
 /** En-têtes de chapitre en début de ligne : « Chapitre 3 », « Chapter III », « Lecture 7 », « Partie 2 ». */
 const CHAPTER_HEAD = /^[\s#*>•\-–—|]*(?:chapitre|chapter|chap\.|kapitel|capitolo|cap[ií]tulo|partie|part|lecture|le[çc]on|lesson|cours)\s*(\d{1,2}|[IVX]{1,5})(?![\p{L}\d])/iu;
@@ -191,12 +195,38 @@ function chapterBody(text: string, n: number, sections: { mark: string; line: st
 const SPREAD_MIN = 600;
 const sample = (text: string, n: number) => (n < SPREAD_MIN ? text.slice(0, Math.max(0, n)).trim() : spreadSample(text, n));
 
-/** Corps d'une série en `n` caractères : chaque exercice à part égale, son en-tête et son début d'abord. */
-function seriesBody(text: string, n: number): string {
+/**
+ * Corps d'une série en `n` caractères : chaque exercice à part égale, son en-tête et son début d'abord,
+ * sous son repère (`marks`, ceux de `seriesExercises`) quand la série en a.
+ */
+function seriesBody(text: string, n: number, marks: string[] = []): string {
   const exos = splitExercises(text);
+  if (marks.length && marks.length === exos.length) {
+    const heads = marks.map((m) => `[${m}] `);
+    const parts = fairBudgets(exos.map((e) => e.text.length), Math.max(0, n - heads.reduce((s, h) => s + h.length + 1, 0)));
+    return exos.map((e, k) => `${heads[k]}${sample(e.text, parts[k])}`).join("\n");
+  }
   if (exos.length < 2 || text.length <= n) return sample(text, n);
   const parts = fairBudgets(exos.map((e) => e.text.length), Math.max(0, n - exos.length));
   return exos.map((e, k) => sample(e.text, parts[k])).join("\n");
+}
+
+/**
+ * Les exercices d'une série, citables chacun (« [S14.2] ») : le thème net d'une série est dans ses énoncés,
+ * pas dans son titre (« Série 14 »). Moins de deux, ou plus de MAX_SECTIONS : [] (la série est l'unité citée).
+ */
+function seriesExercises(text: string) {
+  const exos = splitExercises(text);
+  return exos.length >= 2 && exos.length <= MAX_SECTIONS ? exos : [];
+}
+
+/** Ce qu'un exercice dit de son thème : son titre et la première ligne de son énoncé (« Exercice 2 : Montrer que T est une distribution. »). */
+function exerciseTheme(text: string): string {
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const head = (lines[0] ?? "").replace(/[\s.:]+$/, "");
+  const rest = lines[1] ?? "";
+  const theme = rest ? `${head} : ${rest}` : head;
+  return theme.length > 120 ? `${theme.slice(0, 119)}…` : theme;
 }
 
 /**
@@ -207,24 +237,27 @@ function seriesBody(text: string, n: number): string {
  */
 export function readSupports(docs: SupportDoc[], kind: ReadKind, budget: number): { text: string; shown: ShownSupport[] } {
   const prefix = kind === "series" ? "S" : "P";
-  const units: { key: string; title: string; text: string }[] = [];
+  const units: { key: string; title: string; text: string; unchecked: boolean }[] = [];
   for (const d of docs.filter((x) => !x.solution)) {
     const parts = kind === "chapter" ? splitChapters(d.text) : [];
-    if (parts.length) parts.forEach((p, k) => units.push({ key: `chapter:${d.sid}:${k + 1}`, title: `${d.title} — ${p.title}`, text: p.text }));
-    else units.push({ key: `${kind}:${d.sid}`, title: d.title, text: d.text });
+    const unchecked = !!d.unchecked;
+    if (parts.length) parts.forEach((p, k) => units.push({ key: `chapter:${d.sid}:${k + 1}`, title: `${d.title} — ${p.title}`, text: p.text, unchecked }));
+    else units.push({ key: `${kind}:${d.sid}`, title: d.title, text: d.text, unchecked });
   }
-  const chapters = units.map((u, k) => ({ key: u.key, mark: `${prefix}${k + 1}`, kind, title: u.title.slice(0, 200) }));
-  // Sections d'un chapitre : citables à part (« [P6.2] »), listées sous son titre, jamais lues à part.
-  const sections = units.map((u, k) => (kind === "chapter" ? chapterSections(u.text) : []).map((t, j) => ({
-    key: `${chapters[k].key}#${j + 1}`, mark: `${chapters[k].mark}.${j + 1}`, kind: "section" as const, title: `${u.title} — ${t}`.slice(0, 200), line: t,
-  })));
+  const chapters: ShownSupport[] = units.map((u, k) => ({ key: u.key, mark: `${prefix}${k + 1}`, kind, title: u.title.slice(0, 200), ...(u.unchecked ? { unchecked: true as const } : {}) }));
+  // Parties citables à part, jamais lues seules : les sections d'un chapitre (« [P6.2] », listées sous son
+  // titre) et les exercices d'une série (« [S14.2] », devant chaque énoncé). Un document d'appui n'en a pas.
+  const sections = units.map((u, k) => (u.unchecked ? [] : kind === "chapter"
+    ? chapterSections(u.text).map((t) => ({ title: t, line: t }))
+    : seriesExercises(u.text).map((e) => ({ title: exerciseTheme(e.text), line: "" }))
+  ).map((x, j) => ({ key: `${chapters[k].key}#${j + 1}`, mark: `${chapters[k].mark}.${j + 1}`, kind: "section" as const, title: `${u.title} — ${x.title}`.slice(0, 200), line: x.line })));
   const shown: ShownSupport[] = chapters.flatMap((c, k) => [c, ...sections[k].map((x) => ({ key: x.key, mark: x.mark, kind: x.kind, title: x.title }))]);
   // Beaucoup de supports : jusqu'au double du budget, pour qu'il reste ~300 caractères à chacun.
   const total = Math.max(budget, Math.min(2 * budget, 300 * units.length));
-  const heads = chapters.map((s, k) => `— [${s.mark}] ${s.title} —${sections[k].length ? `\nSections : ${sections[k].map((x) => `[${x.mark}] ${x.line}`).join(" · ")}` : ""}`);
+  const heads = chapters.map((s, k) => `— [${s.mark}] ${s.title} —${kind === "chapter" && sections[k].length ? `\nSections : ${sections[k].map((x) => `[${x.mark}] ${x.line}`).join(" · ")}` : ""}`);
   const overhead = heads.reduce((n, h) => n + h.length + 2, 0);
   const parts = fairBudgets(units.map((u) => u.text.length), total - overhead);
-  const body = (k: number, n: number) => (kind === "series" ? seriesBody(units[k].text, n) : chapterBody(units[k].text, n, sections[k]));
+  const body = (k: number, n: number) => (kind === "series" ? seriesBody(units[k].text, n, sections[k].map((x) => x.mark)) : chapterBody(units[k].text, n, sections[k]));
   let out = units.map((_, k) => `${heads[k]}\n${body(k, parts[k])}`.trim()).join("\n\n");
   const solutions = docs.filter((x) => x.solution);
   const left = total - out.length;
@@ -254,8 +287,92 @@ export function citedKeys(raw: unknown, shown: ShownSupport[]): string[] {
 
 /** La consigne des repères, la même pour l'analyse résumée et le regroupement de l'index. */
 export function supportMarksRule(shown: ShownSupport[]): string {
-  const sections = shown.some((s) => s.kind === "section");
-  return `Dans les séries et le plan, chaque support commence par son repère entre crochets : [S3] = 3e série, [P2] = 2e chapitre ou support du cours${sections ? `, [P6.2] = 2e section du chapitre P6` : ""}. Dans "supports", liste les repères des séries, des chapitres${sections ? " et des sections" : ""} où ce type est travaillé : chaque repère va dans au moins un type, y compris la dernière série et le dernier chapitre (un thème du programme sans type est une lacune de la carte).`;
+  const sections = shown.some((s) => s.kind === "section" && s.key.startsWith("chapter:"));
+  const exercises = shown.some((s) => s.kind === "section" && s.key.startsWith("series:"));
+  const parts = [sections ? "[P6.2] = 2e section du chapitre P6" : "", exercises ? "[S3.2] = 2e exercice de la série S3" : ""].filter(Boolean);
+  return `Dans les séries et le plan, chaque support commence par son repère entre crochets : [S3] = 3e série, [P2] = 2e chapitre ou support du cours${parts.length ? `, ${parts.join(", ")}` : ""}. Dans "supports", liste les repères des séries, des chapitres${sections ? " et des sections" : ""}${exercises ? " et des exercices de série" : ""} où ce type est travaillé : chaque repère va dans au moins un type, y compris la dernière série et le dernier chapitre (un thème du programme sans type est une lacune de la carte).${parts.length ? ` Quand un support a des repères plus fins (${parts.join(", ")}), cite ceux où le type est vraiment travaillé, pas le support entier : un exercice ou une section qui porte un autre thème que ce type doit avoir son propre type.` : ""}`;
+}
+
+/**
+ * Les supports que le contrôle de couverture compare aux citations (rangés dans `program_supports`) :
+ * tous ceux montrés au modèle, sauf les documents d'appui (une note de l'étudiant n'est pas un chapitre du cours).
+ */
+export const checkedSupports = <T extends { unchecked?: true }>(shown: T[]): T[] => shown.filter((s) => !s.unchecked);
+
+/** Une notion et les clés des supports qu'elle cite (`topics.supports`). */
+export type CitedNotion = { label: string; supports: string[] };
+
+/** Mots signifiants d'un libellé (au moins 3 lettres, sans accents), moins `ignore`. */
+const labelWords = (label: string, ignore: ReadonlySet<string>) =>
+  new Set(label.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w.length >= 3 && !ignore.has(w)));
+
+/**
+ * Part des mots du plus court des deux libellés qu'ils ont en commun (0 à 1), mots de `ignore` retirés. La mesure
+ * du dé-doublonnage des notions (lib/program `dedupeStackedTopics`) et de `vanishedNotions`.
+ */
+export function labelOverlap(a: string, b: string, ignore: ReadonlySet<string> = new Set()): number {
+  const x = labelWords(a, ignore);
+  const y = labelWords(b, ignore);
+  if (!x.size || !y.size) return 0;
+  let inter = 0;
+  for (const w of x) if (y.has(w)) inter++;
+  return inter / Math.min(x.size, y.size);
+}
+
+/** Mots-outils (fr, en, de) qui ne disent rien d'une notion : « Heat AND wave », « séries DES fonctions ». */
+const FUNCTION_WORDS: ReadonlySet<string> = new Set(["and", "the", "for", "with", "from", "via", "des", "les", "par", "pour", "sur", "aux", "une", "dans", "avec", "und", "der", "die", "das", "von", "mit"]);
+
+/** Singulier approché d'un mot (en, fr) : « potentials », « identities », « intégrales » ; « analysis », « flux », « class » restent. */
+const singular = (w: string) => (w.length <= 3 || /(?:ss|us|is)$/.test(w) ? w : /[^aeiou]ies$/.test(w) && w.length > 5 ? `${w.slice(0, -3)}y` : w.replace(/s$/, ""));
+
+/**
+ * Le libellé réduit à ce qui nomme la notion, pour `sameNotion` : sans accents, au singulier, sans le détail entre
+ * parenthèses quand il reste au moins deux mots pour la nommer (« Fourier (séries) » garde le sien). MATH-203,
+ * 28/12/2026 : « Potential fields » ne reprenait pas « Conservative fields and potentials », gardée en double.
+ */
+function coreLabel(label: string): string {
+  const plain = label.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
+  const short = plain.replace(/\([^()]*\)/g, " ");
+  return (labelWords(short, FUNCTION_WORDS).size >= 2 ? short : plain).replace(/[a-z]+/g, singular);
+}
+
+/**
+ * La même notion sous un autre libellé : PLUS de la moitié des mots signifiants du plus court en commun.
+ * « Heat equation » / « Wave equation » (un mot sur deux) ou « Séries de Fourier » / « Transformée de Fourier »
+ * sont deux notions ; « Fourier coefficients » / « Fourier coefficients of a square wave » une seule.
+ */
+const sameNotion = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase() || labelOverlap(coreLabel(a), coreLabel(b), FUNCTION_WORDS) > 0.5;
+
+/**
+ * Les notions de la préparation précédente que celle-ci ne rend plus et qu'on GARDE, parce que leur départ serait
+ * SILENCIEUX : leurs supports (citations rangées) sont toujours montrés et contrôlés, aucun n'est signalé comme
+ * thème sans notion (`signaled`, clés de `uncoveredKeys` sur les citations nouvelles : d'autres notions les citent),
+ * et aucune notion nouvelle ne la reprend sous un libellé voisin. Le modèle oublie d'une fois sur l'autre un thème
+ * au programme et range ses supports sous une autre notion (MATH-203, 27/12/2026 : notion des EDP présente à la
+ * préparation 5, absente de la 6, mêmes documents, rien de signalé). Un support signalé dit déjà le thème : la
+ * notion part. Sans supports connus, ou supports retirés du cours, on ne sait rien : elle part comme avant.
+ * `shown` : TOUS les supports montrés, documents d'appui compris (une notion qui ne cite que des notes de cours
+ * reste là tant que ces notes y sont). Rend chaque notion gardée avec ses seuls supports encore là. Pur.
+ */
+export function vanishedNotions(previous: CitedNotion[], labels: Iterable<string>, shown: Set<string>, signaled: Set<string> = new Set()): CitedNotion[] {
+  const fresh = [...labels];
+  return previous
+    .map((p) => ({ label: p.label, supports: [...new Set(p.supports)].filter((k) => shown.has(k)) }))
+    .filter((p) => p.supports.length
+      && !p.supports.some((k) => signaled.has(k) || signaled.has(parentKey(k)))
+      && !fresh.some((l) => sameNotion(l, p.label)));
+}
+
+/** Ce qu'on ajoute à l'étape d'une préparation pour les notions gardées ; "" sinon. */
+export function keptNote(labels: string[]): string {
+  if (!labels.length) return "";
+  return ` · ${labels.length} notion(s) de la préparation précédente gardée(s) (absentes de cette réponse du modèle, leurs supports sont toujours là) : ${shortList(labels)}`;
+}
+
+/** Les premiers noms d'une liste, raccourcis, « … » s'il en reste. */
+export function shortList(list: string[], n = 4): string {
+  const names = list.slice(0, n).map((x) => (x.length > 60 ? `${x.slice(0, 59)}…` : x));
+  return `${names.join(", ")}${list.length > n ? ", …" : ""}`;
 }
 
 export type UncoveredTheme = { kind: SupportKind; title: string };
@@ -274,18 +391,21 @@ const parentKey = (key: string) => key.split("#")[0];
  * Aucune citation du tout (réponse sans repères, carte bâtie autrement) : on ne sait pas, rien n'est signalé.
  */
 export function uncoveredSupports(shown: { key: string; kind: SupportKind; title: string }[], cited: Iterable<string>): UncoveredTheme[] {
+  const keys = uncoveredKeys(shown, cited);
+  return shown.filter((s) => keys.has(s.key)).map((s) => ({ kind: s.kind, title: s.title }));
+}
+
+/** Les clés des supports que `uncoveredSupports` signale. */
+export function uncoveredKeys(shown: { key: string; kind: SupportKind }[], cited: Iterable<string>): Set<string> {
   const set = new Set(cited);
-  if (!set.size) return [];
+  if (!set.size) return new Set();
   const covered = new Set([...set].map(parentKey));
   const bySection = new Set([...set].filter((k) => k.includes("#")).map(parentKey));
-  return shown
-    .filter((s) => (s.kind === "section" ? bySection.has(parentKey(s.key)) && !set.has(s.key) : !covered.has(s.key)))
-    .map((s) => ({ kind: s.kind, title: s.title }));
+  return new Set(shown.filter((s) => (s.kind === "section" ? bySection.has(parentKey(s.key)) && !set.has(s.key) : !covered.has(s.key))).map((s) => s.key));
 }
 
 /** Ce qu'on ajoute au résultat d'une préparation : « · 2 thème(s) du programme sans notion : Série 14, … » ; "" sinon. */
 export function uncoveredNote(list: UncoveredTheme[]): string {
   if (!list.length) return "";
-  const names = list.slice(0, 4).map((u) => (u.title.length > 60 ? `${u.title.slice(0, 59)}…` : u.title));
-  return ` · ${list.length} thème(s) du programme sans notion : ${names.join(", ")}${list.length > 4 ? ", …" : ""}`;
+  return ` · ${list.length} thème(s) du programme sans notion : ${shortList(list.map((u) => u.title))}`;
 }
