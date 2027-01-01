@@ -99,7 +99,8 @@ test("préparation : la mise en page de l'annale est relevée et stockée, sans 
     assert.match(tex, /\$\\bigcirc\$~\\textbf\{\(A\)\}~/);
     assert.match(tex, /NetID:~/);
     assert.match(tex, /\\renewcommand\{\\familydefault\}\{\\sfdefault\}/);
-    assert.match(tex, /\\documentclass\[10pt,a4paper\]/);
+    // Annale américaine : format letter, comme elle (relevé du 28/12/2026).
+    assert.match(tex, /\\documentclass\[10pt,letterpaper\]/);
   });
 });
 

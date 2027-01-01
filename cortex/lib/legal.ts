@@ -54,13 +54,21 @@ export function legalLinks(env: Partial<NodeJS.ProcessEnv> = process.env): Legal
   };
 }
 
-/** Chemin, sur la vitrine, de la traduction anglaise des conditions : elle renvoie aux trois autres documents en anglais. */
-export const LANDING_ENGLISH_PATH = "/terms-en";
+/** Chemins, sur la vitrine, des traductions anglaises (les pages françaises font foi). */
+const LANDING_ENGLISH_PATHS: Record<keyof LegalLinks, string> = {
+  terms: "/terms-en", privacy: "/privacy-en", refund: "/refunds-en", notice: "/legal-notice-en",
+};
+
+/** Les quatre documents traduits, sur la vitrine donnée. */
+export function legalEnglishLinks(landing: string): Record<keyof LegalLinks, string> {
+  const p = LANDING_ENGLISH_PATHS;
+  return { terms: landing + p.terms, privacy: landing + p.privacy, refund: landing + p.refund, notice: landing + p.notice };
+}
 
 /** Lien vers la version anglaise des documents, connu seulement quand la vitrine est déclarée. */
 export function legalEnglishUrl(env: Partial<NodeJS.ProcessEnv> = process.env): string | null {
   const landing = landingOrigin(env);
-  return landing ? `${landing}${LANDING_ENGLISH_PATH}` : null;
+  return landing ? legalEnglishLinks(landing).terms : null;
 }
 
 export function legalReady(env: Partial<NodeJS.ProcessEnv> = process.env): boolean {

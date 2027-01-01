@@ -243,3 +243,15 @@ test("vrai process, vrai SIGTERM : la réponse en cours arrive entière, puis so
   assert.equal(await res.text(), "début fin");
   assert.equal(await code, 0);
 });
+
+test("notre écouteur ne fait pas franchir le seuil d'alerte de Node aux réponses de Next (10 écouteurs « close »)", async () => {
+  const seen: string[] = [];
+  const onWarning = (w: Error) => { seen.push(w.name); };
+  process.on("warning", onWarning);
+  try {
+    const url = await server((_req, res) => { for (let i = 0; i < 10; i++) res.on("close", () => {}); res.end("ok"); });
+    await (await fetch(`${url}/page`)).text();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(seen, []);
+  } finally { process.off("warning", onWarning); }
+});

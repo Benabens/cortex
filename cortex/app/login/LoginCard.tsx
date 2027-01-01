@@ -45,8 +45,8 @@ export function LoginCard({
   legal?: { terms: string | null; privacy: string | null; refund?: string | null; notice?: string | null };
   /** Origine de la vitrine, lue côté serveur à la requête (pas de variable figée au build). */
   landing: string;
-  /** Traduction anglaise des documents légaux sur la vitrine (elle renvoie aux autres documents en anglais). */
-  english: string;
+  /** Traductions anglaises des documents légaux sur la vitrine (legalEnglishLinks). */
+  english: { terms: string; privacy: string; notice: string };
   /** Adresse de contact (lib/contact). */
   contact: string;
 }) {
@@ -54,9 +54,9 @@ export function LoginCard({
   const router = useRouter();
   // En anglais, les liens légaux mènent à leur traduction ; en français, aux documents qui font foi.
   const inEnglish = useLocale() === "en";
-  const termsHref = inEnglish ? english : legal?.terms ?? `${landing}/terms`;
-  const privacyHref = inEnglish ? english : legal?.privacy ?? `${landing}/privacy`;
-  const noticeHref = inEnglish ? english : legal?.notice ?? `${landing}/mentions-legales`;
+  const termsHref = inEnglish ? english.terms : legal?.terms ?? `${landing}/terms`;
+  const privacyHref = inEnglish ? english.privacy : legal?.privacy ?? `${landing}/privacy`;
+  const noticeHref = inEnglish ? english.notice : legal?.notice ?? `${landing}/mentions-legales`;
   const [busy, setBusy] = useState<null | "google" | "email" | "review">(null);
   const [addr, setAddr] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);

@@ -10,6 +10,7 @@ import type { ExamQuestion, ExamSpec } from "@/lib/exam";
 import { examsDir } from "@/lib/paths";
 import { reportAnswerKeyPdfFailure } from "@/lib/failure-report";
 import { examLayout, examPdf, type ExamLayout } from "@/lib/exam-layout";
+import { layoutExercise } from "@/lib/exam-layout-body";
 import { epflLongDate } from "@/lib/exam-layout-epfl";
 import { courseTemplate, courseWords, pointsText } from "@/lib/exam-template";
 import { qrText, texEscape } from "@/lib/tex-escape";
@@ -119,7 +120,12 @@ function courseTex(t: string, question: number): string {
   return markdownListsTex(indicatorTex(renumberSubquestions(dropSectionCallouts(t), question)));
 }
 
-/** Construit le source .tex complet à partir d'un ExamSpec (corrigé en annexe optionnel). */
+/**
+ * Construit le source .tex complet à partir d'un ExamSpec (corrigé en annexe optionnel). Une mise
+ * en page d'annale (lib/exam-layout) réétiquette ses sous-questions, légendes, figures et
+ * indications (lib/exam-layout-body) ; sans garde, le corrigé suit chaque exercice, son énoncé
+ * redonné avec les points des sous-questions que l'énoncé cache.
+ */
 export async function renderExamTex(spec: ExamSpec, dateLabel: string, includeSolutions = true, layout?: ExamLayout): Promise<string> {
   const pdf = examPdf(layout ?? (await examLayout()));
   const qs = inExamOrder(spec.questions);
@@ -127,12 +133,21 @@ export async function renderExamTex(spec: ExamSpec, dateLabel: string, includeSo
   const figPath = path.join(LATEX_DIR, "figures.tex");
   if (fs.existsSync(figPath)) preamble += "\n" + fs.readFileSync(figPath, "utf8");
 
+  const parts = qs.map((q, i) => {
+    const statement = unwrapLockedFigures(courseTex((q as any).statement_tex ?? "", i + 1));
+    const solution = unwrapLockedFigures(courseTex((q as any).solution_tex ?? "", i + 1));
+    return pdf.layout.source === "epfl" ? { statement, solution } : layoutExercise(pdf.layout, statement, solution, i + 1);
+  });
+  const head = (q: ExamQuestion, i: number) => String.raw`\examq{${i + 1}}{${texEscape(q.concept)}}{${qPoints(q)}}`;
+  const keyAfter = pdf.layout.exercise.keyAfter && !!pdf.written.keyHead;
+
   const body = qs
     .map((q, i) =>
       [
-        String.raw`\examq{${i + 1}}{${texEscape(q.concept)}}{${qPoints(q)}}`,
+        head(q, i),
         // l'énoncé contient lui-même les grilles de réponse (\packetgrid, \statesim, …) par sous-question
-        unwrapLockedFigures(courseTex((q as any).statement_tex ?? "", i + 1)),
+        parts[i].statement,
+        ...(keyAfter && includeSolutions ? [pdf.written.keyHead!, parts[i].solution] : []),
       ].join("\n")
     )
     .join("\n\n");
@@ -142,18 +157,21 @@ export async function renderExamTex(spec: ExamSpec, dateLabel: string, includeSo
     ...qs.map((q, i) =>
       [
         pdf.written.solutionHead(i + 1, texEscape(q.concept), qPoints(q)),
-        unwrapLockedFigures(courseTex((q as any).solution_tex ?? "", i + 1)),
+        parts[i].solution,
       ].join("\n")
     ),
   ].join("\n\n");
+  // Points cachés dans l'énoncé (\subq de l'annale) : le corrigé les montre (lib/exam-layout-pdf).
+  const keyFlag = includeSolutions && pdf.layout.source !== "epfl" && !(pdf.layout.subq.title && pdf.layout.subq.points) ? String.raw`\ifdefined\cortexkeytrue\cortexkeytrue\fi` : "";
 
   return [
     preamble,
     ...pdf.chrome("written", dateLabel),
     String.raw`\begin{document}`,
+    keyFlag,
     await pdf.cover({ form: "written", dateLabel, questions: qs, specDurationMin: spec.duration_min ?? null }),
     body,
-    includeSolutions ? solutions : "",
+    includeSolutions && !keyAfter ? solutions : "",
     String.raw`\end{document}`,
   ].filter(Boolean).join("\n");
 }

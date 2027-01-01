@@ -11,7 +11,8 @@ import { search } from "@/lib/search";
 import { difficultyBlockForExam } from "@/lib/difficulty";
 import { buildExamArtifact, buildExerciseArtifact, examOrder } from "@/lib/exam-latex";
 import { numberExamQuestions } from "@/lib/subq-numbers";
-import { examBudgetFor } from "@/lib/exam-format";
+import { currentExamGenre, examBudgetFor, readStoredProfile } from "@/lib/exam-format";
+import { annaleExtracts } from "@/lib/exam-layout-model";
 import { dueConcepts, markTested } from "@/lib/schedule";
 import { loadJobCheckpoint, saveJobCheckpoint } from "@/lib/jobs";
 import { markDelivered, type Counts, type Delivered, type DeliveredResult } from "@/lib/job-delivery";
@@ -96,19 +97,24 @@ async function gatherContext() {
   // FORMAT = les vrais finals cochés en référence (priorité absolue). Sinon repli récents.
   const refs = await referencePaths();
   let styleRows: { src: string; text: string }[];
-  if (refs.length) {
-    const ph = refs.map(() => "?").join(",");
-    styleRows = await q.all<{ src: string; text: string }>(
-      `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id
-       WHERE s.path IN (${ph}) AND length(i.text) > 120
-       ORDER BY s.year DESC, RANDOM() LIMIT 18`,
-      ...refs
-    );
+  if (currentCourse() === DEFAULT_COURSE) {
+    // cs-202 : contexte figé, à l'octet (invariant de non-régression).
+    if (refs.length) {
+      const ph = refs.map(() => "?").join(",");
+      styleRows = await q.all<{ src: string; text: string }>(
+        `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id
+         WHERE s.path IN (${ph}) AND length(i.text) > 120
+         ORDER BY s.year DESC, RANDOM() LIMIT 18`,
+        ...refs
+      );
+    } else {
+      styleRows = await q.all<{ src: string; text: string }>(
+        `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id
+         WHERE s.type IN ('final','midterm') ORDER BY s.year DESC, RANDOM() LIMIT 12`
+      );
+    }
   } else {
-    styleRows = await q.all<{ src: string; text: string }>(
-      `SELECT s.title src, i.text text FROM items i JOIN sources s ON s.id = i.source_id
-       WHERE s.type IN ('final','midterm') ORDER BY s.year DESC, RANDOM() LIMIT 12`
-    );
+    styleRows = await annaleExtracts(refs, (await readStoredProfile())?.layout?.model ?? null, await currentExamGenre());
   }
   // Sans annale : les questions d'exemple officielles de l'enseignant donnent le style à imiter.
   if (!styleRows.length) {

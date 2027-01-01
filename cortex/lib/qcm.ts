@@ -2,7 +2,7 @@ import { currentCourse } from "@/db/client";
 import { reportDegraded } from "@/lib/failure-report";
 import { q, nowStr } from "@/db/q";
 import { HARD_STOP_CODES, hardTaskEffort, LONG_OUTPUT_MAX_TOKENS, LlmError, completeJson, llmErrorCode, llmFailureReason } from "@/lib/llm";
-import { DEFAULT_ANSWER_MODE, OPTIONS_MIN, QCM_DEFAULT, courseMaterialTitles, examLanguageFor, planMockExam, readStoredProfile, requestedFormat, resolveExamFormat, usesAnnales, type AnswerMode } from "@/lib/exam-format";
+import { DEFAULT_ANSWER_MODE, OPTIONS_MIN, QCM_DEFAULT, courseMaterialTitles, currentExamGenre, examLanguageFor, planMockExam, readStoredProfile, requestedFormat, resolveExamFormat, usesAnnales, type AnswerMode } from "@/lib/exam-format";
 import { languageName } from "@/lib/profiles/generic-directives";
 import { DATA_RULE, dataBlock, sanitizeCorpus } from "@/lib/prompt-safety";
 import { FORMULA_RULE } from "@/lib/tex-rich";
@@ -15,6 +15,7 @@ import { assignChapters, spreadOverChapters, variants } from "@/lib/coverage";
 import { courseExtracts, type CourseExtract } from "@/lib/course-extracts";
 import { normalize, tokenize } from "@/lib/text";
 import { courseRefImages } from "@/lib/course-vision";
+import { refsByModelRule } from "@/lib/exam-layout-model";
 import type { ExamQuestion, StepCb } from "@/lib/exam";
 import { getFormatProfile } from "@/lib/format";
 import { calibrationBlock } from "@/lib/calibration";
@@ -974,7 +975,8 @@ export async function generateQcmBatch(
   // Comme l'examen (runQcmExam) : le résumé du format résolu seulement s'il est à choix ; un QCM de
   // révision d'un cours d'exercices ne lit pas « Format du cours : exercices ».
   const courseFormatSummary = opts.formatSummary ?? (resolved?.answerMode ? resolved.summary : undefined);
-  const imgs = courseRefImages().slice(0, 4);
+  // L'annale modèle relevée d'abord, puis la règle du modèle sur le genre et l'année de la base.
+  const imgs = courseRefImages(await refsByModelRule(await currentExamGenre(), (await readStoredProfile())?.layout?.model ?? null)).slice(0, 4);
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { profile } = require("@/lib/course-profile") as typeof import("@/lib/course-profile");
   // boucle FERMÉE : la mémoire de calibration des QCM (« trop facile / pas le style / faux »)

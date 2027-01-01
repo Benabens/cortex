@@ -99,7 +99,7 @@ const ENV_NO_BRACE_RE = /\\(?:begin|end)(?![A-Za-z@])(?!\s*\{)/g;
 const ENV_ALLOWED = new Set([
   "document", "enumerate", "enumerate*", "itemize", "itemize*", "description", "list", "trivlist",
   "center", "flushleft", "flushright", "quote", "quotation", "verse", "samepage", "sloppypar", "comment",
-  "verbatim", "verbatim*", "lstlisting", "alltt", "minipage", "tabbing", "picture",
+  "verbatim", "verbatim*", "lstlisting", "alltt", "minipage", "lrbox", "tabbing", "picture",
   "tabular", "tabular*", "tabularx", "longtable", "xltabular", "array", "table", "table*", "figure", "figure*",
   "wrapfigure", "subfigure", "adjustbox",
   "math", "displaymath", "equation", "equation*", "align", "align*", "aligned", "alignat", "alignat*",

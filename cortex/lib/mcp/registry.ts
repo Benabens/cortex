@@ -30,6 +30,7 @@ import requestUpload from "./tools/request-upload";
 import searchCourseMaterials from "./tools/search-course-materials";
 import sendUploadChunk from "./tools/send-upload-chunk";
 import setExamFormat from "./tools/set-exam-format";
+import setPastExamOrder from "./tools/set-past-exam-order";
 import skipExercise from "./tools/skip-exercise";
 import startSession from "./tools/start-session";
 import syncCourse from "./tools/sync-course";
@@ -48,7 +49,7 @@ import type { ToolDef } from "./tool";
 const ALL: ToolDef[] = [
   addCourseSource, buildRevisionPage, checkAnswer, compareWithPrevious, createCourse, exportCourse, generateDrill, generateFigure, generateMockExam, getAccountStatus,
   getCourseFile, getExercise, getHint, getJobStatus, getResults, getSemesterOverview, getStudentProfile, getStudyPlan, getWeakPoints, importExamCalendar,
-  listCourses, markSheetsDone, prepareCourse, prepareSeries, recordAttempt, renderCheatSheet, reportQuestion, requestUpload, revealSolution, searchCourseMaterials, sendUploadChunk, setExamFormat, skipExercise,
+  listCourses, markSheetsDone, prepareCourse, prepareSeries, recordAttempt, renderCheatSheet, reportQuestion, requestUpload, revealSolution, searchCourseMaterials, sendUploadChunk, setExamFormat, setPastExamOrder, skipExercise,
   startSession, syncCourse, updateCourse, updateStudentProfile, writeCourseFile,
 ] as unknown as ToolDef[];
 

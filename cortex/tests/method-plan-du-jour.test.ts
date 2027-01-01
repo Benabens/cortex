@@ -150,7 +150,8 @@ test("séries toutes faites : le plan nomme UNE annale, le final 2025 (avant 201
   assert.equal(c.sheets?.next_past_exam?.title, `${REF} final 2025`);
   const { nextAction } = await import("../lib/method/overview");
   assert.deepEqual(nextAction(c), { kind: "past_exams", exam: { id: EXAMS.get("final-2025"), title: `${REF} final 2025`, kind: "final", year: 2025 } });
-  assert.match(o.today.join("\n"), new RegExp(`practise on past exam “${REF} final 2025”`));
+  assert.match(o.today.join("\n"), /practise on a past exam \(past_exams lists them; no order has been chosen/);
+  assert.doesNotMatch(o.today.join("\n"), /final 2025/, "l'ordre mécanique reste à l'app : l'assistant réfléchit sans lui");
 });
 
 test("annale à faire : celle qu'on a tentée passe son tour, le plan propose la suivante (final 2024)", async () => {

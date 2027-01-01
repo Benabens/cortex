@@ -1,0 +1,33 @@
+% Annale FICTIVE (tests/exam-layout-derniere) : un partiel à garde (champs à remplir), questions
+% « Question 1 » avec leur titre, sous-questions 1.1 avec points, lignes de réponse, A4.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{fancyhdr}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small XYZ 101 -- Partiel}\fancyhead[R]{\small Page \thepage/2}
+\newcommand{\lignes}[1]{\par\foreach\i in {1,...,#1}{\noindent\rule{\linewidth}{0.4pt}\par\vspace{5mm}}}
+\usepackage{pgffor}
+\begin{document}
+\thispagestyle{empty}
+\begin{center}{\Large\textbf{XYZ 101 -- Mécanique fictive}}\\[6pt]{\large Partiel}\\[4pt]3 novembre 2026\end{center}
+\vspace{1cm}
+\noindent Nom : \makebox[0.5\textwidth]{\dotfill}\par\vspace{8pt}
+\noindent Prénom : \makebox[0.5\textwidth]{\dotfill}\par\vspace{8pt}
+\noindent SCIPER : \makebox[0.3\textwidth]{\dotfill}\par\vspace{1cm}
+\noindent\textbf{Consignes}\par
+\begin{itemize}\item Les calculatrices sont interdites.\item Justifiez toutes vos réponses.\end{itemize}
+\clearpage
+\noindent{\large\textbf{Question 1 -- Chute libre}}\par\medskip
+Une bille est lâchée sans vitesse initiale d'une hauteur $h$.
+\par\medskip\noindent\textbf{1.1 -- Temps de chute \hfill [3 points]}\par
+Donnez le temps de chute de la bille.
+\lignes{5}
+\noindent\textbf{1.2 -- Vitesse finale \hfill [3 points]}\par
+Donnez la vitesse de la bille au sol.
+\lignes{5}
+\noindent{\large\textbf{Question 2 -- Pendule}}\par\medskip
+Un pendule simple de longueur $\ell$ oscille avec une faible amplitude.
+\par\medskip\noindent\textbf{2.1 -- Période \hfill [4 points]}\par
+Donnez la période des oscillations.
+\lignes{4}
+\end{document}

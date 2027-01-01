@@ -25,6 +25,7 @@ import { DEFAULT_COURSE, getCourse, reloadCourses } from "@/lib/courses";
 import { sanitizeCorpus } from "@/lib/prompt-safety";
 import { excludedSourceIds, materialLabel } from "@/lib/source-scope";
 import { EXAM_HAS_TEXT } from "@/lib/sources";
+import { refsByModelRule } from "@/lib/exam-layout-model";
 import { readPrintedScale, saysScale } from "@/lib/exam-scale";
 import { languageName } from "@/lib/profiles/generic-directives";
 import type { FormatProfile } from "@/lib/format";
@@ -824,6 +825,8 @@ export async function resolveExamFormat(): Promise<ExamFormat> {
   if (courseId !== DEFAULT_COURSE && examGenreOf(past, declared) === "midterm") format = { ...format, genre: "midterm" };
   memo.set(courseId, format);
   if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value!);
+  // L'ordre des annales (lib/exam-layout-model), l'annale relevée d'abord, pour les lectures synchrones (lib/course-vision).
+  if (courseId !== DEFAULT_COURSE && courseId === currentCourse()) await refsByModelRule(examGenreOf(past, declared), stored?.layout?.model ?? null);
   return format;
 }
 

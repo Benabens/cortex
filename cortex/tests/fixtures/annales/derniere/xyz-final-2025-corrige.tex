@@ -1,0 +1,40 @@
+% Annale FICTIVE (tests/exam-layout-derniere) : le CORRIGÉ du final rédigé au style « une page par exercice »,
+% sans garde, en-tête gras souligné, sous-questions a) b) c) sans points, figure à droite sans légende.
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage[letterpaper,margin=0.65in,top=1in]{geometry}
+\usepackage{fancyhdr}\usepackage{tikz}\usepackage{amsmath}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\textbf{Examen de mécanique fictive I -- XYZ 101 -- Dr. Personne}}
+\fancyhead[R]{\textbf{12 janvier 2025}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.6pt}
+\newcommand{\sq}[1]{\par\medskip\noindent\hangindent=3em\hangafter=1\makebox[3em][l]{\hspace{1.4em}#1)}}
+\begin{document}
+\noindent\textbf{Exercice 1 (25 points)}\par\bigskip
+\noindent\begin{minipage}[t]{0.62\linewidth}\vspace{0pt}
+Un chariot de masse $m = 2{,}4$ kg roule sans frottement sur un rail incliné d'un angle $\alpha = 17^\circ$ par rapport à l'horizontale. Il part du repos au point $O$.
+\sq{a}\textit{(4 pts)}~ Donnez l'expression de l'accélération du chariot le long du rail, puis sa valeur numérique.
+\sq{b}\textit{(4 pts)}~ Donnez l'expression de la vitesse du chariot au point $P$ situé à $1{,}8$ m de $O$ le long du rail.
+\end{minipage}\hfill
+\begin{minipage}[t]{0.33\linewidth}\vspace{0pt}\centering
+\begin{tikzpicture}[scale=1.1]\draw[thick] (0,0) -- (3.4,0) -- (3.4,1.4) -- cycle;\draw[fill=gray!30] (1.6,0.75) rectangle (2.2,1.15);\draw[->] (0.3,0) arc (0:22:0.6);\node at (0.9,0.15) {$\alpha$};\node at (3.6,1.4) {$O$};\end{tikzpicture}
+\end{minipage}\par\medskip
+Un ressort de raideur $k = 310$ N/m est placé au bas du rail. Le chariot le comprime avant de rebondir vers le haut du rail.
+\sq{c}\textit{(4 pts)}~ Donnez l'expression de la compression maximale du ressort et sa valeur numérique.
+\sq{d}\textit{(4 pts)}~ Donnez la hauteur atteinte par le chariot après le rebond, en supposant le ressort parfait.
+On ajoute maintenant un frottement de coefficient $\mu = 0{,}12$ sur toute la longueur du rail.
+\sq{e}\textit{(4 pts)}~ Reprenez la question c) avec ce frottement et comparez les deux valeurs obtenues.
+\par\bigskip\begin{center}\textbf{Corrigé}\end{center}\sq{a}(4 pts) L'accélération vaut $g\sin\alpha$. \begin{equation}a = g \sin\alpha\end{equation}\par\noindent\textbf{Indications :}\par
+$g = 9{,}81$ m/s$^2$ ; l'énergie potentielle élastique vaut $\frac12 k x^2$.
+\clearpage
+\noindent\textbf{Exercice 2 (20 points)}\par\bigskip
+Une roue de rayon $R = 0{,}35$ m et de moment d'inertie $I$ tourne autour d'un axe fixe horizontal. Un fil enroulé autour d'elle porte une masse $M$ suspendue.
+\sq{a}\textit{(4 pts)}~ Donnez l'expression de l'accélération angulaire de la roue lorsque la masse descend.
+\sq{b}\textit{(4 pts)}~ Donnez la tension du fil en fonction de $M$, $I$, $R$ et $g$.
+On fixe ensuite une seconde masse identique de l'autre côté de la roue, sur un fil enroulé en sens contraire.
+\sq{c}\textit{(4 pts)}~ Décrivez le mouvement du système et justifiez votre réponse par un bilan des moments.
+\sq{d}\textit{(4 pts)}~ Donnez l'énergie cinétique totale du système lorsque la première masse est descendue de $h$.
+\par\bigskip\begin{center}\textbf{Corrigé}\end{center}\sq{a}(4 pts) L'accélération vaut $g\sin\alpha$. \begin{equation}a = g \sin\alpha\end{equation}\par\noindent\textbf{Indications :}\par
+Le moment d'inertie d'un disque plein vaut $\frac12 m R^2$.
+\end{document}

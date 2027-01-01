@@ -99,14 +99,18 @@ export class GlassPanelMotion {
 
   /** Le bouton a pu bouger (fenêtre redimensionnée) : le panneau se recale dessous. */
   measureAnchor() {
-    const b = this.refs.button.getBoundingClientRect();
-    this.anchor = { left: b.left, top: b.top, width: b.width, height: b.height };
+    // Mesuré pendant le clic, le bouton est rétréci autour de son centre par son enfoncement : on prend sa boîte au repos.
+    const { button } = this.refs;
+    const b = button.getBoundingClientRect();
+    const width = button.offsetWidth, height = button.offsetHeight;
+    const left = b.left + (b.width - width) / 2, top = b.top + (b.height - height) / 2;
+    this.anchor = { left, top, width, height };
     const { panel, glass, shadow } = this.refs;
     for (const el of [panel, glass, shadow]) {
-      el.style.left = `${b.left}px`;
-      el.style.top = `${b.top}px`;
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
     }
-    this.refs.body.style.top = `${b.height + GAP}px`;
+    this.refs.body.style.top = `${height + GAP}px`;
     if (!this.isOpen && !this.raf) this.restClosed();
   }
 

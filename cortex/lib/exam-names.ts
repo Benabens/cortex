@@ -61,6 +61,8 @@ const FINAL = word("finals?");
 const STRONG = word("exams?|examens?|examinations?|klausur(?:en)?|pr(?:u|ue)fung(?:en)?|esam[ei]|tentamens?|past-?papers?");
 // « Projet final » : le projet de fin de cours (« ProjetFinal2024 »), pas l'examen final.
 const NOT_AN_EXAM = /(?<![a-z])(?:final-?(?:project|report|review|presentation|thesis|essay|version|draft)|projets?-?final)/;
+/** Le nom dit que le fichier n'est pas une épreuve (« final-project », « ProjetFinal2024 »). */
+export const isNotAnExamName = (rel: string): boolean => NOT_AN_EXAM.test(norm(rel).split("/").at(-1) ?? "");
 /** Dossier d'annales : « Exams/2022.pdf ». */
 const EXAM_FOLDER = word("exams?|examens?|annales?|past-?papers?|klausuren|pr(?:u|ue)fungen|esami|tentamens|finals|midterms");
 
@@ -89,10 +91,16 @@ const TITLE_CHARS = 400;
  * le nom ne tranche pas (`examKind` null) : le nom décide toujours d'abord.
  */
 export function examKindFromHeader(text: string): "final" | "midterm" {
+  return examKindInHeader(text) ?? "final";
+}
+
+/** Ce que la zone de titre dit du genre (`examKindFromHeader`), ou null si elle n'en dit rien (aucun mot de final ni de partiel). */
+export function examKindInHeader(text: string): "final" | "midterm" | null {
   const title = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, TITLE_LINES).join("\n").slice(0, TITLE_CHARS);
   const head = title.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const mid = head.search(MIDTERM_HEADER);
   const fin = head.search(FINAL_HEADER);
+  if (mid < 0 && fin < 0) return null;
   return mid >= 0 && (fin < 0 || mid < fin) ? "midterm" : "final";
 }
 

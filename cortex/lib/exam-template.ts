@@ -238,6 +238,10 @@ export function durationText(min: number, w: CoverWords): string {
 
 /** Libellés du gabarit neutre et des rendus QCM / questions composées hors EPFL. */
 type NeutralWords = {
+  /** « Examen blanc » : toujours dans l'en-tête d'un examen à la mise en page d'une annale (il ne passe jamais pour l'épreuve officielle). */
+  mockExam: string;
+  /** Titre centré du corrigé qui suit chaque exercice (mise en page sans garde). */
+  key: string;
   /** Enseignant·e sur la garde des QCM et questions composées de l'EPFL. */
   lecturer: string;
   nameField: string;
@@ -276,7 +280,7 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 const NEUTRAL_WORDS: Record<Language, NeutralWords> = {
   en: {
-    lecturer: "Lecturer:", nameField: "Name:", idField: "ID:", durationLabel: "Duration:", totalLabel: "Total:", finalExam: "Final exam", midtermExam: "Midterm exam",
+    mockExam: "Mock exam", key: "Solution", lecturer: "Lecturer:", nameField: "Name:", idField: "ID:", durationLabel: "Duration:", totalLabel: "Total:", finalExam: "Final exam", midtermExam: "Midterm exam",
     point: "point", points: "points", question: "Question", openQuestion: "Open question", part: "Part",
     qcmPart: "Multiple-choice questions", openPart: "Open questions", single: "single choice", multiple: "multiple choice",
     qcmConvention: "Single-choice questions have exactly one correct answer; multiple-choice questions have one or more.",
@@ -290,7 +294,7 @@ const NEUTRAL_WORDS: Record<Language, NeutralWords> = {
     misconception: "misconception", answers: "Answers and justifications:",
   },
   fr: {
-    lecturer: "Responsable :", nameField: "Nom :", idField: String.raw`N\textsuperscript{o} d'étudiant :`, durationLabel: "Durée :", totalLabel: "Total :", finalExam: "Examen final", midtermExam: "Examen partiel",
+    mockExam: "Examen blanc", key: "Corrigé", lecturer: "Responsable :", nameField: "Nom :", idField: String.raw`N\textsuperscript{o} d'étudiant :`, durationLabel: "Durée :", totalLabel: "Total :", finalExam: "Examen final", midtermExam: "Examen partiel",
     point: "point", points: "points", question: "Question", openQuestion: "Question ouverte", part: "Partie",
     qcmPart: "Questions à choix multiple", openPart: "Questions ouvertes", single: "choix unique", multiple: "choix multiple",
     qcmConvention: "Une question à choix unique a exactement une bonne réponse ; une question à choix multiple en a une ou plusieurs.",
@@ -304,7 +308,7 @@ const NEUTRAL_WORDS: Record<Language, NeutralWords> = {
     misconception: "idée fausse", answers: "Réponses et justifications :",
   },
   de: {
-    lecturer: "Lehrperson:", nameField: "Name:", idField: "Matrikelnr.:", durationLabel: "Dauer:", totalLabel: "Gesamt:", finalExam: "Abschlussprüfung", midtermExam: "Zwischenklausur",
+    mockExam: "Probeklausur", key: "Lösung", lecturer: "Lehrperson:", nameField: "Name:", idField: "Matrikelnr.:", durationLabel: "Dauer:", totalLabel: "Gesamt:", finalExam: "Abschlussprüfung", midtermExam: "Zwischenklausur",
     point: "Punkt", points: "Punkte", question: "Aufgabe", openQuestion: "Offene Frage", part: "Teil",
     qcmPart: "Multiple-Choice-Fragen", openPart: "Offene Fragen", single: "Einfachauswahl", multiple: "Mehrfachauswahl",
     qcmConvention: "Eine Einfachauswahlfrage hat genau eine richtige Antwort, eine Mehrfachauswahlfrage eine oder mehrere.",
@@ -318,7 +322,7 @@ const NEUTRAL_WORDS: Record<Language, NeutralWords> = {
     misconception: "Fehlvorstellung", answers: "Antworten und Begründungen:",
   },
   it: {
-    lecturer: "Docente:", nameField: "Nome:", idField: "Matricola:", durationLabel: "Durata:", totalLabel: "Totale:", finalExam: "Esame finale", midtermExam: "Esame intermedio",
+    mockExam: "Simulazione d'esame", key: "Soluzione", lecturer: "Docente:", nameField: "Nome:", idField: "Matricola:", durationLabel: "Durata:", totalLabel: "Totale:", finalExam: "Esame finale", midtermExam: "Esame intermedio",
     point: "punto", points: "punti", question: "Domanda", openQuestion: "Domanda aperta", part: "Parte",
     qcmPart: "Domande a scelta multipla", openPart: "Domande aperte", single: "scelta singola", multiple: "scelta multipla",
     qcmConvention: "Una domanda a scelta singola ha esattamente una risposta corretta; una domanda a scelta multipla ne ha una o più.",
@@ -332,7 +336,7 @@ const NEUTRAL_WORDS: Record<Language, NeutralWords> = {
     misconception: "idea sbagliata", answers: "Risposte e giustificazioni:",
   },
   es: {
-    lecturer: "Docente:", nameField: "Nombre:", idField: String.raw`N.\textsuperscript{o} de estudiante:`, durationLabel: "Duración:", totalLabel: "Total:", finalExam: "Examen final", midtermExam: "Examen parcial",
+    mockExam: "Examen de práctica", key: "Solución", lecturer: "Docente:", nameField: "Nombre:", idField: String.raw`N.\textsuperscript{o} de estudiante:`, durationLabel: "Duración:", totalLabel: "Total:", finalExam: "Examen final", midtermExam: "Examen parcial",
     point: "punto", points: "puntos", question: "Pregunta", openQuestion: "Pregunta abierta", part: "Parte",
     qcmPart: "Preguntas de opción múltiple", openPart: "Preguntas abiertas", single: "opción única", multiple: "opción múltiple",
     qcmConvention: "Una pregunta de opción única tiene exactamente una respuesta correcta; una de opción múltiple, una o varias.",
@@ -346,7 +350,7 @@ const NEUTRAL_WORDS: Record<Language, NeutralWords> = {
     misconception: "idea errónea", answers: "Respuestas y justificaciones:",
   },
   pt: {
-    lecturer: "Docente:", nameField: "Nome:", idField: String.raw`N.\textsuperscript{o} de estudante:`, durationLabel: "Duração:", totalLabel: "Total:", finalExam: "Exame final", midtermExam: "Exame intercalar",
+    mockExam: "Exame simulado", key: "Solução", lecturer: "Docente:", nameField: "Nome:", idField: String.raw`N.\textsuperscript{o} de estudante:`, durationLabel: "Duração:", totalLabel: "Total:", finalExam: "Exame final", midtermExam: "Exame intercalar",
     point: "ponto", points: "pontos", question: "Questão", openQuestion: "Questão aberta", part: "Parte",
     qcmPart: "Questões de escolha múltipla", openPart: "Questões abertas", single: "escolha única", multiple: "escolha múltipla",
     qcmConvention: "Uma questão de escolha única tem exatamente uma resposta correta; uma de escolha múltipla, uma ou mais.",
@@ -360,7 +364,7 @@ const NEUTRAL_WORDS: Record<Language, NeutralWords> = {
     misconception: "conceção errada", answers: "Respostas e justificações:",
   },
   nl: {
-    lecturer: "Docent:", nameField: "Naam:", idField: "Studentnr.:", durationLabel: "Duur:", totalLabel: "Totaal:", finalExam: "Eindexamen", midtermExam: "Tussentoets",
+    mockExam: "Proefexamen", key: "Uitwerking", lecturer: "Docent:", nameField: "Naam:", idField: "Studentnr.:", durationLabel: "Duur:", totalLabel: "Totaal:", finalExam: "Eindexamen", midtermExam: "Tussentoets",
     point: "punt", points: "punten", question: "Vraag", openQuestion: "Open vraag", part: "Deel",
     qcmPart: "Meerkeuzevragen", openPart: "Open vragen", single: "één antwoord", multiple: "meerdere antwoorden",
     qcmConvention: "Een vraag met één antwoord heeft precies één juist antwoord; een vraag met meerdere antwoorden heeft er één of meer.",
@@ -374,7 +378,7 @@ const NEUTRAL_WORDS: Record<Language, NeutralWords> = {
     misconception: "misvatting", answers: "Antwoorden en motivering:",
   },
   ko: {
-    lecturer: "담당 교수:", nameField: "이름:", idField: "학번:", durationLabel: "시간:", totalLabel: "총점:", finalExam: "기말고사", midtermExam: "중간고사",
+    mockExam: "모의고사", key: "해설", lecturer: "담당 교수:", nameField: "이름:", idField: "학번:", durationLabel: "시간:", totalLabel: "총점:", finalExam: "기말고사", midtermExam: "중간고사",
     point: "점", points: "점", question: "문제", openQuestion: "주관식 문제", part: "부분",
     qcmPart: "객관식 문제", openPart: "주관식 문제", single: "단일 선택", multiple: "복수 선택",
     qcmConvention: "단일 선택 문제는 정답이 정확히 하나이며, 복수 선택 문제는 하나 이상의 정답이 있습니다.",
@@ -388,7 +392,7 @@ const NEUTRAL_WORDS: Record<Language, NeutralWords> = {
     misconception: "오개념", answers: "답안 및 근거:",
   },
   he: {
-    lecturer: "מרצה:", nameField: "שם:", idField: "מספר תעודת זהות:", durationLabel: "משך:", totalLabel: "סך הכול:", finalExam: "בחינה סופית", midtermExam: "בחינת ביניים",
+    mockExam: "מבחן תרגול", key: "פתרון", lecturer: "מרצה:", nameField: "שם:", idField: "מספר תעודת זהות:", durationLabel: "משך:", totalLabel: "סך הכול:", finalExam: "בחינה סופית", midtermExam: "בחינת ביניים",
     point: "נקודה", points: "נקודות", question: "שאלה", openQuestion: "שאלה פתוחה", part: "חלק",
     qcmPart: "שאלות רב-בחירה", openPart: "שאלות פתוחות", single: "בחירה יחידה", multiple: "בחירה מרובה",
     qcmConvention: "לשאלת בחירה יחידה יש תשובה נכונה אחת בלבד; לשאלת בחירה מרובה יש תשובה נכונה אחת או יותר.",
@@ -402,7 +406,7 @@ const NEUTRAL_WORDS: Record<Language, NeutralWords> = {
     misconception: "תפיסה שגויה", answers: "תשובות והסברים:",
   },
   ar: {
-    lecturer: "المحاضر:", nameField: "الاسم:", idField: "رقم الطالب:", durationLabel: "المدة:", totalLabel: "المجموع:", finalExam: "الامتحان النهائي", midtermExam: "الامتحان النصفي",
+    mockExam: "امتحان تجريبي", key: "الحل", lecturer: "المحاضر:", nameField: "الاسم:", idField: "رقم الطالب:", durationLabel: "المدة:", totalLabel: "المجموع:", finalExam: "الامتحان النهائي", midtermExam: "الامتحان النصفي",
     point: "نقطة", points: "نقاط", question: "سؤال", openQuestion: "سؤال مفتوح", part: "جزء",
     qcmPart: "أسئلة الاختيار من متعدد", openPart: "أسئلة مفتوحة", single: "اختيار واحد", multiple: "اختيار متعدد",
     qcmConvention: "سؤال الاختيار الواحد له إجابة صحيحة واحدة فقط؛ سؤال الاختيار المتعدد له إجابة واحدة أو أكثر.",
@@ -523,5 +527,6 @@ export function localWrittenLabels(w: CoverWords, num: (n: number) => string = (
   return {
     solutionsTitle: w.solutions,
     solutionHead: (n, concept, points) => String.raw`\par\medskip\needspace{4\baselineskip}{\large\textbf{${num(n)} \quad-- ${concept} \hfill [${pointsText(points, w)}]}}\par\smallskip`,
+    keyHead: String.raw`\par\bigskip\needspace{4\baselineskip}\begin{center}\textbf{${w.key}}\end{center}\par\smallskip`,
   };
 }

@@ -1,6 +1,10 @@
 import { spawnSync } from "node:child_process";
 import type { Language } from "@/lib/exam-format";
-import type { ChoiceLabel, ChoiceMark, ExamLayout, IdField, IdKind, Numbering, PageSlot, Slots } from "@/lib/exam-layout";
+import type { ChoiceLabel, ChoiceMark, ExamLayout, IdField, IdKind, Numbering, PageSlot, Slots, SubqLabel } from "@/lib/exam-layout";
+import { isSolutionName } from "@/lib/exam-names";
+import { HINT_WORDS } from "@/lib/exam-layout-body";
+import { figureBoxes, horizontalRules, inkDensity, rasterPages, type Raster } from "@/lib/exam-layout-raster";
+import path from "node:path";
 
 /**
  * RELEVÉ DE LA MISE EN PAGE D'UNE ANNALE, déterministe : aucun appel au modèle. Lit les mots du PDF
@@ -21,7 +25,12 @@ export type Page = { width: number; height: number; lines: Line[] };
  * Ce que le relevé a vu ; chaque champ absent garde la valeur du défaut neutre. `language` : celle
  * des consignes relevées, qui ne s'impriment que sur un examen de la même langue.
  */
-export type SurveyedLayout = Partial<Omit<ExamLayout, "source" | "cover">> & { cover?: Partial<ExamLayout["cover"]>; language?: Language };
+type Nested = "cover" | "page" | "band" | "exercise" | "subq" | "figures";
+export type SurveyedLayout = Partial<Omit<ExamLayout, "source" | Nested>> & { [K in Nested]?: Partial<ExamLayout[K]> } & {
+  language?: Language;
+  /** Nom du PDF relevé (l'annale modèle, lib/exam-layout-model) ; absent dans un relevé d'avant le 28/12/2026. */
+  model?: string;
+};
 
 // ─────────────────────────── lecture du PDF (adaptateur) ───────────────────────────
 
@@ -57,19 +66,39 @@ export function parsePdffonts(out: string): string[] {
 const PAGES_READ = 6;
 
 /**
- * Relève la mise en page des annales `pdfs` (chemins absolus) : la première qui se lit. null sans
- * poppler, ou si aucune ne se lit (PDF scanné sans texte).
+ * Relève la mise en page des annales `pdfs` (chemins absolus, l'annale modèle d'abord :
+ * lib/exam-layout-model) : la première qui se lit ET dont la forme se relève (une numérotation
+ * d'exercices, des options ou des questions), dont le nom est gardé (`model`). Sans aucun énoncé
+ * exploitable, la première qui se lit (un corrigé, s'il n'y a que des corrigés), sans `model` : un cours EPFL garde alors son gabarit
+ * (lib/exam-layout). null sans poppler, ou si aucune ne se lit (PDF scanné sans texte).
  */
 export function surveyAnnalePdfs(pdfs: string[]): SurveyedLayout | null {
+  let readable: SurveyedLayout | null = null;
+  // Toute annale passée au profit de la suivante est dite, avec sa raison : jamais en silence.
+  const passed: string[] = [];
+  const pass = (pdf: string, why: string) => passed.push(`${path.basename(pdf)} (${why})`);
+  const trace = (model: string | null) => {
+    if (passed.length) console.warn(`[exam-layout] annale modèle : ${model ?? "aucune"} ; passées avant : ${passed.join(", ")}`);
+  };
   for (const pdf of pdfs) {
     const text = spawnSync("pdftotext", ["-bbox-layout", "-l", String(PAGES_READ), pdf, "-"], { encoding: "utf8", timeout: 20_000 });
-    if (text.status !== 0 || !text.stdout) continue;
+    if (text.status !== 0 || !text.stdout) { pass(pdf, "illisible"); continue; }
     const pages = parseBboxXhtml(text.stdout);
-    if (pages.reduce((n, p) => n + p.lines.length, 0) < 8) continue;
+    if (pages.reduce((n, p) => n + p.lines.length, 0) < 8) { pass(pdf, "sans texte"); continue; }
     const fonts = spawnSync("pdffonts", ["-l", String(PAGES_READ), pdf], { encoding: "utf8", timeout: 20_000 });
-    return surveyPages(pages, fonts.status === 0 ? parsePdffonts(fonts.stdout) : []);
+    const rasters = rasterPages(pdf, Math.min(PAGES_READ, pages.length));
+    const surveyed = surveyPages(pages, fonts.status === 0 ? parsePdffonts(fonts.stdout) : [], rasters.length === pages.length ? rasters : []);
+    // Un corrigé (cours qui n'a que des corrigés) se relève comme avant, mais n'est jamais l'annale modèle.
+    if (isSolutionName(pdf)) pass(pdf, "corrigé");
+    else if (!(surveyed.numbering || surveyed.choices || surveyed.questions)) pass(pdf, "forme non relevée");
+    else {
+      trace(path.basename(pdf));
+      return { ...surveyed, model: path.basename(pdf) };
+    }
+    readable ??= surveyed;
   }
-  return null;
+  trace(null);
+  return readable;
 }
 
 // ─────────────────────────── relevé (cœur pur) ───────────────────────────
@@ -127,7 +156,8 @@ function bandSlots(pages: Page[], top: boolean): Slots | null {
         const mid = (g.x0 + g.x1) / 2;
         const pos: keyof Slots = mid < p.width * 0.38 ? "left" : mid > p.width * 0.62 ? "right" : "center";
         const s = slotOf(g.text);
-        if (s && !found[pos]) { found[pos] = s; seen = true; }
+        // Le titre du cours une fois au plus (un QR, un numéro d'anonymat ou les enseignants à côté ne le répètent pas).
+        if (s && !found[pos] && !(s === "course" && Object.values(found).includes("course"))) { found[pos] = s; seen = true; }
       }
     }
   }
@@ -321,16 +351,21 @@ function pointsTableOf(cover: Page): boolean {
   return cover.lines.some((l) => /\b(total|score|note)\b/i.test(l.text) && (l.text.match(/\b\d{1,2}\b/g) ?? []).length >= 3);
 }
 
-/** Relevé d'une annale lue : ce qui se voit, rien d'autre. */
-export function surveyPages(pages: Page[], fonts: string[]): SurveyedLayout {
+/**
+ * Relevé d'une annale lue : ce qui se voit, rien d'autre. `rasters` : l'image de chaque page
+ * (lib/exam-layout-raster), pour ce que le texte ne montre pas (filets, gras, figures) ; sans
+ * elle, ces champs restent absents.
+ */
+export function surveyPages(pages: Page[], fonts: string[], rasters: Raster[] = []): SurveyedLayout {
   const out: SurveyedLayout = {};
   if (!pages.length) return out;
   const cover = pages[0];
   const fam = family(fonts);
   if (fam) out.font = { family: fam, size: size(pages, fam) };
-  const header = bandSlots(pages, true);
+  const running = { head: runningLines(pages, true), foot: runningLines(pages, false) };
+  const header = bandSlots(pages, true) ?? linesSlots(running.head, pages);
   if (header) out.header = header;
-  const footer = bandSlots(pages, false);
+  const footer = bandSlots(pages, false) ?? linesSlots(running.foot, pages);
   if (footer) out.footer = footer;
   const heads = pages.flatMap((p) => p.lines.filter((l) => l.y0 > p.height * BAND && l.y1 < p.height * (1 - BAND))).map(numberingOf).filter((n): n is Numbering => !!n);
   const numbering = majority(heads, (n) => `${n.prefix}/${n.style}`);
@@ -359,5 +394,232 @@ export function surveyPages(pages: Page[], fonts: string[]): SurveyedLayout {
   }
   if (pointsTableOf(cover)) cov.pointsTable = true;
   if (Object.keys(cov).length) out.cover = cov;
+  Object.assign(out, writtenOf(pages, rasters, running, numbering, out));
+  return out;
+}
+
+// ─────────────────────────── examen rédigé (28/12/2026) ───────────────────────────
+
+const near = (a: number, b: number) => Math.abs(a - b) < 6;
+
+/** Format du papier, d'après la taille de la première page. */
+function paperOf(p: Page): "a4" | "letter" | null {
+  if (near(p.width, 612) && near(p.height, 792)) return "letter";
+  if (near(p.width, 595) && near(p.height, 842)) return "a4";
+  return null;
+}
+
+/** Bandes courantes : 15 % du haut ou du bas. Un en-tête ou un pied plus bas que la bande de 9 % (format letter, grand en-tête). */
+const RUNNING_BAND = 0.15;
+
+/** Une ligne et sa page. */
+type Placed = { page: number; line: Line };
+
+/**
+ * Lignes d'en-tête (ou de pied) qui reviennent : même texte, chiffres mis à part, sur au moins deux
+ * pages ; avec leur page. Un titre de garde ou d'exercice, lui, ne revient pas.
+ */
+function runningLines(pages: Page[], top: boolean): Placed[] {
+  if (pages.length < 2) return [];
+  const key = (l: Line) => l.text.replace(/\d+/g, "#").trim();
+  const seen = new Map<string, Set<number>>();
+  const cand: Placed[] = [];
+  pages.forEach((p, i) => {
+    for (const l of p.lines) {
+      const inBand = top ? l.y1 <= p.height * RUNNING_BAND : l.y0 >= p.height * (1 - RUNNING_BAND);
+      // Un titre d'exercice (« Exercice 2 (20 points) ») revient à chaque page, chiffres mis à part : ce n'est pas un en-tête.
+      // Une phrase de consigne répétée en pied de page (« For your convenience, … ») n'est pas un pied : un en-tête est court.
+      if (!inBand || numberingOf(l) || l.words.length > 12) continue;
+      cand.push({ page: i, line: l });
+      if (!seen.has(key(l))) seen.set(key(l), new Set());
+      seen.get(key(l))!.add(i);
+    }
+  });
+  return cand.filter((c) => (seen.get(key(c.line))?.size ?? 0) >= 2);
+}
+
+/**
+ * Cases d'en-tête (ou de pied) des lignes qui reviennent. Le titre du cours une fois au plus : une
+ * seconde ligne de texte (les enseignants sous le titre) ne l'imprime pas deux fois.
+ */
+function linesSlots(lines: Placed[], pages: Page[]): Slots | null {
+  const found: Partial<Record<keyof Slots, PageSlot>> = {};
+  for (const { page, line } of lines) {
+    const width = pages[page].width;
+    for (const g of wordGroups(line, width)) {
+      const mid = (g.x0 + g.x1) / 2;
+      const pos: keyof Slots = mid < width * 0.38 ? "left" : mid > width * 0.62 ? "right" : "center";
+      const s = slotOf(g.text);
+      if (!s || found[pos] || (s === "course" && Object.values(found).includes("course"))) continue;
+      found[pos] = s;
+    }
+  }
+  return Object.keys(found).length ? { left: found.left ?? "none", center: found.center ?? "none", right: found.right ?? "none" } : null;
+}
+
+const POINTS_ANY = /[[(]\s*\d+(?:[.,]\d+)?\s*(?:points?|pts?|marks?|punkte?|punti|puntos)\.?\s*[\])]/i;
+
+/** Étiquette de sous-question en tête de ligne : « a) », « (a) », « ii) », « 3.2 ». */
+function subqOf(line: Line): { label: SubqLabel; k: string; rest: string } | null {
+  const t = line.text;
+  let m = t.match(/^\(([a-h])\)\s+(.*)$/);
+  if (m) return { label: "(a)", k: m[1], rest: m[2] };
+  m = t.match(/^([ivx]{1,4})\)\s+(.*)$/);
+  if (m && /^(?:i|ii|iii|iv|v|vi|vii|viii|ix|x)$/.test(m[1])) return { label: "i)", k: m[1], rest: m[2] };
+  m = t.match(/^([a-h])\)\s+(.*)$/);
+  if (m) return { label: "a)", k: m[1], rest: m[2] };
+  m = t.match(/^(\d{1,2})\.(\d{1,2})\s+(?:[-–—]\s+)?(\S.*)$/);
+  if (m) return { label: "N.k", k: m[2], rest: m[3] };
+  return null;
+}
+
+/**
+ * Lignes visuelles : les morceaux qu'a coupés pdftotext sur une même ligne de base (« a) » et son
+ * texte, une ligne et ses points à droite), recollés de gauche à droite.
+ */
+function rows(lines: Line[]): Line[] {
+  const out: Line[] = [];
+  for (const l of [...lines].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)) {
+    const same = out.find((o) => Math.abs(o.y0 - l.y0) < 2.5 && Math.abs(o.y1 - l.y1) < 2.5);
+    if (!same) { out.push({ ...l, words: [...l.words] }); continue; }
+    same.words.push(...l.words);
+    same.words.sort((a, b) => a.x0 - b.x0);
+    Object.assign(same, { x0: Math.min(same.x0, l.x0), x1: Math.max(same.x1, l.x1), text: same.words.map((w) => w.t).join(" ") });
+  }
+  return out;
+}
+
+/** La ligne d'un titre d'exercice (numéro de l'annale), avec ce qui suit le numéro. */
+function exerciseHead(l: Line, numbering: Numbering): string | null {
+  const word = numbering.prefix ? numbering.prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "";
+  const re = new RegExp(String.raw`^${word}\s*(?:[0-9]+|[IVX]+)${word ? "" : "[.)]"}\s*(.*)$`, word ? "i" : "");
+  return re.exec(l.text)?.[1] ?? null;
+}
+
+/** Une ligne qui ouvre un paragraphe d'aide (« Indications : », « Hint: ») : les mots du rendu. */
+const HINT_LINE = new RegExp(`^(?:${HINT_WORDS})\\s*:`, "i");
+
+/**
+ * Ce qu'un examen rédigé montre de sa forme : papier, garde, filets et gras de l'en-tête et du pied,
+ * titres d'exercice (page, concept, filet), sous-questions (étiquette, titre, points), espace de
+ * réponse, figures (place, légende), « Indications ». Les champs de l'image (filets, gras,
+ * figures) ne se relèvent qu'avec `rasters`.
+ */
+function writtenOf(pages: Page[], rasters: Raster[], running: { head: Placed[]; foot: Placed[] }, numbering: Numbering | null, seen: SurveyedLayout): SurveyedLayout {
+  const out: SurveyedLayout = {};
+  if (!pages.some((p) => p.lines.length)) return out;
+  const raster = (i: number) => rasters[i] as Raster | undefined;
+  const textBoxes = (p: Page) => p.lines.flatMap((l) => l.words);
+  // Le corps : sans les lignes d'en-tête ou de pied qui reviennent (`runningLines`, jusqu'à 15 % de la page : plus bas que la bande de 9 % en format letter), ni les numéros de page.
+  const repeated = new Set([...running.head, ...running.foot].map((x) => x.line));
+  const pageNumber = (p: Page, l: Line) => (l.y1 <= p.height * BAND || l.y0 >= p.height * (1 - BAND)) && /^(?:page|p\.)?\s*\d+(?:\s*(?:\/|of|sur)\s*\d+)?$/i.test(l.text.trim());
+  const body = (p: Page) => p.lines.filter((l) => !repeated.has(l) && !pageNumber(p, l));
+  const paper = paperOf(pages[0]);
+
+  // Titres d'exercice : la numérotation relevée, en tête de ligne, hors des bandes.
+  const heads = numbering ? pages.flatMap((p, i) => body(p).map((l) => ({ page: i, line: l, rest: exerciseHead(l, numbering) })).filter((h): h is { page: number; line: Line; rest: string } => h.rest !== null)) : [];
+  const exercise: Partial<ExamLayout["exercise"]> = {};
+  if (heads.length >= 2) {
+    const perPage = new Map<number, number>();
+    for (const h of heads) perPage.set(h.page, (perPage.get(h.page) ?? 0) + 1);
+    exercise.newPage = [...perPage.values()].every((n) => n === 1);
+  }
+  if (heads.length) {
+    // Un concept après le numéro : des lettres une fois les points retirés (« Exercice 1 (25 points) » n'en a pas).
+    exercise.title = heads.filter((h) => /\p{L}{3,}/u.test(h.rest.replace(POINTS_ANY, ""))).length * 2 > heads.length;
+    const r = raster(heads[0].page);
+    if (r) {
+      const rules = horizontalRules(r, textBoxes(pages[heads[0].page]), pages[0].width * 0.3);
+      exercise.rule = heads.slice(0, 3).some((h) => rules.some((x) => x.y > h.line.y1 && x.y - h.line.y1 < 14));
+    }
+  }
+
+  // Garde : la première page commence par un exercice, sans champ à remplir.
+  const firstHead = heads.find((h) => h.page === 0);
+  const cover = !(firstHead && firstHead.line.y0 < pages[0].height * 0.4 && !seen.cover?.idFields?.length);
+  if (paper || !cover) out.page = { ...(paper ? { paper } : {}), cover };
+
+  // En-tête et pied : filets (sous l'en-tête, au-dessus du pied) et gras, sur l'image des pages qui les portent.
+  const band: Partial<ExamLayout["band"]> = {};
+  const bodyDensity = (i: number) => {
+    const r = raster(i);
+    if (!r) return 0;
+    const ds = body(pages[i]).filter((l) => l.words.length >= 6).map((l) => inkDensity(r, l));
+    return median(ds);
+  };
+  const ruleNear = (sample: Placed | undefined, below: boolean) => {
+    const r = sample && raster(sample.page);
+    if (!sample || !r) return null;
+    const rules = horizontalRules(r, textBoxes(pages[sample.page]), pages[sample.page].width * 0.5);
+    return rules.some((x) => (below ? x.y > sample.line.y1 && x.y - sample.line.y1 < 12 : x.y < sample.line.y0 && sample.line.y0 - x.y < 12));
+  };
+  const head = running.head.find((x) => x.line.words.length >= 2) ?? running.head[0];
+  const foot = running.foot[0];
+  const hr = ruleNear(head, true);
+  if (hr !== null) band.headRule = hr;
+  const fr = ruleNear(foot, false);
+  if (fr !== null) band.footRule = fr;
+  // Gras : plus d'encre par point que le texte courant de la même page.
+  const bolder = (x: Placed | undefined) => {
+    const r = x && raster(x.page);
+    const d = x ? bodyDensity(x.page) : 0;
+    return r && d > 0 ? inkDensity(r, x.line) > d * 1.18 : null;
+  };
+  const hb = bolder(head);
+  if (hb !== null) band.bold = hb;
+  const fb = bolder(running.foot.find((x) => /\p{L}{3,}/u.test(x.line.text)));
+  if (fb !== null) band.footBold = fb;
+  if (Object.keys(band).length) out.band = band;
+  if (Object.keys(exercise).length) out.exercise = exercise;
+
+  // Sous-questions : des étiquettes de même style, séparées par du texte (des options de QCM se suivent ligne à ligne).
+  const lines = pages.flatMap((p) => rows(body(p)));
+  const marks = lines.map((l, i) => ({ i, s: subqOf(l) })).filter((x): x is { i: number; s: NonNullable<ReturnType<typeof subqOf>> } => !!x.s);
+  const style = majority(marks.map((m) => m.s), (s) => s.label);
+  const ofStyle = style ? marks.filter((m) => m.s.label === style.label) : [];
+  const spaced = ofStyle.slice(1).filter((m, k) => m.i - ofStyle[k].i >= 2).length;
+  if (style && ofStyle.length >= 3 && spaced * 2 >= ofStyle.length - 1) {
+    const withPoints = ofStyle.filter((m) => POINTS_ANY.test(m.s.rest)).length;
+    // Un titre : une ligne courte, sans ponctuation de phrase, que suit une autre ligne (l'énoncé).
+    const titled = ofStyle.filter((m) => {
+      const words = m.s.rest.replace(POINTS_ANY, "").trim().split(/\s+/);
+      return words.length <= 7 && !/[.?:;]$/.test(m.s.rest.trim());
+    }).length;
+    out.subq = { label: style.label, points: withPoints * 2 > ofStyle.length, title: titled * 2 > ofStyle.length };
+    // Une suite a) b) c) de sous-questions n'est pas une série d'options de QCM.
+    if (seen.choices && style.label !== "N.k" && seen.choices.label.toLowerCase() === style.label) {
+      out.choices = undefined;
+      out.questions = undefined;
+    }
+  }
+
+  // Indications : un paragraphe d'aide annoncé en tête de ligne.
+  if (lines.some((l) => HINT_LINE.test(l.text))) out.hints = true;
+
+  // Figures et filets du corps, sur l'image des pages.
+  if (rasters.length) {
+    let right = 0, center = 0, ruled = 0;
+    pages.forEach((p, i) => {
+      const r = raster(i);
+      if (!r) return;
+      const edges = p.lines.filter((l) => repeated.has(l));
+      const top = Math.max(p.height * BAND, ...edges.filter((l) => l.y1 < p.height / 2).map((l) => l.y1 + 12));
+      const bottom = Math.min(p.height * (1 - BAND), ...edges.filter((l) => l.y0 > p.height / 2).map((l) => l.y0 - 12));
+      const inBody = (y: number) => y > top && y < bottom;
+      for (const b of figureBoxes(r, textBoxes(p))) {
+        if (!inBody((b.y0 + b.y1) / 2)) continue;
+        // À droite : la figure commence après le milieu, et du texte s'arrête avant elle, à sa hauteur.
+        const beside = p.lines.some((l) => l.y0 < b.y1 && l.y1 > b.y0 && l.x1 < b.x0 && l.x1 - l.x0 > p.width * 0.25);
+        if (b.x0 > p.width * 0.45 && beside) right++; else center++;
+      }
+      ruled += horizontalRules(r, textBoxes(p), p.width * 0.5).filter((x) => inBody(x.y)).length;
+    });
+    const captions = lines.some((l) => /^(?:figure|fig\.|abbildung|abb\.|figura)\s*\d+\s*[:.–—-]/i.test(l.text));
+    if (right + center) out.figures = { place: right > center ? "right" : "center", caption: captions };
+    // Aucun trait de réponse ni blanc à remplir dans un examen rédigé à exercices numérotés : on répond sur une copie à part.
+    if (!seen.answerSpace && !seen.choices && ruled < 3 && heads.length >= 2) out.answerSpace = "none";
+    // Des traits dessinés l'emportent sur les blancs vus dans le texte : ce sont les lignes où l'on répond (un cadre a aussi les siens : il reste un cadre).
+    if (ruled >= 6 && seen.answerSpace !== "box") out.answerSpace = "lines";
+  }
   return out;
 }

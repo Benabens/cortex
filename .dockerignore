@@ -3,6 +3,7 @@
 .git
 .github
 design
+cortex/design
 node_modules
 **/node_modules
 cortex/.next

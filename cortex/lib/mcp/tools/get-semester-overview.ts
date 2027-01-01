@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { semesterOverview } from "@/lib/method/overview";
+import { semesterOverview, type CourseOverview } from "@/lib/method/overview";
 import { defineTool, READ_ONLY_HINTS } from "../tool";
 import { requireMethodTool } from "./method-errors";
 
@@ -28,7 +28,13 @@ const output = z.object({
         id: z.number().describe("Document id: exercise it with get_exercise / record_attempt like a sheet."),
         title: z.string().describe("Readable title: say this, never the id."),
         kind: z.enum(["final", "midterm"]), year: z.number().nullable(),
-      }).nullable().optional().describe("The past exam to practise once the sheets are done: a final before a midterm, the most recent first, in the declared exam format when there is one. Past exams never count in total, hours or next_sheet, even when filed among the sheets."),
+      }).nullable().optional().describe("Once the sheets are done: the next past exam in the order CHOSEN for this course (past_exam_order), null when no order was chosen. Past exams never count in total, hours or next_sheet, even when filed among the sheets."),
+      past_exams: z.array(z.object({
+        id: z.number(), title: z.string(), kind: z.enum(["final", "midterm"]), year: z.number().nullable(),
+        exercises_tried: z.number().describe("Exercises of this past exam with at least one recorded attempt; 0 = still fresh."),
+      })).optional().describe("Every past exam of the course, listed oldest first. The listing is a filing order, not advice: Cortex recommends no order here."),
+      past_exam_order: z.object({ ids: z.array(z.number()), set_at: z.string() }).nullable().optional()
+        .describe("The order the student or an assistant recorded with set_past_exam_order, null when none. A choice, not a finding: it can be rethought from past_exams alone and replaced at any time."),
     }).nullable().describe("Exercise sheets on Cortex (documents of numbered exercises; notes, summaries, checklists, visualisations, solutions and past exams are not sheets) and the student's work on them; null when the course is only in the profile."),
     last_exercise: z.object({ sheet_id: z.number(), exercise: z.number(), on: z.string(), days_ago: z.number() }).nullable(),
     weeks: z.object({ current: z.number().nullable(), covered: z.number().nullable(), behind: z.number().nullable() })
@@ -48,6 +54,17 @@ const output = z.object({
   today: z.array(z.string()).describe("Up to 3 concrete actions for the day, one per course, riskiest first. When no course has an exam date: the onboarding as the only action, no paid job."),
 });
 
+/** Les faits et le choix enregistré, rien d'autre : la proposition du modèle et l'ordre mécanique restent à l'app (lib/method/past-exam-order). */
+function forAssistant({ past_exams: p, next_past_exam, ...sheets }: NonNullable<CourseOverview["sheets"]>) {
+  if (!p) return sheets;
+  return {
+    ...sheets,
+    next_past_exam: p.source === "chosen" ? next_past_exam ?? null : null,
+    past_exams: p.exams.slice(-60),
+    past_exam_order: p.chosen && { ids: p.chosen.ids, set_at: p.chosen.at },
+  };
+}
+
 export default defineTool({
   name: "get_semester_overview",
   title: "Semester overview",
@@ -63,7 +80,8 @@ export default defineTool({
   output,
   async run(args, ctx) {
     await requireMethodTool(ctx.principal.userId);
-    return semesterOverview(ctx.principal.userId, args.day);
+    const o = await semesterOverview(ctx.principal.userId, args.day);
+    return { ...o, courses: o.courses.map((c) => ({ ...c, sheets: c.sheets && forAssistant(c.sheets) })) };
   },
   // Les noms de cours viennent de la fiche de l'étudiant : ils restent dans le bloc de données.
   summarize: (o) => {

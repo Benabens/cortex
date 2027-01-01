@@ -124,7 +124,7 @@ const call = async (name: string, args: Record<string, unknown> = {}) => (await 
 const errorCode = (r: ToolResult) => (r._meta?.["com.cortexexam/error"] as { code?: string } | undefined)?.code;
 const out = <T>(r: ToolResult) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent as T; };
 
-type Overview = { courses: Array<{ course: { code: string | null }; hours_needed: number | null; sheets: { total: number; worked: number; declared_done: number; next_sheet: { id: number; title: string; next_exercise: number } | null; next_past_exam?: { id: number } | null } | null }>; today: string[] };
+type Overview = { courses: Array<{ course: { code: string | null }; hours_needed: number | null; sheets: { total: number; worked: number; declared_done: number; next_sheet: { id: number; title: string; next_exercise: number } | null; next_past_exam?: { id: number } | null; past_exams?: Array<{ id: number }> } | null }>; today: string[] };
 const overview = async () => {
   const o = out<Overview>(await call("get_semester_overview", { day: "2026-12-23" }));
   return { o, c: o.courses.find((x) => x.course.code === REF)! };
@@ -164,7 +164,8 @@ test("14 séries déclarées faites en un appel : 0 h restante, aucune série pr
   assert.equal(c.sheets?.declared_done, 14);
   assert.equal(c.sheets?.worked, 14, "une série faite avant Cortex est une série travaillée");
   assert.equal(c.sheets?.next_sheet, null);
-  assert.equal(c.sheets?.next_past_exam?.id, FINAL, "toutes les séries faites : le plan passe aux annales");
+  assert.deepEqual(c.sheets?.past_exams?.map((e) => e.id), [FINAL], "toutes les séries faites : le plan passe aux annales");
+  assert.equal(c.sheets?.next_past_exam, null, "aucun ordre choisi : Cortex n'en souffle pas à l'assistant");
   assert.doesNotMatch(o.today.join("\n"), /serie-01/);
 
   // Rejouable : déclarer deux fois ne change rien.

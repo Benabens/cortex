@@ -91,6 +91,13 @@ test("langue des consignes", () => {
   assert.equal(guessLanguage("Calculators"), null);
 });
 
+/** Ce que l'image seule des fixtures recompilées montre (aucune figure ; aucun filet sous un titre). */
+const IMAGE_ONLY: Record<string, { band?: object; answerSpace?: string }> = {
+  "us-mcq": {},
+  "uk-essay": { answerSpace: "none" },
+  "fr-examen": { band: { headRule: false, bold: true }, answerSpace: "none" },
+};
+
 test("de bout en bout : les annales recompilées se relisent comme leurs fixtures (sauté sans tectonic ni poppler)", (t) => {
   if (spawnSync("tectonic", ["--version"]).error || spawnSync("pdftotext", ["-v"]).error) return t.skip("tectonic ou pdftotext absent");
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-survey-"));
@@ -98,7 +105,18 @@ test("de bout en bout : les annales recompilées se relisent comme leurs fixture
     for (const name of ["us-mcq", "uk-essay", "fr-examen"]) {
       const c = spawnSync("tectonic", ["-o", out, path.join(DIR, `${name}.tex`)], { encoding: "utf8", timeout: 300_000 });
       if (c.status !== 0) return t.skip(`tectonic n'a pas compilé ${name} (paquets hors du cache ?)`);
-      assert.deepEqual(surveyAnnalePdfs([path.join(out, `${name}.pdf`)]), survey(name), name);
+      // Le PDF se lit aussi en image (lib/exam-layout-raster) : le texte redonne la fixture, l'image
+      // ajoute ce qu'elle seule voit (filets, gras, figures, l'absence d'espace de réponse), écrit ici.
+      const fixture = survey(name);
+      const seen = IMAGE_ONLY[name];
+      const expected = {
+        ...fixture,
+        ...(seen.band ? { band: seen.band } : {}),
+        ...(seen.answerSpace ? { answerSpace: seen.answerSpace } : {}),
+        exercise: { ...fixture.exercise, rule: false },
+        model: `${name}.pdf`,
+      };
+      assert.deepEqual(surveyAnnalePdfs([path.join(out, `${name}.pdf`)]), expected, name);
     }
   } finally {
     fs.rmSync(out, { recursive: true, force: true });

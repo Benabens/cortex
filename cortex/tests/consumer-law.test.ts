@@ -113,6 +113,8 @@ test("la méthode achetée à vie apparaît au formulaire de rétractation penda
   for (const user of ["methode-refunded", "methode-old", "methode-granted"]) {
     assert.deepEqual(await eligibleWithdrawals(user, now), [], `${user} : pas d’achat à rétracter`);
   }
+  // La demande se juge à l'heure réelle : une date d'achat fixe a fait échouer ce test 14 jours après.
+  await authRun(`UPDATE entitlements SET granted_at = ? WHERE stripe_ref = ?`, new Date(Date.now() - 86_400_000).toISOString().slice(0, 19).replace("T", " "), "cs_methode");
   const request = await createWithdrawalRequest("methode-buyer", "pack", "cs_methode");
   assert.equal(request.status, "reçue");
 });

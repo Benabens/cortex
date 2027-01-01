@@ -632,6 +632,18 @@ export const TABLES: TableSpec[] = [
     uniqueIndexes: [{ name: "exercise_done_before_unique", cols: ["sheet_id", "n"] }],
   },
   {
+    // Ordre des annales (lib/method/past-exam-order) : une ligne par origine, `chosen` (étudiant ou assistant,
+    // set_past_exam_order) ou `cortex` (proposition du modèle à la préparation). json : { ids, why }.
+    name: "past_exam_orders",
+    cols: [
+      { name: "id", type: "int", pk: true, ai: true },
+      { name: "origin", type: "text", nn: true },
+      { name: "json", type: "text", nn: true },
+      { name: "created_at", type: "text", def: now },
+    ],
+    uniqueIndexes: [{ name: "past_exam_orders_origin", cols: ["origin"] }],
+  },
+  {
     // Cheat sheets composées en PDF (lib/method/cheat-sheet, B23) : le fichier `fiche-<id>.pdf` du
     // dossier des examens du cours n'est servi que si sa ligne existe dans le tenant du demandeur.
     name: "cheat_sheets",

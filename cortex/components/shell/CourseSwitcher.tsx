@@ -16,7 +16,7 @@ function supportsLens(): boolean {
   if (typeof navigator === "undefined") return false;
   const brands = (navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands;
   if (!brands?.some((b) => /Chromium/.test(b.brand))) return false;
-  return !window.matchMedia?.("(prefers-reduced-transparency: reduce)").matches;
+  return !window.matchMedia?.("(prefers-contrast: more)").matches;
 }
 
 const FILTER_H = 44;

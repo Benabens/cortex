@@ -1338,6 +1338,68 @@ a.d2-card,
   from { opacity: 0; }
 }
 
+/* Ce qui tombe (components/programme/falls/FallsScreen) : une ligne = nom | frise | épreuves | points.
+   Téléphone : nom, épreuves et points sur une ligne, la frise dessous (elle défile seule si les épreuves
+   sont nombreuses). Dès 640 px : une grille commune à toutes les lignes (--falls-cols, posé par la liste) ;
+   au-delà de la largeur, la frise défile entre le nom collé à gauche et les chiffres collés à droite.
+   En couche « components » : les utilitaires (hidden sm:grid de l'en-tête) l'emportent. */
+@layer components {
+  .falls-row {
+    --falls-row-bg: var(--color-bg);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 0.75rem;
+    align-items: center;
+    background: var(--falls-row-bg);
+  }
+  .falls-row[data-selected] {
+    --falls-row-bg: color-mix(in srgb, var(--color-bg), var(--color-ink-1) 7%);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .falls-row:not([data-selected]):hover {
+      --falls-row-bg: color-mix(in srgb, var(--color-bg), var(--color-ink-1) 3.5%);
+    }
+  }
+  .falls-row .falls-dots {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  .falls-sticky {
+    background: var(--falls-row-bg);
+  }
+  @media (min-width: 640px) {
+    .falls-row {
+      grid-template-columns: var(--falls-cols);
+      column-gap: 0.875rem;
+    }
+    .falls-row .falls-dots {
+      grid-column: auto;
+      grid-row: auto;
+      overflow-x: visible;
+    }
+    .falls-row .falls-sticky {
+      position: sticky;
+      z-index: 1;
+    }
+    .falls-row .falls-name { left: 0; }
+    .falls-row .falls-pct { right: 0; }
+    .falls-row .falls-n { right: calc(3.75rem + 0.875rem); }
+    /* Les intervalles entre colonnes figées : couverts (Points) ou en fondu (bord de la frise qui défile). */
+    .falls-row .falls-sticky::before {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      width: 0.875rem;
+      pointer-events: none;
+    }
+    .falls-row .falls-name::before { left: 100%; background: linear-gradient(to left, transparent, var(--falls-row-bg)); }
+    .falls-row .falls-n::before { right: 100%; background: linear-gradient(to right, transparent, var(--falls-row-bg)); }
+    .falls-row .falls-pct::before { right: 100%; background: var(--falls-row-bg); }
+  }
+}
+
 /* ============================================================================
    SÉLECTEUR DE COURS EN VERRE (components/shell/CourseSwitcher, mouvement dans
    lib/ux/glass-panel). Le JS ne pose que transformations, opacités, taille du
@@ -1443,7 +1505,9 @@ a.d2-card,
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass-pane { background: var(--glass-solid); }
 }
-@media (prefers-reduced-transparency: reduce) {
+/* Le verre est le rendu par défaut, « Réduire la transparence » compris (choix de Ben, 28/12/2026) : ses contrastes
+   tiennent l'AA. « Augmenter le contraste » donne le fond plein. */
+@media (prefers-contrast: more) {
   .glass-pane,
   .glass-pane[data-lens] {
     background: var(--glass-solid);

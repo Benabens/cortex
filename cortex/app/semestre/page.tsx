@@ -65,6 +65,12 @@ function actionText(c: CourseOverview, t: T): string {
   }
 }
 
+/** Le pourquoi de l'annale proposée (un choix ou la proposition du modèle), quand l'action du jour en nomme une. */
+const examWhy = (c: CourseOverview, locale: string) => {
+  const a = nextAction(c);
+  return a.kind === "past_exams" && a.exam ? c.sheets?.past_exams?.why?.[locale === "fr" ? "fr" : "en"] ?? null : null;
+};
+
 /** Le point du semestre (B25) : la sortie de semesterOverview (B18), toutes matières, sans modèle. */
 export default async function SemestrePage() {
   const t = await getT("semester");
@@ -186,7 +192,7 @@ export default async function SemestrePage() {
                 <li key={rowKey(c, i)} className="grid grid-cols-[1.25rem_minmax(0,1fr)] items-baseline gap-x-2 border-t border-line py-2.5 text-[0.875rem] leading-normal first:border-t-0 first:pt-0 last:pb-0">
                   <span className={cn(DATA, "text-accent-hi")} aria-hidden="true">{i + 1}</span>
                   <p className="min-w-0 text-ink-2">
-                    <CourseName c={c} />{t("sep")}{actionText(c, t)}
+                    <CourseName c={c} />{t("sep")}{actionText(c, t)}{examWhy(c, locale) && ` ${examWhy(c, locale)}`}
                     {href && <>{" "}<Link href={href} className="whitespace-nowrap text-ink-1 underline underline-offset-4">{t("openSheet")}</Link></>}
                   </p>
                 </li>

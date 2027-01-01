@@ -1,6 +1,6 @@
 import { e2eTestLoginConfigured, emailLoginConfigured, googleLoginConfigured, reviewLoginConfigured } from "@/lib/auth";
 import { contactEmail } from "@/lib/contact";
-import { DEFAULT_LANDING_URL, LANDING_ENGLISH_PATH, landingOrigin, legalLinks } from "@/lib/legal";
+import { DEFAULT_LANDING_URL, landingOrigin, legalEnglishLinks, legalLinks } from "@/lib/legal";
 import { LoginCard } from "./LoginCard";
 
 // Funnel Sans pour l’interface, Funnel Display pour le logo et le titre de la page.
@@ -31,7 +31,7 @@ export default async function LoginPage({
       review={reviewLoginConfigured()}
       legal={legalLinks()}
       landing={landingOrigin() ?? DEFAULT_LANDING_URL}
-      english={`${landingOrigin() ?? DEFAULT_LANDING_URL}${LANDING_ENGLISH_PATH}`}
+      english={legalEnglishLinks(landingOrigin() ?? DEFAULT_LANDING_URL)}
       contact={contactEmail()}
     />
   );

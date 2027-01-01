@@ -2,7 +2,9 @@ import { q } from "@/db/q";
 import { reportFormatFailure } from "@/lib/failure-report";
 import { completeText, extractJson } from "@/lib/llm";
 import { courseRefImages, courseRefPdfs } from "@/lib/course-vision";
+import { refsByModelRule } from "@/lib/exam-layout-model";
 import { surveyAnnalePdfs } from "@/lib/exam-layout-survey";
+import path from "node:path";
 import { DATA_RULE, dataBlock } from "@/lib/prompt-safety";
 import { ANSWER_MODES, EXAM_KINDS, cleanProfile, currentExamGenre, readStoredProfile, type AnnalesGenre, type AnswerMode, type ExamKind, type StoredProfile } from "@/lib/exam-format";
 import { corpusOrderBy } from "@/lib/corpus-order";
@@ -128,7 +130,10 @@ export async function detectFormat(opts: { onStep?: (m: string, p: number) => vo
   step("Lecture des examens passés du cours…", 10);
   const { text, genre } = await gatherExamsText();
   if (!text) return detectWithoutAnnales(step);
-  const imgs = courseRefImages().slice(0, 8);
+  // Les annales dans l'ordre de la règle du modèle, genre et année lus en base : les images montrées
+  // ici et le relevé de la mise en page plus bas partent du même ordre.
+  const order = await refsByModelRule(genre);
+  const imgs = courseRefImages(order).slice(0, 8);
   step("Détection du format (types · proportions · barème · SCQ/MCQ) via le LLM…", 40);
   const prompt = [
     `Tu analyses le FORMAT des examens de ce cours pour pouvoir en générer de NOUVEAUX au même format. Ne hardcode rien : DÉDUIS tout des énoncés réels ci-dessous.`,
@@ -147,17 +152,25 @@ export async function detectFormat(opts: { onStep?: (m: string, p: number) => vo
   // Mise en page de l'annale (garde, en-tête, numérotation, options…), relevée une fois ici, sans
   // appel au modèle, tant que ses PDF sont là : lib/exam-layout-survey.
   step("Relevé de la mise en page de l'annale…", 85);
-  const layout = surveyLayout();
+  const layout = surveyLayout(order);
   step("Enregistrement du profil de format…", 90);
   await saveProfile({ ...profile, basis: "annales", annales_genre: genre, ...(layout ? { layout } : {}) });
+  // L'annale relevée en tête de l'ordre gardé : les profils synchrones (images de la génération) la voient d'abord.
+  await refsByModelRule(genre, layout?.model ?? null);
   step("Format détecté ✓", 100);
   return profile;
 }
 
-/** Relevé déterministe de la mise en page des annales ; null s'il n'y a rien à lire (ou sans poppler). */
-function surveyLayout(): StoredProfile["layout"] | null {
+/**
+ * Relevé déterministe de la mise en page de l'annale modèle : `order` (les PDF de refs/ dans l'ordre
+ * de la règle, `refsByModelRule`), le premier qui se lit et dont la forme se relève ; null s'il n'y a
+ * rien à lire (ou sans poppler). Refait à chaque préparation : une annale plus récente change les
+ * examens suivants.
+ */
+function surveyLayout(order: string[]): StoredProfile["layout"] | null {
   try {
-    return surveyAnnalePdfs(courseRefPdfs());
+    const byName = new Map(courseRefPdfs().map((p) => [path.basename(p), p] as const));
+    return surveyAnnalePdfs(order.filter((f) => byName.has(f)).map((f) => byName.get(f)!));
   } catch (e) {
     console.warn(`[format] relevé de la mise en page impossible : ${(e as Error).message}`);
     return null;

@@ -1,3 +1,4 @@
+import type { SubqLabel } from "@/lib/exam-layout";
 /**
  * NUMÉROS DES SOUS-QUESTIONS (11/12/2026) : `\subq{N.k}`, où N est la place de l'exercice dans
  * l'examen et k le rang de la sous-question, quoi qu'ait écrit le modèle. Il rédige chaque
@@ -66,7 +67,11 @@ export function subquestionMap(statement: string, n: number): Map<string, string
   return [...map].every(([from, to]) => from === to) ? new Map() : map;
 }
 
-function rewrite(text: string, map: Map<string, string>): string {
+/** Après une étiquette en tête de ligne : pas une unité (« 1.2 kg », « 1.5~m », « 2.0\\,\\mathrm{s} ») — c'est alors une valeur. */
+const NOT_A_VALUE = String.raw`(?!\s*~?\s*(?:\\,\s*)?(?:[a-zµΩ]{1,3}|\\(?:mathrm|text|si|SI|unit)\b)(?!\p{L}))`;
+
+/** `inParens` : ce qu'une citation entre parenthèses devient (« (1.2) » → « (b) » et non « (b)) »). */
+function rewrite(text: string, map: Map<string, string>, inParens: (to: string) => string = (to) => `(${to})`): string {
   if (!text || !map.size) return text;
   const alt = [...map.keys()].sort((a, b) => b.length - a.length).map(escape).join("|");
   const one = new RegExp(String.raw`(?<![\d.])(?:${alt})(?!\d)`, "g");
@@ -81,12 +86,12 @@ function rewrite(text: string, map: Map<string, string>): string {
   const label = String.raw`(?:${alt})(?!\d)`;
   const cite = new RegExp(
     String.raw`(\b(?:${SUBQ_WORDS})\s*\.?\s*~?\s*)(${label}(?:${JOIN}${label})*)` +
-      String.raw`|(\\textbf\{\s*|\\paragraph\{\s*|\\emph\{\s*|^[ \t]*(?:\\item(?:\[[^\]]*\])?\s*|\\noindent\s*)?)(${label})` +
+      String.raw`|(\\textbf\{\s*|\\paragraph\{\s*|\\emph\{\s*|^[ \t]*(?:\\item(?:\[[^\]]*\])?\s*|\\noindent\s*)?)(${label})${NOT_A_VALUE}` +
       String.raw`|${EQUATION_BEFORE}\((${alt})\)`,
     "gmu",
   );
   t = t.replace(cite, (m, word?: string, list?: string, pre?: string, head?: string, paren?: string) => {
-    if (paren !== undefined) return `(${map.get(paren) ?? paren})`;
+    if (paren !== undefined) return map.has(paren) ? inParens(map.get(paren)!) : `(${paren})`;
     if (list !== undefined) {
       const many = SUBQ_MANY.test((word ?? "").replace(/[\s.~]+$/, ""));
       const cited = many ? list : (new RegExp(`^(?:${alt})`).exec(list)?.[0] ?? list);
@@ -157,4 +162,61 @@ export function numberExamQuestions<Q extends { statement_tex: string; solution_
     if ([...map].every(([from, to]) => from === to)) return q;
     return { ...q, statement_tex: rewriteFigures(q.statement_tex, map), solution_tex: rewriteFigures(q.solution_tex, map) };
   });
+}
+
+const LETTERS = "abcdefghijklmnopqrstuvwxyz";
+const ROMANS = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv"];
+
+/** Rang `k` (1, 2…) d'une sous-question à la façon de l'annale : « b » ou « ii » ; null hors domaine. */
+function subqCore(label: Exclude<SubqLabel, "N.k">, k: number): string | null {
+  return (label === "i)" ? ROMANS[k - 1] : LETTERS[k - 1]) ?? null;
+}
+
+/**
+ * Sous-questions de l'exercice n° `n` étiquetées comme dans l'annale (lib/exam-layout `subq.label`) :
+ * `\subq{3.2}` devient `\subq{b)}`, et les renvois suivent (« question 3.2 » → « question b) »,
+ * « (3.2) » → « (b) »), énoncé et corrigé avec la même table. Au rendu seulement : le contenu
+ * enregistré garde « N.k » (lib/verify-arith, contrôle de complétude). Au-delà de l'alphabet, rien ne change.
+ */
+export function relabelSubquestions(statement: string, solution: string, n: number, label: SubqLabel): { statement: string; solution: string } {
+  if (label === "N.k") return { statement, solution };
+  const ks = labels(statement ?? "").filter((l) => l.startsWith(`${n}.`)).map((l) => Number(l.split(".")[1]));
+  const map = new Map<string, string>();
+  for (const k of ks) {
+    const core = subqCore(label, k);
+    if (!core) return { statement, solution };
+    map.set(`${n}.${k}`, label === "(a)" ? `(${core})` : `${core})`);
+  }
+  const inParens = (to: string) => `(${to.replace(/[()]/g, "")})`;
+  const other = (t: string) => relabelOtherExercises(t, n, label);
+  return { statement: other(rewrite(statement, map, inParens)), solution: other(rewrite(solution, map, inParens)) };
+}
+
+/**
+ * Renvois, derrière un mot de renvoi (« question 1.2 », « questions 1.2 et 1.3 »), aux sous-questions
+ * d'un AUTRE exercice : « 1.2 » n'existe plus nulle part, elle s'appelle « b) » dans l'exercice 1 →
+ * « question 1 b) ». Seulement derrière un mot de renvoi : ailleurs, « 1.2 » peut être une valeur.
+ */
+function relabelOtherExercises(text: string, n: number, label: Exclude<SubqLabel, "N.k">): string {
+  if (!text) return text;
+  const ref = String.raw`\d+\.\d+(?![\d.])`;
+  const cite = new RegExp(String.raw`(\b(?:${SUBQ_WORDS})\s*\.?\s*~?\s*)(${ref}(?:${JOIN}${ref})*)`, "gu");
+  const to = (l: string) => {
+    const [m, k] = l.split(".").map(Number);
+    const core = m !== n ? subqCore(label, k) : null;
+    return core ? `${m}${label === "(a)" ? `(${core})` : `~${core})`}` : l;
+  };
+  return text.replace(cite, (_m, word: string, list: string) => {
+    const many = SUBQ_MANY.test(word.replace(/[\s.~]+$/, ""));
+    const cited = many ? list : (new RegExp(`^${ref}`).exec(list)?.[0] ?? list);
+    return `${word}${cited.replace(new RegExp(ref, "g"), to)}${list.slice(cited.length)}`;
+  });
+}
+
+/** L'exercice renvoie à sa figure n° `fig` (« Figure 2 », « Fig.~2 », « figures 1 et 2 ») hors de la légende `caption`. */
+export function citesFigure(text: string, fig: number, caption: string): boolean {
+  const rest = text.split(caption).join(" ");
+  const ref = new RegExp(String.raw`(?<![\p{L}\\])(?:${FIG_ONE})\s*~?\s*(${FIG_NUM}(?:${JOIN}${FIG_NUM})*)`, "giu");
+  for (const m of rest.matchAll(ref)) if ((m[1].match(/\d+/g) ?? []).map(Number).includes(fig)) return true;
+  return false;
 }

@@ -1,6 +1,7 @@
 import { currentCourse } from "@/db/client";
 import { coursePaths, DEFAULT_COURSE } from "@/lib/courses";
-import { withoutSolutions } from "@/lib/exam-names";
+import { formatContextFor } from "@/lib/exam-format";
+import { knownRefsOrder, modelAnnales, refPdfNames } from "@/lib/exam-layout-model";
 import { cachedPdfPages, pageCacheDirFor } from "@/lib/page-cache";
 import fs from "node:fs";
 import path from "node:path";
@@ -34,11 +35,7 @@ function relToCwd(abs: string): string {
 }
 
 /** PDF de référence du cours (dossier refs/), par nom de fichier ; les corrigés ne servent d'étalon que seuls. */
-function refPdfs(course: string): string[] {
-  try {
-    return withoutSolutions(fs.readdirSync(coursePaths(course).refsDir).filter((f) => /\.pdf$/i.test(f)), (f) => f).sort();
-  } catch { return []; }
-}
+const refPdfs = refPdfNames;
 
 /** PDF de référence (annales, sans les corrigés) du cours courant, en chemins absolus ; aucun pour cs-202 (figrefs curés). */
 export function courseRefPdfs(): string[] {
@@ -72,24 +69,32 @@ export function renderCourseRefImages(course: string, pagesPerRef = VISION_PAGES
  *  - les premières pages de chaque annale, depuis le cache des pages, rendues à la demande si le
  *    cache a été purgé.
  */
-export function courseRefImages(): string[] {
+export function courseRefImages(order?: string[]): string[] {
   const course = currentCourse();
   const out: string[] = [];
-  // D'abord le cache : il retire au passage les rendus des anciennes versions de refs/figref.
+  // D'abord le cache : il retire au passage les rendus des anciennes versions de refs/figref. Les
+  // annales dans l'ordre de l'annale modèle (lib/exam-layout-model) : le modèle voit d'abord les
+  // pages de la dernière épreuve du genre préparé, celle dont l'examen prend aussi la mise en page.
+  // `order` : l'ordre établi avec la base (lib/exam-layout-model `refsByModelRule`) ; sans lui (profils,
+  // appel synchrone), le dernier établi dans ce process (résolution du format, préparation), sinon
+  // la règle sur les seuls noms.
   if (course !== DEFAULT_COURSE) {
-    for (const f of refPdfs(course)) {
+    const pdfs = refPdfs(course);
+    const ordered = order ?? knownRefsOrder(course) ?? modelAnnales(pdfs, formatContextFor(course).genre ?? null);
+    for (const f of [...new Set([...ordered.filter((x) => pdfs.includes(x)), ...pdfs])]) {
       for (const p of cachedPdfPages(course, f, VISION_PAGES)) out.push(relToCwd(p.abs));
     }
   }
+  const figrefs: string[] = [];
   const dir = figrefDirFor(course);
   if (fs.existsSync(dir)) {
     const refs = new Set(refPdfs(course).map((f) => f.replace(/\.pdf$/i, "")));
     for (const x of fs.readdirSync(dir)) {
       const src = sourcePdfOf(x);
-      if (/\.(png|jpe?g)$/i.test(x) && (src == null || refs.has(src))) out.push(relToCwd(path.join(dir, x)));
+      if (/\.(png|jpe?g)$/i.test(x) && (src == null || refs.has(src))) figrefs.push(relToCwd(path.join(dir, x)));
     }
   }
-  return out.sort();
+  return [...out, ...figrefs.sort()];
 }
 
 /**

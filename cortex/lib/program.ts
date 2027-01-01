@@ -1113,7 +1113,8 @@ export async function programOverview(): Promise<ProgramOverview> {
     mast.set(m.topicId, m);
 
   // Comptes par épreuve (seule source : lib/what-falls) posés sur chaque notion, pour l'Accueil et get_study_plan.
-  const falls = await whatFalls().catch((e) => { console.error("[program] ce qui tombe illisible :", (e as Error).message); return EMPTY_FALLS; });
+  const mastered = new Set([...mast.values()].filter((m) => (m.score ?? 0) >= MASTERY_THRESHOLD).map((m) => m.topicId));
+  const falls = await whatFalls({ mastered }).catch((e) => { console.error("[program] ce qui tombe illisible :", (e as Error).message); return EMPTY_FALLS; });
   const fallOf = new Map(falls.types.map((f) => [f.topicId, f]));
   const now = Date.now();
   const views: TopicView[] = topics.map((t) => {

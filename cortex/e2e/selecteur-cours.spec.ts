@@ -162,6 +162,38 @@ test.describe("ordinateur", { tag: "@webkit" }, () => {
     await expect(button).toContainText("Probabilités du quotidien");
   });
 
+  test("clic à la main (bouton enfoncé au moment d'ouvrir) : le panneau reste aligné sur le bouton", async ({ page }) => {
+    await account(page, COURSES.slice(1, 8));
+    await page.goto("/examens");
+    const button = railButton(page);
+    // Un vrai clic dure ~100 ms : le bouton est alors rétréci par son enfoncement.
+    await button.click({ delay: 160 });
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    const gap = () => page.evaluate(() => {
+      const b = document.querySelector('aside button[aria-expanded="true"]')!.getBoundingClientRect();
+      const p = document.querySelector("[data-glass-pane]")!.getBoundingClientRect();
+      return { left: Math.abs(Math.round(p.left - b.left)), top: Math.round(p.top - b.bottom) };
+    });
+    await page.waitForTimeout(1500); // ressorts posés
+    expect(await gap()).toEqual({ left: 0, top: 8 });
+  });
+
+  test("verre par défaut, « Réduire la transparence » compris ; « Augmenter le contraste » donne le fond plein", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "le réglage de transparence ne s'émule que par CDP");
+    const cdp = await page.context().newCDPSession(page);
+    const media = (contrast: string) => cdp.send("Emulation.setEmulatedMedia", { features: [
+      { name: "prefers-reduced-transparency", value: "reduce" }, { name: "prefers-contrast", value: contrast },
+    ] });
+    await media("no-preference");
+    await account(page, COURSES.slice(1, 8));
+    await page.goto("/examens");
+    await railButton(page).click();
+    const filter = () => page.locator("[data-glass-pane]").evaluate((el) => getComputedStyle(el).backdropFilter);
+    await expect.poll(filter).not.toBe("none");
+    await media("more");
+    await expect.poll(filter).toBe("none");
+  });
+
   for (const viewport of [{ width: 1512, height: 827 }, { width: 1280, height: 720 }]) {
     test(`${viewport.width}×${viewport.height}, 7 cours : tout le panneau se lit sans rien couper, la barre tient sans défiler`, async ({ page }) => {
       await page.setViewportSize(viewport);
