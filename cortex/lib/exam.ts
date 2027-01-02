@@ -11,6 +11,7 @@ import { search } from "@/lib/search";
 import { difficultyBlockForExam } from "@/lib/difficulty";
 import { buildExamArtifact, buildExerciseArtifact, examOrder } from "@/lib/exam-latex";
 import { numberExamQuestions } from "@/lib/subq-numbers";
+import { withSubqPoints } from "@/lib/subq-points";
 import { currentExamGenre, examBudgetFor, readStoredProfile } from "@/lib/exam-format";
 import { annaleExtracts } from "@/lib/exam-layout-model";
 import { dueConcepts, markTested } from "@/lib/schedule";
@@ -32,6 +33,7 @@ import { selfContainedLines } from "@/lib/self-contained";
 import { genLightEnabled, verifyLabelsHidden } from "@/lib/verif-switches";
 import { lightCheckExercises } from "@/lib/light-review";
 import { corpusOrderBy } from "@/lib/corpus-order";
+import { tokenize } from "@/lib/text";
 
 const EXAM_DIR = () => examsDir();
 
@@ -399,7 +401,9 @@ export async function persistExam(given: ExamSpec, report?: VerifyReport, counts
   // leur place : \subq{N.k}, quoi qu'ait écrit le modèle (lib/subq-numbers). `order[pos]` garde
   // l'indice d'origine, celui du rapport de vérification.
   const order = examOrder(given.questions);
-  const spec: ExamSpec = { ...given, questions: numberExamQuestions(order.map((i) => given.questions[i])) };
+  // Hors CS-202 (figé) : les points des sous-questions font ceux de l'exercice (lib/subq-points).
+  const numbered = numberExamQuestions(order.map((i) => given.questions[i]));
+  const spec: ExamSpec = { ...given, questions: currentCourse() === DEFAULT_COURSE ? numbered : numbered.map(withSubqPoints) };
 
   const weaknessIds = (await q.all<{ id: number }>(`SELECT id FROM weaknesses`)).map((r) => r.id);
   // L'examen, ses exercices et la marque « livré » du job, ensemble : une reprise ne l'enregistre pas deux fois.
@@ -703,7 +707,30 @@ const BATCH_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-export function buildBatchPrompt(ctx: Ctx, slots: Slot[]): string {
+/**
+ * Un autre exercice du même examen, rédigé par un autre appel en parallèle, et ce qui lui est réservé :
+ * sa notion, et l'objet ou le montage que ses annales posent (`reserved`, tiré de la base). PHYS-114
+ * (01/01/2027) : deux lots écrits chacun sans rien savoir de l'autre posaient le même anneau chargé.
+ */
+export type OtherSlot = { slot: Slot; reserved: string | null };
+
+/** Thème d'un sujet : celui du brief (« THÈME : « … » »), sinon sa catégorie. */
+export function slotTheme(s: Slot): string {
+  return /THÈME : « ([^»]+) »/.exec(s.brief)?.[1]?.trim() || s.category;
+}
+
+/** Lignes des autres exercices de l'examen (vide s'il n'y en a pas). */
+function othersBlock(others: OtherSlot[]): string[] {
+  if (!others.length) return [];
+  return [
+    `═══ LES AUTRES EXERCICES DE CET EXAMEN (rédigés à part, en même temps : ne les recoupe pas) ═══`,
+    ...others.map((o, k) => `- Autre ${k + 1} [${o.slot.category}, ${o.slot.points} pts] : THÈME « ${slotTheme(o.slot)} ». Lui sont RÉSERVÉS sa notion, son objet d'étude, son dispositif ou son cas, et ses formules${o.reserved ? ` (celui de ses annales est cité plus bas, « Autre ${k + 1} »)` : ""}.`),
+    `Chacun de TES exercices prend une notion, un objet, un montage et des grandeurs à calculer qu'AUCUN de ces autres exercices n'utilise : jamais le même objet, le même dispositif, le même cas ni les mêmes formules sous un autre habillage.`,
+    dataBlock(`OBJETS ET MONTAGES RÉSERVÉS AUX AUTRES EXERCICES (énoncés d'annales de leur notion)`, others.flatMap((o, k) => (o.reserved ? [{ src: `Autre ${k + 1} · ${slotTheme(o.slot)}`, text: o.reserved }] : []))),
+  ].filter(Boolean).concat([``]);
+}
+
+export function buildBatchPrompt(ctx: Ctx, slots: Slot[], others: OtherSlot[] = []): string {
   const p = profile();
   // calibrage de difficulté (cs-202) : menu de pièges réels + style prof + distribution.
   const diff = currentCourse() === DEFAULT_COURSE ? difficultyBlockForExam() : "";
@@ -720,6 +747,8 @@ export function buildBatchPrompt(ctx: Ctx, slots: Slot[]): string {
     // moule (ex. les slots historiques du cours par défaut) produit EXACTEMENT la ligne d'avant (byte-identique).
     ...slots.map((s, i) => `${i + 1}. [${s.category}, ${s.points} pts]${s.mold ? ` [MOULE : ${s.mold}]` : ""} ${s.brief}`),
     ``,
+    // Le cours par défaut n'en reçoit jamais (architecte, prompt figé à l'octet).
+    ...(currentCourse() === DEFAULT_COURSE ? [] : othersBlock(others)),
     DATA_RULE,
     ``,
     dataBlock(`MATIÈRE (extraits du corpus, pour ancrer le contenu)`, [
@@ -740,7 +769,7 @@ export function buildBatchPrompt(ctx: Ctx, slots: Slot[]): string {
 
 const CKPT = () => path.join(examsDir(), ".gen-checkpoint.json");
 
-async function generateBatch(ctx: Ctx, slots: Slot[], opts: { retryTruncated?: boolean } = {}): Promise<ExamQuestion[]> {
+async function generateBatch(ctx: Ctx, slots: Slot[], opts: { retryTruncated?: boolean; others?: OtherSlot[] } = {}): Promise<ExamQuestion[]> {
   // Crochet de TEST (inerte sauf si l'env est posé) : rend des questions déterministes sans appeler
   // le LLM → permet de prouver la RÉSILIENCE du pipeline de façon reproductible et gratuite.
   if (process.env.CORTEX_TEST_STUB_BATCH) {
@@ -752,7 +781,7 @@ async function generateBatch(ctx: Ctx, slots: Slot[], opts: { retryTruncated?: b
   }
   // Réponse illisible → redemandée avec l'erreur (completeJson) ; sortie structurée si le fournisseur l'offre.
   const r = await completeJson<{ questions: ExamQuestion[] }>({
-    prompt: buildBatchPrompt(ctx, slots as any),
+    prompt: buildBatchPrompt(ctx, slots as any, opts.others),
     model: "opus", effort: hardTaskEffort("generateBatch"),
     timeoutMs: exerciseTimeoutMs(),
     json: { schema: BATCH_SCHEMA },
@@ -775,24 +804,138 @@ async function generateBatch(ctx: Ctx, slots: Slot[], opts: { retryTruncated?: b
  * limite de longueur n'est pas redemandée telle quelle à plusieurs : elle ressortirait coupée
  * (job 2 de test-e2e-calcul-matriciel, 13/11 : 9 appels identiques, examen à 2 questions sur 4).
  */
-async function generateSlots(ctx: Ctx, slots: Slot[]): Promise<{ qs: (ExamQuestion | null)[]; error: unknown }> {
+async function generateSlots(ctx: Ctx, slots: Slot[], others: OtherSlot[] = []): Promise<{ qs: (ExamQuestion | null)[]; error: unknown }> {
   const qs: (ExamQuestion | null)[] = slots.map(() => null);
   const errors: unknown[] = [];
   try {
-    const g = await generateBatch(ctx, slots, { retryTruncated: slots.length === 1 });
+    const g = await generateBatch(ctx, slots, { retryTruncated: slots.length === 1, others });
     g.forEach((q, i) => { if (q) qs[i] = q; });
   } catch (e) { errors.push(e); }
   const hardStop = () => errors.find((e) => HARD_STOP_CODES.has(llmErrorCode(e) ?? ""));
   if (slots.length > 1 && qs.some((q) => !q) && !hardStop()) {
     await Promise.all(slots.map(async (slot, i) => {
       if (qs[i]) return;
-      try { qs[i] = (await generateBatch(ctx, [slot]))[0] ?? null; } catch (e) { errors.push(e); }
+      try { qs[i] = (await generateBatch(ctx, [slot], { others }))[0] ?? null; } catch (e) { errors.push(e); }
     }));
   }
   // Tout rattrapé : l'échec du lot entier ne compte plus. Sinon une garde (plafond, quota…)
   // l'emporte, quel que soit l'appel parallèle qui a échoué en dernier : elle bloque le comblement.
   if (qs.every(Boolean)) return { qs, error: null };
   return { qs, error: hardStop() ?? errors[errors.length - 1] ?? new Error("lot incomplet") };
+}
+
+/**
+ * Ce qui est réservé à chaque sujet : l'objet ou le montage que posent les exercices d'annales de sa
+ * notion (exam_exercises, première phrase de l'énoncé le plus récent), lu en base, sans modèle. Rien
+ * pour un sujet sans notion indexée.
+ */
+async function reservedBySlot(slots: Slot[]): Promise<Map<Slot, string>> {
+  const out = new Map<Slot, string>();
+  for (const s of new Set(slots)) {
+    const theme = slotTheme(s);
+    const row = await q.get<{ statement: string | null }>(
+      `SELECT e.statement AS statement FROM exam_exercises e JOIN topics t ON t.id = e.topic_id
+       WHERE t.label = ? AND e.statement IS NOT NULL ORDER BY (e.exam_year IS NULL), e.exam_year DESC, e.id LIMIT 1`, theme,
+    ).catch(() => undefined);
+    const first = (row?.statement ?? "").replace(/\s+/g, " ").trim().split(/(?<=[.?!])\s+/)[0] ?? "";
+    if (first) out.set(s, first.slice(0, 240));
+  }
+  return out;
+}
+
+/** Les autres sujets de l'examen (ceux de `all` hors `mine`), avec ce qui leur est réservé. */
+function othersOf(all: Slot[], mine: Slot[], reserved: Map<Slot, string>): OtherSlot[] {
+  const own = new Set(mine);
+  // Un autre sujet du MÊME thème (moins de thèmes que de sujets) n'est pas listé : on n'interdit pas
+  // à un sujet sa propre notion.
+  const mineThemes = new Set(mine.map(slotTheme));
+  return all.filter((s) => !own.has(s) && !mineThemes.has(slotTheme(s))).map((slot) => ({ slot, reserved: reserved.get(slot) ?? null }));
+}
+
+/** Commandes de mise en forme des maths : elles ne disent rien de l'objet ni des grandeurs. */
+const MATH_LAYOUT = new Set([
+  "frac", "dfrac", "tfrac", "left", "right", "big", "Big", "bigl", "bigr", "mathrm", "mathbf", "mathit", "mathcal", "mathbb", "mathsf", "boldsymbol",
+  "text", "textrm", "textbf", "textit", "operatorname", "cdot", "cdots", "ldots", "dots", "times", "quad", "qquad", "approx", "simeq", "sim", "equiv",
+  "le", "ge", "leq", "geq", "ne", "neq", "in", "int", "iint", "iiint", "oint", "sum", "prod", "lim", "sqrt", "partial", "vec", "hat", "bar", "dot", "ddot",
+  "overrightarrow", "overline", "underline", "langle", "rangle", "mid", "to", "rightarrow", "Rightarrow", "infty", "pm", "mp", "displaystyle", "begin", "end",
+  "label", "nonumber", "hline", "det", "max", "min", "ln", "log", "exp", "pi", "sin", "cos", "tan", "cot", "sinh", "cosh", "tanh", "arcsin", "arccos",
+  "arctan", "circ", "prime", "degree",
+]);
+/** Constantes universelles : elles ne distinguent pas un exercice d'un autre. */
+const UNIVERSAL = new Set(["\\varepsilon_0", "\\epsilon_0", "\\mu_0", "\\hbar", "k_B", "N_A"]);
+/** Segments mathématiques d'un énoncé : $…$, $$…$$, \[…\], \(…\) et environnements equation, align, gather. */
+const MATH_SEGMENTS = /\$\$([\s\S]+?)\$\$|\$([^$]+)\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\\begin\{(?:equation|align|gather|multline|eqnarray)\*?\}([\s\S]+?)\\end\{(?:equation|align|gather|multline|eqnarray)\*?\}/g;
+/** Mots d'énoncé qui ne désignent ni un objet ni une grandeur (consignes, liaisons), sans accents. */
+const STATEMENT_FILLER = new Set([
+  "calculez", "calculer", "calcule", "determinez", "determiner", "exprimez", "exprimer", "montrez", "montrer", "donnez", "donner", "deduisez", "deduire",
+  "expliquez", "expliquer", "justifiez", "justifier", "quelle", "quelles", "lequel", "laquelle", "suivant", "suivante", "suivants", "question", "questions",
+  "reponse", "points", "exercice", "figure", "valeur", "valeurs", "partir", "entre", "autre", "autres", "comme", "cette", "selon", "toute", "toutes",
+  "aussi", "alors", "ainsi", "etant", "leurs", "chaque", "elles", "ecrivez", "ecrire", "pourquoi", "comment", "compute", "determine", "explain", "express",
+  "following", "answer", "value", "values", "given", "where", "which", "there", "their", "these", "those", "about", "using", "show", "write", "what",
+]);
+
+/** Formules et grandeurs d'un énoncé : symboles des maths (indices compris), sans la mise en forme. */
+function formulaFeatures(tex: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of tex.matchAll(MATH_SEGMENTS)) {
+    // Les unités (« 4{,}7\\,\\mu\\mathrm{F} », « \\,\\mathrm{k\\Omega} ») ne sont pas des grandeurs de l'exercice.
+    const seg = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? "").replace(/\\,\s*(?:\\mu\s*)?\\mathrm\{[^{}]*\}/g, " ");
+    const sub = /(\\[A-Za-z]+|[A-Za-z])\s*_\s*(\{[^{}]*\}|\\?[A-Za-z0-9]+)/g;
+    for (const x of seg.matchAll(sub)) {
+      if (x[1].startsWith("\\") && MATH_LAYOUT.has(x[1].slice(1))) continue;
+      const sym = `${x[1]}_${x[2].replace(/[{}\\\s]/g, "")}`;
+      if (!UNIVERSAL.has(sym)) out.add(sym);
+    }
+    // Un symbole indicé ne compte qu'une fois : \varepsilon_0 n'ajoute pas \varepsilon.
+    for (const x of seg.replace(sub, " ").matchAll(/\\([A-Za-z]+)/g)) if (!MATH_LAYOUT.has(x[1]) && !UNIVERSAL.has(`\\${x[1]}`)) out.add(`\\${x[1]}`);
+  }
+  return out;
+}
+
+/** Objets et grandeurs nommés dans le texte d'un énoncé (hors maths, commandes, options et environnements). */
+function objectFeatures(tex: string): Set<string> {
+  const text = tex
+    .replace(MATH_SEGMENTS, " ")
+    .replace(/\\(?:begin|end)\{[^}]*\}/g, " ")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\\[A-Za-z]+\*?/g, " ");
+  return new Set(tokenize(text, 5).filter((w) => !STATEMENT_FILLER.has(w) && !/^\d/.test(w)));
+}
+
+const overlap = (a: Set<string>, b: Set<string>) => {
+  const shared = [...a].filter((x) => b.has(x)).length;
+  return { shared, ratio: Math.min(a.size, b.size) ? shared / Math.min(a.size, b.size) : 0 };
+};
+
+export type SimilarPair = { a: number; b: number; formulas: number; objects: number };
+
+/**
+ * CONTRÔLE DÉTERMINISTE DE RESSEMBLANCE entre les énoncés d'un examen, sans modèle : deux exercices se
+ * ressemblent quand ils partagent au moins quatre symboles de formules ou de grandeurs (indices compris ;
+ * mise en forme, unités et constantes universelles exclues), la moitié au moins des symboles du plus
+ * court, ET au moins cinq mots d'objet ou de grandeur, 40 % au moins de ceux du plus court (hors mots
+ * présents dans plus de la moitié des énoncés : le vocabulaire de la matière). PHYS-114 (01/01/2027) : deux anneaux
+ * chargés λ0 + λ1 cos φ (charge totale, V et E sur l'axe) dans un examen de 4 exercices. Un énoncé
+ * sans formule n'est jamais rapproché d'un autre par ce contrôle (limite connue : les matières sans maths).
+ */
+export function similarExercises(qs: Pick<ExamQuestion, "statement_tex">[]): SimilarPair[] {
+  const f = qs.map((x) => formulaFeatures(x.statement_tex ?? ""));
+  // Un mot présent dans plus de la moitié des énoncés de l'examen (« électrique », « charge »…) est le
+  // vocabulaire de la matière : il ne rapproche pas deux exercices.
+  const words = qs.map((x) => objectFeatures(x.statement_tex ?? ""));
+  const df = new Map<string, number>();
+  for (const w of words) for (const x of w) df.set(x, (df.get(x) ?? 0) + 1);
+  const common = (x: string) => (df.get(x) ?? 0) >= 3 && (df.get(x) ?? 0) * 2 > qs.length;
+  const o = words.map((w) => new Set([...w].filter((x) => !common(x))));
+  const out: SimilarPair[] = [];
+  for (let a = 0; a < qs.length; a++) {
+    for (let b = a + 1; b < qs.length; b++) {
+      const fm = overlap(f[a], f[b]);
+      const ob = overlap(o[a], o[b]);
+      if (fm.shared >= 4 && fm.ratio >= 0.5 && ob.shared >= 5 && ob.ratio >= 0.4) out.push({ a, b, formulas: fm.shared, objects: ob.shared });
+    }
+  }
+  return out;
 }
 
 /**
@@ -836,7 +979,7 @@ export function focusSlots(given: Slot[], focus: string, opts: { architect: bool
  */
 export type StepCb = (step: string, progress: number) => void;
 
-export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?: number; focus?: string; onStep?: StepCb; jobId?: number } = {}): Promise<{ id: number; url: string; texError?: string; produced: number; requested: number; shortfallCause?: ShortfallCause }> {
+export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?: number; focus?: string; onStep?: StepCb; jobId?: number } = {}): Promise<{ id: number; url: string; texError?: string; produced: number; requested: number; shortfallCause?: ShortfallCause; similar?: { a: string; b: string }[] }> {
   const t0 = Date.now();
   // progression MONOTONE : les lots/vérifs parallèles rapportent dans le désordre → max courant.
   const raw = opts.onStep ?? (() => {});
@@ -889,6 +1032,11 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
   const chunk = <T,>(arr: T[], n: number): T[][] => { const o: T[][] = []; for (let i = 0; i < arr.length; i += n) o.push(arr.slice(i, i + n)); return o; };
   const batches = chunk(slots, BATCH).filter((b) => b.length);
   const nBatches = batches.length;
+  // Hors architecte : chaque lot reçoit les autres sujets et ce qui leur est réservé (objet, montage).
+  const reserved = useArchitect ? new Map<Slot, string>() : await reservedBySlot(slots).catch(() => new Map<Slot, string>());
+  const others = (mine: Slot[]) => (useArchitect ? [] : othersOf(slots, mine, reserved));
+  /** Sujet de chaque question rédigée (`generateSlots` rend ses questions alignées sur les sujets du lot). */
+  const slotOf = new Map<ExamQuestion, Slot>();
   const auditAll: Record<string, unknown> = {};
   /** Slots restés sans exercice, par lot (comblés en fin de génération). */
   const missingByLot: Slot[][] = [];
@@ -1008,12 +1156,13 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
         } else {
           // cours sans architecte : voie one-shot, RÉSILIENTE — le lot, puis chaque exercice manquant seul.
           step(`Lot ${i + 1}/${nBatches} : génération de ${bslots.length} exercices…`, 8 + i * 2);
-          const r = await generateSlots(ctx, bslots);
+          const r = await generateSlots(ctx, bslots, others(bslots));
           if (r.error) {
             lastError = r.error;
             step(`Lot ${i + 1}/${nBatches} : échec partiel (${(r.error as Error).message.slice(0, 80)})`, 8 + i * 2);
           }
           const got = r.qs.filter((q): q is ExamQuestion => !!q);
+          r.qs.forEach((x, k) => { if (x) slotOf.set(x, bslots[k]); });
           missingByLot[i] = bslots.filter((_, k) => !r.qs[k]);
           if (got.length < bslots.length) step(`Lot ${i + 1} : ${got.length}/${bslots.length} questions (relancées en fin de génération)`, 0);
           qs = got; // peut être partiel ou vide → le job CONTINUE
@@ -1060,49 +1209,116 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
   // s'ajoutent en fin d'examen avec leur propre rapport de vérification.
   // Slots manquants d'un lot = ses slots MOINS les questions qui en restent, appariés par
   // catégorie et barème (une question retirée à la vérification laisse SON slot, pas le
-  // dernier du lot) ; ceux que la génération a perdus d'abord, puis les autres.
+  // dernier du lot). Les questions restantes sont d'abord appariées aux sujets que la génération a
+  // rendus ; ceux qu'elle a perdus passent en dernier, et sont donc relancés, eux et pas un voisin
+  // de même barème.
   const redo: Slot[] = [];
   settled.forEach((s, i) => {
     const left = new Map<string, number>();
     for (const q of s.questions) left.set(`${q.category}|${q.points}`, (left.get(`${q.category}|${q.points}`) ?? 0) + 1);
     const known = new Set(missingByLot[i] ?? []);
-    for (const slot of [...batches[i].filter((x) => known.has(x)), ...batches[i].filter((x) => !known.has(x))]) {
+    for (const slot of [...batches[i].filter((x) => !known.has(x)), ...batches[i].filter((x) => known.has(x))]) {
       const key = `${slot.category}|${slot.points}`;
       const n = left.get(key) ?? 0;
       if (n > 0) left.set(key, n - 1);
       else redo.push(slot);
     }
   });
+  // RESSEMBLANCE (hors architecte) : de deux énoncés qui se ressemblent (`similarExercises`, sans modèle),
+  // le second est refait UNE fois, dans la relance déjà prévue pour les manquants ; sinon il est signalé.
+  type Placed = { s: number; k: number; slot: Slot };
+  const rewrite: (Placed & { other: ExamQuestion })[] = [];
+  if (!useArchitect) {
+    const placed: Placed[] = [];
+    const offset = (s: number) => settled.slice(0, s).reduce((n, st) => n + st.questions.length, 0);
+    settled.forEach((st, s) => {
+      // Sujet connu (question rendue telle quelle par la génération), sinon un sujet libre de même
+      // catégorie et barème, jamais un sujet que la génération a perdu : celui-là est relancé à part.
+      const lost = new Set(missingByLot[s] ?? []);
+      const free = batches[s].filter((x) => !lost.has(x));
+      const take = (x: ExamQuestion) => {
+        const known = slotOf.get(x);
+        const j = known && free.includes(known) ? free.indexOf(known) : free.findIndex((f) => f.category === x.category && f.points === x.points);
+        return j >= 0 ? free.splice(j, 1)[0] : null;
+      };
+      const order = [...st.questions.keys()].sort((a, b) => Number(slotOf.has(st.questions[b])) - Number(slotOf.has(st.questions[a])));
+      for (const k of order) placed[k + offset(s)] = { s, k, slot: take(st.questions[k]) ?? free.shift() ?? batches[s][Math.min(k, batches[s].length - 1)] };
+    });
+    const flat = settled.flatMap((st) => st.questions);
+    for (const pair of similarExercises(flat)) {
+      const at = placed[pair.b];
+      if (!rewrite.some((r) => r.s === at.s && r.k === at.k)) rewrite.push({ ...at, other: flat[pair.a] });
+    }
+  }
+  /** Vérification d'un exercice de relance, comme celle des lots. */
+  const checkExtra = async (extra: ExamQuestion[], label: string): Promise<{ questions: ExamQuestion[]; report: VerifyReport | null }> => {
+    if (doVerify && light) {
+      const v = await lightCheckExercises(extra, (m) => step(`${label} · ${m}`, 0));
+      return { questions: v.questions, report: v.report as VerifyReport | null };
+    }
+    if (doVerify) {
+      try {
+        const v = await verifyAndHarden({ title: "", questions: extra }, regenerateExercise, 2, (m) => step(`${label} · ${m}`, 0), { dropUnfixed: true });
+        verifyDropped += Math.max(0, extra.length - v.spec.questions.length);
+        return { questions: v.spec.questions, report: v.report as VerifyReport | null };
+      } catch (e) { reportDegraded("exam_verify", e); step(`${label}, vérif interrompue : ${(e as Error).message}`, 0); }
+    }
+    return { questions: extra, report: null };
+  };
+  const replaced: { s: number; k: number; fresh: { questions: ExamQuestion[]; report: VerifyReport | null } }[] = [];
   const stop = llmErrorCode(lastError);
-  if (redo.length && !(stop && HARD_STOP_CODES.has(stop))) {
-    step(`${redo.length} exercice(s) manquant(s) → nouvel essai`, 80);
+  if ((redo.length || rewrite.length) && !(stop && HARD_STOP_CODES.has(stop))) {
+    if (redo.length) step(`${redo.length} exercice(s) manquant(s) → nouvel essai`, 80);
+    if (rewrite.length) step(`${rewrite.length} exercice(s) trop proche(s) d'un autre → réécriture`, 80);
     // Un exercice par appel, en parallèle : la relance vise la question qui manque, et une
     // réponse trop longue pour un lot tient seule.
-    await Promise.all(chunk(redo, 1).map(async (lot, k) => {
-      try {
-        const extra = (await generateBatch(ctx, lot)).filter(Boolean);
-        if (!extra.length) return;
-        let report: VerifyReport | null = null;
-        let questions = extra;
-        if (doVerify && light) {
-          const v = await lightCheckExercises(extra, (m) => step(`Comblement ${k + 1} · ${m}`, 0));
-          questions = v.questions;
-          report = v.report as VerifyReport | null;
-        } else if (doVerify) {
-          try {
-            const v = await verifyAndHarden({ title: "", questions: extra }, regenerateExercise, 2, (m) => step(`Comblement ${k + 1} · ${m}`, 0), { dropUnfixed: true });
-            verifyDropped += Math.max(0, extra.length - v.spec.questions.length);
-            questions = v.spec.questions;
-            report = v.report as VerifyReport | null;
-          } catch (e) { reportDegraded("exam_verify", e); step(`Comblement ${k + 1}, vérif interrompue : ${(e as Error).message}`, 0); }
+    await Promise.all([
+      ...chunk(redo, 1).map(async (lot, k) => {
+        try {
+          const extra = (await generateBatch(ctx, lot, { others: others(lot) })).filter(Boolean);
+          if (!extra.length) return;
+          settled.push(await checkExtra(extra, `Comblement ${k + 1}`));
+        } catch (e) {
+          lastError = e;
+          step(`Comblement ${k + 1} échoué (${(e as Error).message.slice(0, 80)})`, 0);
         }
-        settled.push({ questions, report });
-      } catch (e) {
-        lastError = e;
-        step(`Comblement ${k + 1} échoué (${(e as Error).message.slice(0, 80)})`, 0);
-      }
-    }));
+      }),
+      ...rewrite.map(async (r, k) => {
+        try {
+          const slot: Slot = { ...r.slot, brief: `${r.slot.brief} DIFFÉRENT de l'exercice « ${r.other.concept} » du même examen : ni son objet, ni son montage, ni ses formules, ni ses grandeurs à calculer.` };
+          const fresh = (await generateBatch(ctx, [slot], { others: others([r.slot]) })).filter(Boolean);
+          if (!fresh.length) return;
+          const rest = settled.flatMap((st, s) => st.questions.filter((_, kk) => !(s === r.s && kk === r.k)));
+          // Toujours proche d'un autre : l'ancien reste, signalé plus bas.
+          if (similarExercises([...rest, fresh[0]]).some((p) => p.b === rest.length)) return;
+          const checked = await checkExtra(fresh, `Réécriture ${k + 1}`);
+          if (checked.questions.length) replaced.push({ s: r.s, k: r.k, fresh: checked });
+        } catch (e) {
+          // Une réécriture ratée ne retire rien : l'ancien exercice reste, la cause d'un manque n'est pas celle-ci.
+          step(`Réécriture ${k + 1} échouée (${(e as Error).message.slice(0, 80)})`, 0);
+        }
+      }),
+    ]);
   }
+  // Remplacements : l'ancien exercice sort de son lot (sa ligne du rapport avec lui), le nouveau s'ajoute
+  // en fin d'examen avec son propre rapport, comme un comblement.
+  for (const { s, k } of [...replaced].sort((x, y) => y.k - x.k)) {
+    const st = settled[s];
+    st.questions = st.questions.filter((_, kk) => kk !== k);
+    if (st.report) {
+      const row = st.report.results.find((x) => x.index === k);
+      const results = st.report.results.filter((x) => x.index !== k).map((x) => (x.index > k ? { ...x, index: x.index - 1 } : x));
+      const r = { ...st.report, results };
+      if (row?.verified == null) r.unverified = Math.max(0, r.unverified - 1);
+      else if (row.verified === 1) {
+        if (r.ok > 0) r.ok--;
+        else if (r.fixed > 0) r.fixed--;
+        else if (r.regenerated > 0) r.regenerated--;
+      }
+      st.report = r;
+    }
+  }
+  for (const { fresh } of replaced) settled.push(fresh);
 
   const c = getCourse(currentCourse());
   const allQuestions = settled.flatMap((s) => s.questions);
@@ -1111,6 +1327,9 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
   if (!allQuestions.length)
     throw new Error("Aucune question générée (tous les lots ont échoué/timeout). Relance : la génération reprend du checkpoint.");
   const missing = qTotal - allQuestions.length;
+  // Ressemblance restée après la réécriture (ou sans relance possible) : signalée dans le résultat.
+  const similar = useArchitect ? [] : similarExercises(allQuestions).map((p) => ({ a: allQuestions[p.a].concept, b: allQuestions[p.b].concept }));
+  if (similar.length) step(`⚠ Exercices proches l'un de l'autre : ${similar.map((x) => `« ${x.a} » et « ${x.b} »`).join(" ; ")}`, 90);
   if (missing > 0)
     step(`⚠ Examen livré PARTIEL : ${allQuestions.length}/${qTotal} questions (${missing} ignorée(s) après timeout/échec), relance pour compléter`, 90);
   const spec: ExamSpec = {
@@ -1154,7 +1373,7 @@ export async function generateExamViaClaudeCode(opts: { verify?: boolean; count?
   if (missing <= 0) { try { fs.unlinkSync(CKPT()); } catch {} }
   if (out.texError) step(`⚠ Compilation LaTeX échouée → repli HTML lisible (${out.texError.slice(0, 180)})`, 97);
   step(`Terminé ✓ (${Math.round((Date.now() - t0) / 1000)}s)`, 100);
-  return { ...out, ...counts };
+  return { ...out, ...counts, ...(similar.length ? { similar } : {}) };
 }
 
 /** Prompt pour le provider CLI (headless) : le brief complet + sortie JSON stricte. */

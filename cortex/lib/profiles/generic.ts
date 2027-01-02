@@ -4,12 +4,12 @@ import { genericRefImageFor, genericVisionBlock } from "@/lib/course-vision";
 import { courseExtracts } from "@/lib/course-extracts";
 import type { BlueprintRequest, CourseProfile, Slot } from "@/lib/course-profile";
 import { getCourse } from "@/lib/courses";
-import { courseMaterialTitles, durationLabel, examBudgetFor, formatContextFor } from "@/lib/exam-format";
+import { annaleShapeFor, courseMaterialTitles, durationLabel, examBudgetFor, formatContextFor } from "@/lib/exam-format";
 import { excludedSourceIds } from "@/lib/source-scope";
 import { LATEX_FORMULA_RULE } from "@/lib/tex-rich";
 import { genericDirectivesBlock, languageName, type GenericStyle } from "@/lib/profiles/generic-directives";
 import { getExamDna, pickCoverage, sampleMolds } from "@/lib/exam-dna";
-import { assignChapters, focusChapters, spreadOverChapters } from "@/lib/coverage";
+import { annaleBlocks, assignChapters, focusChapters, spreadOverChapters } from "@/lib/coverage";
 
 /**
  * Profil GÉNÉRIQUE pour un cours autre que cs-202 (algo, ml, …).
@@ -49,6 +49,32 @@ const GENERIC_LATEX_CONTRACT = [
   `  - FIGURES = vraies figures TikZ adaptées à la MATIÈRE (arbres, graphes, tableaux de DP, frontières de décision, courbes de perte, schémas), PLEINE LARGEUR, centrées, légendées \\figcaption{Figure N: ...}. Dessine chaque figure toi-même en TikZ (n'utilise aucune macro de figure prédéfinie).`,
   `RÈGLES DE COMPILATION : échappe \\% \\& \\# \\_ dans le texte ; équilibre accolades/environnements ; pas de markdown ; pas d'images externes ; LaTeX qui COMPILE du premier coup.`,
 ].join("\n");
+
+/**
+ * LA STRUCTURE DE L'ANNALE MODÈLE dans la consigne de génération, quand son PDF l'a montrée
+ * (lib/exam-format annaleShapeFor, lue par le code) ; vide sinon (la consigne reste celle d'avant,
+ * à l'octet près). Sous-questions a) b) c) continues : UN seul niveau, numérotées à la suite,
+ * l'énoncé intercalé entre elles, jamais une liste a) b) c) dans une sous-question (PHYS-114,
+ * 01/01/2027 : « a) » seul sur sa ligne puis « a) b) c) »). Autant de sous-questions par exercice
+ * que l'annale ; ses points. Prime sur les fourchettes générales (« 4-7 sous-questions »).
+ */
+export function annaleShapeLines(courseId: string): string[] {
+  const shape = annaleShapeFor(courseId);
+  if (!shape) return [];
+  const out: string[] = [];
+  if (shape.subqLabel && shape.subqLabel !== "N.k") {
+    out.push(
+      `  - Sous-questions sur UN SEUL niveau, numérotées à la suite dans l'exercice : \\subq{N.1}{…}{pts}, \\subq{N.2}{…}{pts}… (le rendu les imprime ${shape.subqLabel === "i)" ? "i), ii), iii)" : shape.subqLabel === "(a)" ? "(a), (b), (c)" : "a), b), c)"} comme l'annale). JAMAIS de liste \\begin{enumerate} de sous-questions dans une \\subq, ni d'étiquettes a) b) c) écrites à la main : chaque question est sa propre \\subq.`,
+      `  - L'énoncé s'intercale entre les questions, comme dans l'annale : une donnée nouvelle (hypothèse, changement de situation) s'écrit en une phrase ENTRE deux \\subq, là où elle sert.`,
+    );
+  }
+  if (shape.subqs?.length) {
+    const list = shape.subqs.join(", ");
+    out.push(`  - Autant de sous-questions que les exercices de l'annale (${list}) : chaque exercice en a entre ${Math.min(...shape.subqs)} et ${Math.max(...shape.subqs)}. Cette règle prime sur toute autre fourchette de sous-questions.`);
+  }
+  if (out.length) out.push(`  - Les points des \\subq d'un exercice font exactement les points de l'exercice.`);
+  return out.length ? [`═══ STRUCTURE DE L'ANNALE MODÈLE (lue dans son PDF) ═══`, ...out] : [];
+}
 
 /**
  * ARCHÉTYPES NEUTRES pour un cours SANS module d'archétypes dédié : le squelette
@@ -208,7 +234,9 @@ async function coverageThemes(n: number, focus: string): Promise<Theme[]> {
   if (!rows.length) return pickCoverage(await courseMaterialTitles(), n).map((label) => ({ label }));
   const topics = await assignChapters(rows.map((r) => ({ label: r.label, method: r.method, weight: Number(r.weight ?? 0), chapterId: r.chapterId ?? null }))).catch(() => []);
   const { chapters: named, unmatched } = focus ? focusChapters(topics, focus) : { chapters: [], unmatched: 0 };
-  const spread = spreadOverChapters(topics, n, { prefer: named });
+  // Chapitres voisins qui font un seul exercice de l'annale modèle : un bloc (lib/coverage annaleBlocks).
+  const blocks = await annaleBlocks(topics).catch(() => []);
+  const spread = spreadOverChapters(topics, n, { prefer: named, blocks });
   if (spread) {
     const themes: Theme[] = spread.map((t) => ({ label: t.label, ...(t.chapter && named.includes(t.chapter) ? { focusBlock: t.chapter } : {}) }));
     // Blocs nommés mais non reconnus : les derniers sujets libres les prennent, avec le focus pour thème.
@@ -341,7 +369,7 @@ export function makeGenericProfile(courseId: string, archetypes: Archetype[], op
     visionBlock: genericVisionBlock, // images-étalon rendues depuis les vrais examens du cours
     staffNotesText: genericStaffNotes,
     refImageFor: genericRefImageFor,
-    latexContract: () => GENERIC_LATEX_CONTRACT,
+    latexContract: () => [GENERIC_LATEX_CONTRACT, ...annaleShapeLines(courseId)].join("\n"),
     get archetypes() { return currentArchetypes(); },
     examSlots: slotsFromArchetypes,
     buildBlueprint: slotsFromArchetypes,

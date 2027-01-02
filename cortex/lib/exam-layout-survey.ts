@@ -3,6 +3,7 @@ import type { Language } from "@/lib/exam-format";
 import type { ChoiceLabel, ChoiceMark, ExamLayout, IdField, IdKind, Numbering, PageSlot, Slots, SubqLabel } from "@/lib/exam-layout";
 import { isSolutionName } from "@/lib/exam-names";
 import { HINT_WORDS } from "@/lib/exam-layout-body";
+import { headingMark } from "@/lib/exam-scale";
 import { figureBoxes, horizontalRules, inkDensity, rasterPages, type Raster } from "@/lib/exam-layout-raster";
 import path from "node:path";
 
@@ -30,6 +31,12 @@ export type SurveyedLayout = Partial<Omit<ExamLayout, "source" | Nested>> & { [K
   language?: Language;
   /** Nom du PDF relevé (l'annale modèle, lib/exam-layout-model) ; absent dans un relevé d'avant le 28/12/2026. */
   model?: string;
+  /**
+   * Structure de l'annale, lue par le code : les points de chaque exercice (seulement si chaque
+   * titre d'exercice écrit les siens) et le nombre de sous-questions de chacun (seulement si ses
+   * étiquettes sont relevées). Absente : moins de deux exercices numérotés.
+   */
+  structure?: { points?: number[]; subqs?: number[] };
 };
 
 // ─────────────────────────── lecture du PDF (adaptateur) ───────────────────────────
@@ -593,12 +600,38 @@ function writtenOf(pages: Page[], rasters: Raster[], running: { head: Placed[]; 
     }
   }
 
+  // Structure : points écrits dans chaque titre d'exercice, sous-questions entre deux titres.
+  if (heads.length >= 2) {
+    const structure: NonNullable<SurveyedLayout["structure"]> = {};
+    const marks = heads.map((h) => headingMark(h.rest));
+    if (marks.every((m): m is number => m !== null)) structure.points = marks;
+    if (out.subq && style) {
+      const placed = pages.flatMap((p, i) => rows(body(p)).map((l) => ({ page: i, l })));
+      const before = (a: { page: number; y: number }, b: { page: number; y: number }) => a.page < b.page || (a.page === b.page && a.y <= b.y + 1);
+      const counts = heads.map(() => 0);
+      for (const x of placed) {
+        const s = subqOf(x.l);
+        if (!s || s.label !== style.label) continue;
+        const k = heads.filter((h) => before({ page: h.page, y: h.line.y0 }, { page: x.page, y: x.l.y0 })).length - 1;
+        if (k >= 0) counts[k]++;
+      }
+      if (counts.every((c) => c > 0)) structure.subqs = counts;
+    }
+    if (Object.keys(structure).length) out.structure = structure;
+  }
+
   // Indications : un paragraphe d'aide annoncé en tête de ligne.
   if (lines.some((l) => HINT_LINE.test(l.text))) out.hints = true;
 
   // Figures et filets du corps, sur l'image des pages.
+  // Options de QCM : celles qui restent une fois les sous-questions a) b) c) reconnues (plus haut),
+  // pas celles du premier passage. Prod, 01/01/2027 : selon la version de poppler, « a) » et son
+  // énoncé sont une ligne ou deux ; d'une seule ligne, les a) b) c) passaient d'abord pour des
+  // options, la règle lisait ce premier passage, et l'examen rédigé sans ligne retombait sur « lines ».
+  const choices = Object.prototype.hasOwnProperty.call(out, "choices") ? out.choices : seen.choices;
+  const written = !choices && heads.length >= 2;
   if (rasters.length) {
-    let right = 0, center = 0, ruled = 0;
+    let right = 0, center = 0, answerLines = 0, blanks = 0, frames = 0;
     pages.forEach((p, i) => {
       const r = raster(i);
       if (!r) return;
@@ -606,20 +639,84 @@ function writtenOf(pages: Page[], rasters: Raster[], running: { head: Placed[]; 
       const top = Math.max(p.height * BAND, ...edges.filter((l) => l.y1 < p.height / 2).map((l) => l.y1 + 12));
       const bottom = Math.min(p.height * (1 - BAND), ...edges.filter((l) => l.y0 > p.height / 2).map((l) => l.y0 - 12));
       const inBody = (y: number) => y > top && y < bottom;
-      for (const b of figureBoxes(r, textBoxes(p))) {
+      const figs = figureBoxes(r, textBoxes(p));
+      for (const b of figs) {
         if (!inBody((b.y0 + b.y1) / 2)) continue;
         // À droite : la figure commence après le milieu, et du texte s'arrête avant elle, à sa hauteur.
         const beside = p.lines.some((l) => l.y0 < b.y1 && l.y1 > b.y0 && l.x1 < b.x0 && l.x1 - l.x0 > p.width * 0.25);
         if (b.x0 > p.width * 0.45 && beside) right++; else center++;
       }
-      ruled += horizontalRules(r, textBoxes(p), p.width * 0.5).filter((x) => inBody(x.y)).length;
+      const rules = horizontalRules(r, textBoxes(p), p.width * 0.5).filter((x) => inBody(x.y));
+      answerLines += stackedRules(rules, p.lines);
+      frames += emptyFrames(rules, p.lines, figs);
+      blanks += blankGaps(p, figs);
     });
     const captions = lines.some((l) => /^(?:figure|fig\.|abbildung|abb\.|figura)\s*\d+\s*[:.–—-]/i.test(l.text));
     if (right + center) out.figures = { place: right > center ? "right" : "center", caption: captions };
-    // Aucun trait de réponse ni blanc à remplir dans un examen rédigé à exercices numérotés : on répond sur une copie à part.
-    if (!seen.answerSpace && !seen.choices && ruled < 3 && heads.length >= 2) out.answerSpace = "none";
-    // Des traits dessinés l'emportent sur les blancs vus dans le texte : ce sont les lignes où l'on répond (un cadre a aussi les siens : il reste un cadre).
-    if (ruled >= 6 && seen.answerSpace !== "box") out.answerSpace = "lines";
+    // Des lignes où l'on répond : une pile d'au moins trois traits réguliers, sans texte entre eux. Un
+    // filet sous un titre, un tableau, l'axe d'une figure n'en sont pas. Elles l'emportent sur les
+    // blancs vus dans le texte (un cadre a aussi ses traits : il reste un cadre).
+    if (answerLines >= 3 && seen.answerSpace !== "box") out.answerSpace = "lines";
+    // Des cadres vides dessinés sous les questions : on répond dedans.
+    else if (frames >= 2) out.answerSpace = "box";
+    // Aucun trait de réponse ni blanc à remplir (un blanc qu'occupe une figure n'en est pas un) dans
+    // un examen rédigé à exercices numérotés : on répond sur une copie à part. Jamais « lines » par défaut.
+    else if (written && seen.answerSpace !== "box" && seen.answerSpace !== "lines" && (seen.answerSpace !== "blank" || blanks < 2)) out.answerSpace = "none";
+  } else if (written && !seen.answerSpace && out.page?.cover === false) {
+    // Sans l'image des pages : un examen rédigé sans garde où le texte ne montre aucune ligne à remplir.
+    out.answerSpace = "none";
   }
   return out;
+}
+
+/**
+ * Nombre de traits qui forment des lignes de réponse : des piles d'au moins trois traits de même
+ * étendue, régulièrement espacés (8 à 45 pt), sans ligne de texte entre deux traits voisins.
+ */
+function stackedRules(rules: { y: number; x0: number; x1: number }[], text: Line[]): number {
+  const sorted = [...rules].sort((a, b) => a.y - b.y);
+  let total = 0, run = 1;
+  const close = () => { if (run >= 3) total += run; run = 1; };
+  for (let k = 1; k < sorted.length; k++) {
+    const [a, b] = [sorted[k - 1], sorted[k]];
+    const dy = b.y - a.y;
+    const same = Math.abs(a.x0 - b.x0) < 10 && Math.abs(a.x1 - b.x1) < 10 && dy >= 8 && dy <= 45;
+    const between = text.some((l) => (l.y0 + l.y1) / 2 > a.y && (l.y0 + l.y1) / 2 < b.y && l.x1 > a.x0 && l.x0 < a.x1);
+    if (same && !between) run++; else close();
+  }
+  close();
+  return total;
+}
+
+/**
+ * Cadres vides : deux traits de même étendue, plus loin l'un de l'autre qu'une ligne de réponse
+ * (45 pt à la moitié de la page), sans texte ni figure dessinée entre eux. Un tableau a du texte
+ * entre ses filets.
+ */
+function emptyFrames(rules: { y: number; x0: number; x1: number }[], text: Line[], figs: { x0: number; x1: number; y0: number; y1: number }[]): number {
+  const sorted = [...rules].sort((a, b) => a.y - b.y);
+  let n = 0;
+  for (let k = 1; k < sorted.length; k++) {
+    const [a, b] = [sorted[k - 1], sorted[k]];
+    const dy = b.y - a.y;
+    if (Math.abs(a.x0 - b.x0) >= 10 || Math.abs(a.x1 - b.x1) >= 10 || dy <= 45 || dy > 420) continue;
+    const inside = (y0: number, y1: number, x0: number, x1: number) => (y0 + y1) / 2 > a.y && (y0 + y1) / 2 < b.y && x1 > a.x0 && x0 < a.x1;
+    // Une figure dessinée dans le cadre le remplit ; la boîte qui englobe le cadre lui-même, non.
+    const within = (f: { y0: number; y1: number }) => f.y0 > a.y + 3 && f.y1 < b.y - 3;
+    if (text.some((l) => inside(l.y0, l.y1, l.x0, l.x1)) || figs.some((f) => within(f) && inside(f.y0, f.y1, f.x0, f.x1))) continue;
+    n++;
+    k++; // le bas de ce cadre n'est pas le haut du suivant
+  }
+  return n;
+}
+
+/** Grands blancs du corps d'une page (plus de 60 pt entre deux lignes) qu'aucune figure n'occupe. */
+function blankGaps(p: Page, figs: { y0: number; y1: number }[]): number {
+  const body = p.lines.filter((l) => l.y0 > p.height * BAND && l.y1 < p.height * (1 - BAND)).sort((a, b) => a.y0 - b.y0);
+  let n = 0;
+  for (let i = 1; i < body.length; i++) {
+    const [top, bottom] = [body[i - 1].y1, body[i].y0];
+    if (bottom - top > 60 && !figs.some((f) => f.y1 > top && f.y0 < bottom)) n++;
+  }
+  return n;
 }

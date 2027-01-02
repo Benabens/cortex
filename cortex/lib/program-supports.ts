@@ -359,8 +359,98 @@ export function vanishedNotions(previous: CitedNotion[], labels: Iterable<string
   return previous
     .map((p) => ({ label: p.label, supports: [...new Set(p.supports)].filter((k) => shown.has(k)) }))
     .filter((p) => p.supports.length
-      && !p.supports.some((k) => signaled.has(k) || signaled.has(parentKey(k)))
+      && !signaledBy(p.supports, signaled)
       && !fresh.some((l) => sameNotion(l, p.label)));
+}
+
+/** Un des supports est signalé comme thème sans notion (lui ou son chapitre entier) : la règle de `vanishedNotions`. */
+export const signaledBy = (supports: string[], signaled: Set<string>) => supports.some((k) => signaled.has(k) || signaled.has(parentKey(k)));
+
+/**
+ * Une notion et ses PREUVES : les clés des supports qu'elle cite (séries, exercices de série, chapitres, sections)
+ * et des exercices d'annale qui lui sont rattachés (`annale:<source>#<n>`, lib/program ; `page:<épreuve>#<page>` pour
+ * l'index). Mêmes preuves, même contenu, quel que soit le nom.
+ */
+export type Evidenced = { label: string; keys: string[] };
+
+/** Ce que devient une notion de la préparation précédente : les nouvelles qui la reprennent (la plus proche d'abord), et si le rapprochement est sûr. */
+export type Succession = { label: string; to: string[]; sure: boolean };
+
+/**
+ * La preuve `k` se lit dans `set` : la même, ou le support entier de la section `k`. Jamais l'inverse : un chapitre
+ * cité en bloc n'est pas « dans » une notion qui n'en cite qu'une section (sinon une notion qui cite tout le chapitre
+ * paraîtrait faite de l'ancienne notion d'une seule de ses sections).
+ */
+const within = (k: string, set: Set<string>) => set.has(k) || (k.includes("#") && set.has(parentKey(k)));
+
+/** Les préfixes de preuve sans rapport avec le contrôle de couverture (exercices d'annale, pages de l'index) : jamais un support montré. */
+export const isExamEvidence = (k: string) => k.startsWith("annale:") || k.startsWith("page:");
+
+/**
+ * Les notions nouvelles qui reprennent chaque notion de la préparation précédente, jugées sur leurs PREUVES ; le
+ * libellé n'est qu'un indice. PHYS-114, 01/01/2027 : une préparation relancée sans nouveau document rendait 14
+ * notions sous d'autres noms et d'autres découpages, et les 11 anciennes restaient à côté (« Circuits RC
+ * transitoires à interrupteurs » et « Circuits RC : charge, décharge et énergie »), l'historique sur les anciennes.
+ *
+ * Pour une ancienne O et une nouvelle N : `cover` = part des preuves de O lues dans N, `purity` = part des preuves
+ * de N lues dans O. Lien quand l'une des deux dépasse la moitié. Le lien est SÛR quand N vient surtout de O
+ * (purity ≥ 0,5 : renommage, morceau d'une découpe, moitié d'une réunion), ou quand O est surtout dans N et que les
+ * deux libellés ont un mot en commun (deux preuves communes au moins, un quart de N au moins), ou que N est faite aux trois quarts au moins des anciennes qu'elle contient
+ * ainsi (réunion d'une petite notion et d'une plus grande). Une nouvelle qui porte
+ * déjà le libellé d'une ancienne (`anchored`) la continue : elle ne reprend une autre ancienne que si leurs preuves
+ * se recouvrent dans les deux sens, ou si elle la contient tout entière et qu'un mot les rapproche. C'est le cas de #172 : une notion
+ * oubliée dont les repères sont rangés sous une notion qui garde son nom n'est pas réunie à elle, elle est gardée.
+ * Une ancienne est reprise (`sure`) quand ses liens sûrs portent au moins la moitié de ses preuves ; sinon ses liens
+ * sont un rapprochement incertain (`sure` faux, `to` non vide) : l'appelant la garde et le dit. Même libellé ou
+ * presque (`sameNotion`, #216) : reprise, même sans preuve connue. Pur.
+ */
+export function successions(previous: Evidenced[], fresh: (Evidenced & { anchored?: boolean })[]): Succession[] {
+  const others = fresh.map((n) => ({ n, set: new Set(n.keys) }));
+  const keysOf = (p: Evidenced) => [...new Set(p.keys)];
+  // Réunion : la part des preuves d'une nouvelle lue dans les anciennes qu'elle contient chacune à moitié au moins.
+  const merged = new Map(others.map(({ n, set }) => {
+    const inside = previous.map(keysOf).filter((keys) => keys.length && keys.filter((k) => within(k, set)).length / keys.length >= 0.5);
+    const union = new Set(inside.flat());
+    return [n.label, set.size ? [...set].filter((k) => within(k, union)).length / set.size : 0];
+  }));
+  return previous.map((p) => {
+    const named = fresh.filter((n) => sameNotion(n.label, p.label)).map((n) => n.label);
+    const keys = keysOf(p);
+    if (!keys.length) return { label: p.label, to: named, sure: named.length > 0 };
+    const own = new Set(keys);
+    const core = coreLabel(p.label);
+    const links = others.map(({ n, set }) => {
+      const mine = keys.filter((k) => within(k, set));
+      const theirs = [...set].filter((k) => within(k, own)).length;
+      return { n, mine, cover: mine.length / keys.length, purity: set.size ? theirs / set.size : 0 };
+    }).filter((l) => l.mine.length && (l.cover >= 0.5 || l.purity >= 0.5));
+    // Le nom, simple indice : un mot en commun ne confirme qu'un lien appuyé sur deux preuves au moins, qui fait au
+    // moins le quart de la nouvelle (« Loi de Faraday » n'est pas réunie à « Loi d'Ohm et circuits » sur un exercice).
+    const hint = (l: (typeof links)[number]) => l.mine.length >= 2 && l.purity >= 0.25 && labelOverlap(core, coreLabel(l.n.label), FUNCTION_WORDS) > 0;
+    const sure = links.filter((l) => (l.n.anchored
+      ? (l.purity >= 0.5 && l.cover >= 0.5) || (l.cover === 1 && hint(l))
+      : l.purity >= 0.5 || (l.cover >= 0.5 && (hint(l) || (merged.get(l.n.label) ?? 0) >= 0.75))));
+    const order = (ls: typeof links) => [...ls].sort((x, y) => y.mine.length - x.mine.length || y.purity - x.purity).map((l) => l.n.label);
+    const carried = new Set(sure.flatMap((l) => l.mine));
+    // Même libellé ou presque : reprise, avec les autres nouvelles que ses preuves désignent (une réunion qui
+    // porte le nom de l'une des deux ne laisse pas l'autre de côté).
+    if (named.length) return { label: p.label, to: [...new Set([...order(sure), ...named])], sure: true };
+    if (sure.length && carried.size / keys.length >= 0.5) return { label: p.label, to: order(sure), sure: true };
+    return { label: p.label, to: order(links), sure: false };
+  });
+}
+
+/** Ce qu'on ajoute à l'étape d'une préparation pour les notions reprises sous un autre nom ou découpage ; "" sinon. */
+export function successionNote(done: Succession[]): string {
+  if (!done.length) return "";
+  const pairs = done.map((s) => `${shortList([s.label], 1)} → ${shortList(s.to, 2)}`);
+  return ` · ${done.length} notion(s) de la préparation précédente rapprochée(s) par leurs preuves (mêmes exercices, séries, sections), historique repris : ${pairs.slice(0, 4).join(" ; ")}${pairs.length > 4 ? " ; …" : ""}`;
+}
+
+/** Ce qu'on ajoute à l'étape pour les notions gardées faute de rapprochement sûr ; "" sinon. */
+export function uncertainNote(kept: Succession[]): string {
+  if (!kept.length) return "";
+  return ` · rapprochement incertain, notion(s) gardée(s) : ${kept.slice(0, 4).map((s) => `${shortList([s.label], 1)} (proche de ${shortList(s.to, 1)})`).join(" ; ")}${kept.length > 4 ? " ; …" : ""}`;
 }
 
 /** Ce qu'on ajoute à l'étape d'une préparation pour les notions gardées ; "" sinon. */

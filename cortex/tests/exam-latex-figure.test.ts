@@ -58,7 +58,9 @@ test("macros de babel-french sans babel (\\og, \\fg) : remplacées dans tout le 
   const out = repairFrenchMacros(tex, 2);
   assert.ok(out);
   assert.doesNotMatch(out!, /\\og|\\fg|\\ier/);
-  assert.match(out!, /« le seuil »/);
+  // Pas « » en UTF-8 : la police T1 les imprime « ń » et « ż » (tests/examen-mise-en-page).
+  assert.match(out!, /\\guillemotleft\{\}~le seuil~\\guillemotright\{\}/);
+  assert.doesNotMatch(out!, /[«»]/);
   assert.equal(repairFrenchMacros(tex.replace(/\\og|\\fg/g, ""), 2), null, "rien de babel sur la ligne : pas de réparation");
 });
 

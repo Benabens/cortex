@@ -490,7 +490,13 @@ export async function readStoredProfile(): Promise<StoredProfile | null> {
     const genre = await currentExamGenre();
     if (!profileFitsExam(p, genre)) return null;
     // Le total d'un profil d'annales est celui que l'annale écrit, lu par le code ; jamais l'addition du modèle.
-    return (p.basis ?? "annales") === "annales" ? { ...p, total_points: (await printedAnnaleTotal(p.annales_genre ?? genre)) ?? 0 } : p;
+    // Celui de l'annale modèle d'abord (la même que la mise en page : un énoncé, jamais un corrigé), lu dans son PDF.
+    // Un total imprimé qui le contredit (exercices au choix, bonus) l'emporte.
+    if ((p.basis ?? "annales") !== "annales") return p;
+    const scale = await printedAnnaleScale(p.annales_genre ?? genre);
+    const model = modelTotal(p.layout);
+    const total = model !== null && (scale?.printed == null || scale.printed === model) ? model : scale?.total ?? null;
+    return { ...p, total_points: total ?? 0 };
   } catch (e) {
     reportFormatFailure("format_profile", e);
     return null;
@@ -498,13 +504,49 @@ export async function readStoredProfile(): Promise<StoredProfile | null> {
 }
 
 /**
- * Total de points que l'annale la plus récente du genre préparé ÉCRIT (lib/exam-scale : barème par
- * question, total imprimé), lu par le code. MATH-203 (23/12/2026) : le modèle de la détection
- * additionnait 64 points pour un final de 62. La plus récente annale qui dit quelque chose de son
- * barème décide : un désaccord ou des points illisibles y donnent null, jamais une annale plus
- * ancienne ni le total du modèle (un total faux est pire qu'aucun). Sans annale lisible : null.
+ * Points écrits dans chacun des titres d'exercice de l'annale modèle (lib/exam-layout-survey) :
+ * au moins deux, entiers et positifs (des demi-points ne se répartissent pas en sous-questions
+ * entières : l'ancien chemin décide) ; null sinon.
  */
-async function printedAnnaleTotal(genre: AnnalesGenre | null): Promise<number | null> {
+export function modelPoints(layout: SurveyedLayout | undefined): number[] | null {
+  const pts = layout?.structure?.points;
+  return pts && pts.length >= 2 && pts.every((x) => Number.isInteger(x) && x > 0) ? pts : null;
+}
+
+/** Total de l'annale modèle : la somme des points de ses titres d'exercice ; null sinon. */
+function modelTotal(layout: SurveyedLayout | undefined): number | null {
+  const pts = modelPoints(layout);
+  return pts ? pts.reduce((s, x) => s + x, 0) : null;
+}
+
+/**
+ * Forme de l'annale modèle d'un examen rédigé, pour les consignes synchrones des profils
+ * (lib/profiles/generic) : étiquette des sous-questions et nombre de sous-questions de chaque
+ * exercice, lus dans son PDF par le code (lib/exam-layout-survey). Posée par la résolution. Les
+ * points viennent du cadre de l'examen (lib/exam-points), jamais de la consigne.
+ */
+export type AnnaleShape = { subqLabel: "N.k" | "a)" | "(a)" | "i)" | null; subqs: number[] | null };
+const shapes = new Map<string, AnnaleShape>();
+
+/** La déclaration laisse-t-elle la longueur de l'annale valable : même nombre d'exercices et même durée, ou non dits ? */
+function sameLength(declared: DeclaredFormat | null | undefined, exercises: number, durationMin: number | null): boolean {
+  if (!declared) return true;
+  return (declared.questionCount == null || declared.questionCount === exercises) && (!declared.durationMin || !durationMin || declared.durationMin === durationMin);
+}
+
+/** La forme de l'annale modèle du cours, telle que la dernière résolution l'a lue ; null : inconnue. */
+export function annaleShapeFor(courseId: string): AnnaleShape | null {
+  return shapes.get(courseId) ?? null;
+}
+
+/**
+ * Barème que l'annale la plus récente du genre préparé ÉCRIT (lib/exam-scale : barème par question,
+ * total imprimé), lu par le code. MATH-203 (23/12/2026) : le modèle de la détection additionnait
+ * 64 points pour un final de 62. La plus récente annale qui dit quelque chose de son barème décide :
+ * un désaccord ou des points illisibles y donnent un total null, jamais une annale plus ancienne ni
+ * le total du modèle (un total faux est pire qu'aucun). Sans annale lisible : null.
+ */
+async function printedAnnaleScale(genre: AnnalesGenre | null): Promise<ReturnType<typeof readPrintedScale> | null> {
   await q.ensureTable("sources");
   await q.ensureTable("items");
   const types = genre ? [genre] : ["final", "midterm"];
@@ -520,7 +562,7 @@ async function printedAnnaleTotal(genre: AnnalesGenre | null): Promise<number | 
   }
   for (const pages of annales.values()) {
     const text = pages.join("\n");
-    if (saysScale(text)) return readPrintedScale(text).total;
+    if (saysScale(text)) return readPrintedScale(text);
   }
   return null;
 }
@@ -825,6 +867,16 @@ export async function resolveExamFormat(): Promise<ExamFormat> {
   if (courseId !== DEFAULT_COURSE && examGenreOf(past, declared) === "midterm") format = { ...format, genre: "midterm" };
   memo.set(courseId, format);
   if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value!);
+  // Forme de l'annale modèle : seulement pour un examen rédigé que les annales décrivent (jamais cs-202, figé).
+  shapes.delete(courseId);
+  const layout = stored && basisOf(stored) === "annales" ? stored.layout : undefined;
+  if (courseId !== DEFAULT_COURSE && hasAnnales && layout?.model && (format.kind === "exercises" || format.kind === null)) {
+    // Une déclaration qui contredit l'annale (autre nombre d'exercices, autre durée) l'emporte aussi sur la
+    // longueur ; déclarer la même chose que l'annale, ou ce qu'elle tait, n'y change rien.
+    const subqs = layout.structure?.subqs ?? null;
+    shapes.set(courseId, { subqLabel: layout.subq?.label ?? null, subqs: subqs && sameLength(declared, subqs.length, stored?.duration_min || null) ? subqs : null });
+    if (shapes.size > MEMO_MAX) shapes.delete(shapes.keys().next().value!);
+  }
   // L'ordre des annales (lib/exam-layout-model), l'annale relevée d'abord, pour les lectures synchrones (lib/course-vision).
   if (courseId !== DEFAULT_COURSE && courseId === currentCourse()) await refsByModelRule(examGenreOf(past, declared), stored?.layout?.model ?? null);
   return format;

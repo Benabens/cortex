@@ -1,3 +1,4 @@
+import { TEX_ARG } from "@/lib/subq-titles";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,8 +9,8 @@ import { currentCourse } from "@/db/client";
 import { DEFAULT_COURSE } from "@/lib/courses";
 import type { ExamQuestion, ExamSpec } from "@/lib/exam";
 import { examsDir } from "@/lib/paths";
-import { reportAnswerKeyPdfFailure } from "@/lib/failure-report";
-import { examLayout, examPdf, type ExamLayout } from "@/lib/exam-layout";
+import { reportAnswerKeyPdfFailure, reportDegraded } from "@/lib/failure-report";
+import { defaultLayout, examLayout, examPdf, type ExamLayout } from "@/lib/exam-layout";
 import { layoutExercise } from "@/lib/exam-layout-body";
 import { epflLongDate } from "@/lib/exam-layout-epfl";
 import { courseTemplate, courseWords, pointsText } from "@/lib/exam-template";
@@ -56,6 +57,37 @@ function unwrapLockedFigures(t: string): string {
     .replace(/[✗✘✕]/g, String.raw`\ensuremath{\times}`);
 }
 
+
+/** Code verbatim : ses guillemets sont du code, jamais touchés. */
+const VERBATIM_SPAN = /\\begin\{(lstlisting|verbatim|Verbatim|minted|alltt)\}[\s\S]*?\\end\{\1\}|\\lstinline\s*(?:\[[^\]]*\])?\{[^{}]*\}|\\lstinline\s*\[[^\]]*\]([^a-zA-Z\s{[])[\s\S]*?\2|\\(?:verb|lstinline)\*?([^a-zA-Z\s{[])[\s\S]*?\3/g;
+
+/**
+ * Guillemets « » tapés en UTF-8 (ou venus de \og … \fg) en macros sûres. Sous tectonic, la police
+ * T1 du préambule met U+00AB et U+00BB sur les cases de « ń » et « ż » : PHYS-114, 01/01/2027,
+ * « ń … ż » dans le PDF. `\guillemotleft` et `\guillemotright` ont leur glyphe en T1 comme avec
+ * les polices Unicode ; l'espace insécable du français suit (ou précède) le guillemet. Un texte
+ * sans guillemet reste identique à l'octet près ; le code verbatim n'est pas touché.
+ */
+export function safeGuillemets(t: string): string {
+  if (!/[«»]|\\(?:og|fg)(?![a-zA-Z])/.test(t)) return t;
+  const fix = (x: string) => x
+    // \og et \fg de babel-french (absent du préambule) : leur forme sûre tout de suite, sans compilation ratée.
+    .replace(/\\og(?![a-zA-Z])(?:\{\})?\s*/g, "«").replace(/\s*\\fg(?![a-zA-Z])(?:\{\})?/g, "»")
+    .replace(/«(?:[ \t\u00a0\u202f]|~)*/g, String.raw`\guillemotleft{}~`)
+    .replace(/(?:[ \t\u00a0\u202f]|~)*»/g, String.raw`~\guillemotright{}`);
+  let out = "";
+  let last = 0;
+  for (const m of t.matchAll(VERBATIM_SPAN)) {
+    out += fix(t.slice(last, m.index!)) + m[0];
+    last = m.index! + m[0].length;
+  }
+  return out + fix(t.slice(last));
+}
+
+/** `safeGuillemets` pour tout cours sauf cs-202, dont la sortie reste identique à l'octet. */
+function quotes(t: string): string {
+  return currentCourse() === DEFAULT_COURSE ? t : safeGuillemets(t);
+}
 
 /** Fin de l'argument `{…}` qui s'ouvre à `open` (accolades équilibrées, `\{` ignoré) ; -1 si non fermé. */
 function closingBrace(t: string, open: number): number {
@@ -169,9 +201,9 @@ export async function renderExamTex(spec: ExamSpec, dateLabel: string, includeSo
     ...pdf.chrome("written", dateLabel),
     String.raw`\begin{document}`,
     keyFlag,
-    await pdf.cover({ form: "written", dateLabel, questions: qs, specDurationMin: spec.duration_min ?? null }),
-    body,
-    includeSolutions && !keyAfter ? solutions : "",
+    quotes(await pdf.cover({ form: "written", dateLabel, questions: qs, specDurationMin: spec.duration_min ?? null })),
+    quotes(body),
+    includeSolutions && !keyAfter ? quotes(solutions) : "",
     String.raw`\end{document}`,
   ].filter(Boolean).join("\n");
 }
@@ -293,8 +325,9 @@ export function dropFailingFigure(tex: string, line: number): string | null {
 
 /** Macros de babel-french que le modèle écrit, que le préambule (sans babel) ne définit pas. */
 const FRENCH_MACROS: [RegExp, string][] = [
-  [/\\og(\{\})?\s*/g, "« "],
-  [/\s*\\fg(\{\})?/g, " »"],
+  // Pas « » en UTF-8 : la police T1 du préambule les imprime « ń » et « ż » (cf. safeGuillemets).
+  [/\\og(\{\})?\s*/g, String.raw`\guillemotleft{}~`],
+  [/\s*\\fg(\{\})?/g, String.raw`~\guillemotright{}`],
   [/\\iere(\{\})?/g, "\\textsuperscript{re}"],
   [/\\ier(\{\})?/g, "\\textsuperscript{er}"],
   [/\\ieme(\{\})?/g, "\\textsuperscript{e}"],
@@ -786,7 +819,7 @@ function renderTex(tex: string, level: number, katex = false): string {
   t = t.replace(/(\$\$[\s\S]*?\$\$|\$[^$]*\$|\\texttt\{[^{}]*\}|\\verb(\S)[\s\S]*?\2)|---|--/g, (m, verbatim) => verbatim ?? (m === "---" ? "—" : "–"));
 
   // macros inline
-  t = t.replace(/\\subq\{([^{}]*)\}\{([^{}]*)\}\{([^{}]*)\}/g, `<h3>$1 · $2 <span class="pts">[$3 pts]</span></h3>`);
+  t = t.replace(new RegExp(String.raw`\\subq\{([^{}]*)\}${TEX_ARG}\{([^{}]*)\}`, "g"), `<h3>$1 · $2 <span class="pts">[$3 pts]</span></h3>`);
   for (let pass = 0; pass < 3; pass++) {
     t = replaceBalanced(t, "\\callout", (x) => `<div class="callout">${x}</div>`);
     t = replaceBalanced(t, "\\textbf", (x) => `<b>${x}</b>`);
@@ -899,8 +932,8 @@ export function renderExerciseLatex(q: ExamQuestion, dateLabel: string, includeS
     String.raw`\examchromefalse\pagestyle{empty}`,
     String.raw`\begin{document}`,
     String.raw`\noindent{\large\textbf{${w?.question ?? "Exercise"} \quad-- ${texEscape(q.concept)} \hfill [${w ? pointsText(pts, w) : `${pts} points`}]}}\par\vspace{4pt}\hrule\vspace{10pt}`,
-    unwrapLockedFigures((q as any).statement_tex ?? ""),
-    sol,
+    quotes(unwrapLockedFigures((q as any).statement_tex ?? "")),
+    quotes(sol),
     String.raw`\end{document}`,
   ].join("\n");
 }
@@ -945,24 +978,62 @@ export async function buildExerciseArtifact(q: ExamQuestion, id: number, dateLab
   }
 }
 
+/**
+ * Mises en page essayées pour un examen, dans l'ordre : celle de l'annale ; la même avec ses figures
+ * centrées et légendées, telles que le modèle les a écrites ; le gabarit par défaut du cours. PHYS-114
+ * (01/01/2027) : une figure mal placée à droite a coûté tout le PDF, alors que le contenu compilait.
+ * cs-202 et un cours sans annale relevée n'ont que leur gabarit.
+ */
+export function layoutAttempts(layout: ExamLayout): ExamLayout[] {
+  if (layout.source !== "annale") return [layout];
+  return [layout, { ...layout, figures: { place: "center", caption: true } }, defaultLayout()];
+}
+
+/** Le source ne compile pas (ligne fautive) : une autre mise en page peut passer. Un moteur absent ou un délai dépassé, non. */
+const brokenSource = (e: unknown) => /^Échec compilation LaTeX(?: \(ligne \d+ du source\))?\.$/.test((e as Error)?.message ?? "");
+
+/**
+ * Écrit et compile `base` (énoncé ou corrigé) avec la première mise en page qui passe. Chaque repli est
+ * tracé, sans contenu de cours ; l'échec rendu est celui de la première. La garde TeX lit chaque source.
+ */
+async function compileWithFallback(base: string, attempts: ExamLayout[], render: (l: ExamLayout) => Promise<string>): Promise<string> {
+  let first: unknown;
+  for (const [k, layout] of attempts.entries()) {
+    try {
+      const tex = await render(layout);
+      assertTexSafe(tex);
+      copyExamLogo(examPdf(layout).logo);
+      fs.writeFileSync(path.join(examsDir(), `${base}.tex`), tex);
+      const pdf = await compileExamPdf(base);
+      if (k > 0) {
+        console.error(`[exam] ${base} : compilé avec la mise en page de repli n° ${k} (${layout.source}), celle de l'annale ne compilait pas`);
+        void reportDegraded("exam_layout_fallback", first);
+      }
+      return pdf;
+    } catch (e) {
+      first ??= e;
+      if (!brokenSource(e)) break;
+    }
+  }
+  throw first;
+}
+
 /** Construit les artefacts : PDF examen SEUL (mode mock) + PDF corrigé ; HTML lisible de repli sinon. */
 export async function buildExamArtifact(spec: ExamSpec, id: number, dateLabel: string): Promise<ArtifactResult> {
   fs.mkdirSync(examsDir(), { recursive: true });
   const base = `exam-${id}`;
-  const pdf = examPdf(await examLayout());
-  copyExamLogo(pdf.logo);
-  // 1) examen seul (corrigé caché — mode mock) ; 2) version corrigée
+  const attempts = layoutAttempts(await examLayout());
+  const render = (solutions: boolean) => (l: ExamLayout) => renderExamTex(spec, dateLabel, solutions, l);
+  // 1) examen seul (corrigé caché, mode mock) ; 2) version corrigée
   // Garde AVANT toute écriture (cf. lib/tex-guard) : le rendu lui-même est
-  // inchangé — le garde lit, il ne réécrit pas.
-  const texEnonce = await renderExamTex(spec, dateLabel, false, pdf.layout);
-  const texCorrige = await renderExamTex(spec, dateLabel, true, pdf.layout);
-  assertTexSafe(texEnonce);
+  // inchangé, le garde lit, il ne réécrit pas.
+  const texCorrige = await render(true)(attempts[0]);
+  assertTexSafe(await render(false)(attempts[0]));
   assertTexSafe(texCorrige);
-  fs.writeFileSync(path.join(examsDir(), `${base}.tex`), texEnonce);
   fs.writeFileSync(path.join(examsDir(), `${base}-corrige.tex`), texCorrige);
   try {
-    const pdf = await compileExamPdf(base);
-    try { await compileExamPdf(`${base}-corrige`); } catch (e) {
+    const pdf = await compileWithFallback(base, attempts, render(false));
+    try { await compileWithFallback(`${base}-corrige`, attempts, render(true)); } catch (e) {
       console.error(`[exam] corrigé #${id} non compilé :`, (e as Error).message);
       reportAnswerKeyPdfFailure();
     }

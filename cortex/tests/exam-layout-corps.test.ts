@@ -33,13 +33,13 @@ test("défaut : le corps ne change pas, à l'octet près", () => {
 
 test("« Indications : » en tête de ligne passe en gras ; « \\textbf{Hint: …} » entier reste tel quel, accolades justes", () => {
   const fr = body("Texte.\nIndications : utiliser l'énergie.").statement;
-  assert.match(fr, /\\textbf\{Indications~:\}\\par\\noindent utiliser/);
+  assert.match(fr, /\\textbf\{Indications~:\}\\par\\nobreak\\smallskip\\noindent utiliser/);
   const en = body(String.raw`Text.` + "\n" + String.raw`\textbf{Hint: use the chain rule.}`).statement;
   assert.ok(balanced(en), en);
   assert.ok(en.includes(String.raw`\textbf{Hint: use the chain rule.}`), en);
   const de = body(String.raw`\textbf{Hinweise}: Energie.`).statement;
   assert.ok(balanced(de), de);
-  assert.match(de, /\\textbf\{Hinweise:\}\\par\\noindent Energie/);
+  assert.match(de, /\\textbf\{Hinweise:\}\\par\\nobreak\\smallskip\\noindent Energie/);
 });
 
 test("renvoi à une sous-question d'un AUTRE exercice : « question 1.2 » devient « question 1~b) »", () => {
@@ -60,11 +60,11 @@ test("figure à droite : le paragraphe qui la précède à côté ; jamais une f
   const fig = String.raw`\begin{center}\begin{tikzpicture}\draw (0,0) circle (1);\end{tikzpicture}\end{center}`;
   const para = "Une bille de masse m roule sans glisser sur un rail circulaire de rayon R, partant du repos.";
   const right = body(`${para}\n${fig}`).statement;
-  assert.match(right, /\\begin\{minipage\}\[t\]\{0\.6\\linewidth\}\\vspace\{0pt\}Une bille/);
+  assert.match(right, /\\begin\{minipage\}\[t\]\{\\cortextextw\}\\vspace\{0pt\}Une bille/);
   assert.match(right, /\\begin\{lrbox\}\{\\cortexfigbox\}\\begin\{tikzpicture\}/);
   // Dans une liste, le texte qui suit s'arrête avant \end{itemize}.
   const inList = body(String.raw`\begin{itemize}\item Voir :` + "\n" + fig + "\n" + `${para}\\end{itemize}`).statement;
-  const side = /\\begin\{minipage\}\[t\]\{0\.6\\linewidth\}([\s\S]*?)\\end\{minipage\}/.exec(inList)?.[1] ?? "";
+  const side = /\\begin\{minipage\}\[t\]\{\\cortextextw\}([\s\S]*?)\\end\{minipage\}/.exec(inList)?.[1] ?? "";
   assert.ok(!side.includes(String.raw`\end{itemize}`), inList);
   assert.ok(inList.trimEnd().endsWith(String.raw`\end{itemize}`), inList);
   // Un paragraphe qui finit par un commentaire : \end{minipage} reste sur sa propre ligne.
@@ -75,5 +75,5 @@ test("figure à droite : le paragraphe qui la précède à côté ; jamais une f
 test("une image centrée (\\includegraphics) va aussi à droite", () => {
   const para = "Le schéma ci-contre montre un pendule de longueur L accroché au plafond d'un wagon qui accélère.";
   const out = body(`${para}\n` + String.raw`\begin{center}\includegraphics[width=0.5\linewidth]{pendule.png}\end{center}`).statement;
-  assert.match(out, /\\begin\{lrbox\}\{\\cortexfigbox\}\\includegraphics\[width=0\.5\\linewidth\]\{pendule\.png\}\\end\{lrbox\}\\cortexfit/);
+  assert.match(out, /\\begin\{lrbox\}\{\\cortexfigbox\}\\includegraphics\[width=0\.5\\linewidth\]\{pendule\.png\}\\end\{lrbox\}\\cortexcols/);
 });

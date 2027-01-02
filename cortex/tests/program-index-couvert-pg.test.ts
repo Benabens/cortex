@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { FAKE_CLAUDE_ENV, assertForgottenReported, assertNoFalsePositive, assertProgrammeNotion, createIndexedCourse, startFakeClaude } from "./helpers/programme-index";
+import { FAKE_CLAUDE_ENV, assertForgottenReported, assertIndexRenameFollowed, assertNoFalsePositive, assertProgrammeNotion, createIndexedCourse, startFakeClaude } from "./helpers/programme-index";
 
 const BASE_URL = process.env.CORTEX_TEST_PG_URL ?? "";
 const baseDb = (() => { try { return new URL(BASE_URL).pathname.replace(/^\//, ""); } catch { return ""; } })();
@@ -63,4 +63,8 @@ test("Postgres, chemin index : le thème de la dernière série devient une noti
 
 test("Postgres, chemin index : notions en anglais d'un cours en français, aucun faux positif", { skip }, async () => {
   await assertNoFalsePositive(await createIndexedCourse());
+});
+
+test("Postgres, chemin index : toutes les notions renommées d'une préparation à l'autre → aucune gardée en double, historique repris", { skip }, async () => {
+  await assertIndexRenameFollowed(await createIndexedCourse());
 });

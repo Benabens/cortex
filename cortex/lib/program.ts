@@ -20,7 +20,7 @@ import { UNSEEN_WEIGHT_MIN, annaleKind, annaleTopicWeights, balanceWeights, exer
 import { isSolutionName, pickEnonces } from "@/lib/exam-names";
 import { isExerciseSheet, isPastExamFiledAsSheet } from "@/lib/method/exercises";
 import { corpusOrderBy } from "@/lib/corpus-order";
-import { checkedSupports, citedKeys, keptNote, labelOverlap, readSupports, shortList, supportKind, supportMarksRule, uncoveredKeys, uncoveredNote, uncoveredSupports, vanishedNotions, type CitedNotion, type ReadKind, type ShownSupport, type SupportDoc, type UncoveredTheme } from "@/lib/program-supports";
+import { checkedSupports, citedKeys, isExamEvidence, keptNote, labelOverlap, readSupports, shortList, signaledBy, successionNote, successions, supportKind, supportMarksRule, uncertainNote, uncoveredKeys, uncoveredNote, uncoveredSupports, vanishedNotions, type CitedNotion, type ReadKind, type ShownSupport, type Succession, type SupportDoc, type UncoveredTheme } from "@/lib/program-supports";
 
 export type { UncoveredTheme };
 
@@ -130,7 +130,7 @@ async function gatherForBlueprint() {
    * exercice d'un final, 25 points sur 100, à 4 % « vue 0 fois »). Les énoncés d'abord, chacun à
    * part égale, chaque exercice sous son repère ; les corrigés n'ont que le budget restant.
    */
-  const annales = async (cap: number): Promise<{ text: string; weights: AnnaleForWeights[]; prepared: AnnaleKind }> => {
+  const annales = async (cap: number): Promise<{ text: string; weights: AnnaleForWeights[]; prepared: AnnaleKind; keys: Map<string, string> }> => {
     type Row = { sid: number; type: string; path: string; title: string; year: number | string | null; text: string };
     let rows: Row[] = [];
     try {
@@ -168,9 +168,13 @@ async function gatherForBlueprint() {
     const parts = fairBudgets(statements.map((x) => x.text.length), budget - overhead);
     const weights: AnnaleForWeights[] = [];
     const blocks: string[] = [];
+    // Repère montré (« A2-E3 ») → preuve stable d'une préparation à l'autre (source et rang de l'exercice) :
+    // l'ordre des épreuves dans le prompt change quand une annale arrive, pas leur source.
+    const keys = new Map<string, string>();
     statements.forEach((x, k) => {
       // Aucun en-tête d'exercice reconnu : l'épreuve entière, échantillonnée sur toute sa longueur.
       const texts = split[k].length ? split[k].map((e) => e.text) : [x.text];
+      texts.forEach((_, j) => keys.set(exerciseMark(k + 1, j + 1), `annale:${x.sid}#${j + 1}`));
       const bodies = fairSamples(texts, parts[k]);
       weights.push({ id: `A${k + 1}`, kind: x.kind, title: readableTitle(x.title), exercises: texts.map((_, j) => ({ id: exerciseMark(k + 1, j + 1), points: split[k][j]?.points ?? null })) });
       blocks.push(`${heads[k]}\n${bodies.map((b, j) => `${marks[k][j]}${b}`).join("\n")}`);
@@ -183,7 +187,7 @@ async function gatherForBlueprint() {
       const bodies = fairSamples(solutions.map((x) => x.text), left - solHeads.reduce((n, h) => n + h.length + 3, 0));
       out += solutions.map((_, k) => `\n\n${solHeads[k]}\n${bodies[k]}`).join("");
     }
-    return { text: out.trim(), weights, prepared };
+    return { text: out.trim(), weights, prepared, keys };
   };
   const exams = await annales(16000);
   const finals = exams.text;
@@ -326,27 +330,170 @@ function storedKeys(raw: string | null | undefined): string[] {
   try { return raw ? (JSON.parse(raw) as unknown[]).map(String) : []; } catch { return []; }
 }
 
+/** Une notion de la préparation précédente que celle-ci ne rend plus sous le même libellé. */
+type PreviousNotion = { id: number; label: string; supports: string[]; evidence: string[]; worked: boolean };
+
+/** Ce que la préparation a fait des notions qu'elle ne rend plus : gardées (dont les incertaines), reprises sous un autre nom. */
+type Settled = { kept: CitedNotion[]; moved: Succession[]; uncertain: Succession[] };
+
+type MasteryCols = { score: number | string | null; attempts: number | string; last_score: number | string | null; last_done_at: string | null; due_at: string | null; ease: number | string; interval_days: number | string; last_exam_id: number | string | null };
+
 /**
- * Les notions que cette préparation ne rend plus (`stale`, citations de la passe précédente) : gardées quand leur
- * départ serait silencieux (vanishedNotions), supprimées sinon. Une notion gardée n'est pas tombée cette fois
- * (aucun exercice ne lui est rattaché) : poids plancher (ramené avec les autres par balanceStoredWeights), ses
- * supports encore là. `shown` : tous les supports montrés au modèle ; `cited` : les citations de cette passe.
- * Dans la transaction de l'appelant. Rend les notions gardées.
+ * La maîtrise d'une notion qui en reprend d'autres : tentatives additionnées, score moyen pondéré par les tentatives,
+ * échéance, facilité et dernier score de la plus récente. Deux copies identiques (une notion découpée puis réunie
+ * de nouveau) ne comptent qu'une fois : l'aller-retour entre deux découpages ne gonfle pas l'historique. Pur.
  */
-async function settleVanished(stale: { id: number; label: string; supports: string[] }[], labels: Iterable<string>, shown: ShownSupport[], cited: string[]): Promise<CitedNotion[]> {
-  const checked = checkedSupports(shown);
-  const kept = vanishedNotions(stale, labels, new Set(shown.map((s) => s.key)), uncoveredKeys(checked, cited));
-  for (const r of stale) {
-    const k = kept.find((x) => x.label === r.label);
-    if (k) {
-      await q.run(
-        `UPDATE topics SET exam_count = 0, exam_weight = ?, source = CASE WHEN source = 'final' THEN 'cours' ELSE source END, supports = ? WHERE id = ?`,
-        UNSEEN_WEIGHT_MIN, JSON.stringify(k.supports), r.id,
-      );
-    } else await q.run(`DELETE FROM topics WHERE id = ?`, r.id);
-  }
-  return kept;
+function mergedMastery(rows: MasteryCols[]): MasteryCols | null {
+  const seen = new Set<string>();
+  const distinct = rows.filter((r) => {
+    const key = JSON.stringify([Number(r.attempts), r.score == null ? null : Number(r.score), r.last_score == null ? null : Number(r.last_score), r.last_done_at]);
+    return seen.has(key) ? false : (seen.add(key), true);
+  });
+  if (!distinct.length) return null;
+  if (distinct.length === 1) return distinct[0];
+  const latest = [...distinct].sort((a, b) => String(b.last_done_at ?? "").localeCompare(String(a.last_done_at ?? "")))[0];
+  const attempts = distinct.reduce((n, r) => n + Number(r.attempts || 0), 0);
+  const scored = distinct.filter((r) => r.score != null);
+  const w = scored.reduce((n, r) => n + Math.max(1, Number(r.attempts || 0)), 0);
+  const score = scored.length ? Math.round((scored.reduce((n, r) => n + Number(r.score) * Math.max(1, Number(r.attempts || 0)), 0) / w) * 10) / 10 : null;
+  return { ...latest, attempts, score, last_exam_id: latest.last_exam_id ?? distinct.find((r) => r.last_exam_id != null)?.last_exam_id ?? null };
 }
+
+/** Vrai si la table a la colonne (une table absente n'en a aucune) : rien d'autre à lire dans une transaction Postgres. */
+const hasCol = async (table: string, col: string) => (await q.columns(table)).includes(col);
+
+/**
+ * L'historique de l'étudiant passe des notions reprises (`moves` : ancienne → nouvelles) aux nouvelles : maîtrise
+ * (statut, tentatives, score, échéance de révision), faiblesses et retours (par libellé), exercices d'annale
+ * rattachés et chapitre du plan ; puis l'ancienne disparaît. Une notion découpée donne son historique à chaque
+ * morceau ; les faiblesses, retours et exercices vont au morceau le plus proche. Dans la transaction de l'appelant.
+ */
+async function inheritHistory(moves: { from: { id: number; label: string }; to: { id: number; label: string }[] }[]): Promise<void> {
+  if (!moves.length) return;
+  const cols = `score, attempts, last_score, last_done_at, due_at, ease, interval_days, last_exam_id`;
+  const mastery = async (id: number) => q.get<MasteryCols>(`SELECT ${cols} FROM mastery WHERE topic_id = ?`, id);
+  const sources = new Map<number, MasteryCols[]>();
+  for (const m of moves) {
+    const row = await mastery(m.from.id);
+    if (row) for (const t of m.to) sources.set(t.id, [...(sources.get(t.id) ?? []), row]);
+  }
+  for (const [id, rows] of sources) {
+    const own = await mastery(id);
+    const r = mergedMastery(own ? [own, ...rows] : rows);
+    if (!r) continue;
+    await q.run(
+      `INSERT INTO mastery (topic_id, ${cols}) VALUES (?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(topic_id) DO UPDATE SET score=excluded.score, attempts=excluded.attempts, last_score=excluded.last_score,
+           last_done_at=excluded.last_done_at, due_at=excluded.due_at, ease=excluded.ease, interval_days=excluded.interval_days,
+           last_exam_id=excluded.last_exam_id`,
+      id, r.score, r.attempts, r.last_score, r.last_done_at, r.due_at, r.ease, r.interval_days, r.last_exam_id,
+    );
+  }
+  const weaknesses = await hasCol("weaknesses", "topic");
+  const feedback = await hasCol("feedback", "topic");
+  const exercises = await hasCol("exam_exercises", "topic_id");
+  const chapters = await hasCol("topics", "plan_chapter_id");
+  for (const { from, to } of moves) {
+    const main = to[0];
+    if (weaknesses) await q.run(`UPDATE weaknesses SET topic = ? WHERE lower(topic) = lower(?)`, main.label, from.label);
+    if (feedback) await q.run(`UPDATE feedback SET topic = ? WHERE lower(topic) = lower(?)`, main.label, from.label);
+    if (exercises) await q.run(`UPDATE exam_exercises SET topic_id = ? WHERE topic_id = ?`, main.id, from.id);
+    if (chapters) await q.run(`UPDATE topics SET plan_chapter_id = (SELECT o.plan_chapter_id FROM topics o WHERE o.id = ?) WHERE id = ? AND plan_chapter_id IS NULL`, from.id, main.id);
+    await q.run(`DELETE FROM mastery WHERE topic_id = ?`, from.id);
+    await q.run(`DELETE FROM topics WHERE id = ?`, from.id);
+  }
+}
+
+/**
+ * La preuve d'un exercice indexé : sa page dans l'épreuve (stable d'une indexation à l'autre, l'id ne l'est pas) ;
+ * "" sans page connue (toute l'épreuve ne serait qu'une preuve). Une page partagée par plusieurs notions ne prouve
+ * rien (`ambiguousPages`).
+ */
+const pageKey = (e: { exam_title: string | null; exam_page: number | string | null }) => (e.exam_page == null || e.exam_page === "" ? "" : `page:${e.exam_title ?? ""}#${e.exam_page}`);
+
+/** Les pages qui portent des exercices de plusieurs notions (`owners` : notion → ses pages). */
+function ambiguousPages(owners: Iterable<Iterable<string>>): Set<string> {
+  const seen = new Map<string, number>();
+  for (const keys of owners) for (const k of new Set(keys)) seen.set(k, (seen.get(k) ?? 0) + 1);
+  return new Set([...seen].filter(([k, n]) => k.startsWith("page:") && n > 1).map(([k]) => k));
+}
+
+type FreshNotion = { id: number; label: string; keys: string[]; anchored: boolean };
+type Remaining = { p: PreviousNotion; s: Succession };
+
+/**
+ * Les notions de la préparation précédente que celle-ci ne rend plus sous le même libellé (`previous`), face aux
+ * notions qu'elle vient d'écrire (`fresh`, ids en base, `anchored` : libellé déjà là avant) : celles que leurs
+ * PREUVES rattachent sûrement à des nouvelles (`successions` : renommée, découpée, réunie) leur passent leur
+ * historique et disparaissent. `live` : les preuves de ce corpus (un support retiré, une annale retirée ne
+ * prouvent plus rien). `grouped` : ancienne → nouvelle que le modèle a dit la même dans cette passe (chemin index :
+ * le libellé brut de l'ancienne est un membre du type nouveau). Rend les reprises et les autres, avec leur rapprochement (incertain ou aucun). Dans la
+ * transaction de l'appelant.
+ */
+async function takeOver(previous: PreviousNotion[], fresh: FreshNotion[], live: (k: string) => boolean, grouped: Map<string, string> = new Map()): Promise<{ moved: Succession[]; rest: Remaining[] }> {
+  const succ = successions(previous.map((p) => ({ label: p.label, keys: p.evidence.filter(live) })), fresh)
+    .map((s) => (grouped.has(s.label) ? { label: s.label, to: [grouped.get(s.label)!], sure: true } : s));
+  const byLabel = new Map(fresh.map((f) => [f.label, f]));
+  const moves: { from: PreviousNotion; to: { id: number; label: string }[] }[] = [];
+  const moved: Succession[] = [];
+  const rest: Remaining[] = [];
+  previous.forEach((p, k) => {
+    const s = succ[k];
+    const to = s.to.map((l) => byLabel.get(l)).filter((f): f is FreshNotion => !!f);
+    if (s.sure && to.length) {
+      moves.push({ from: p, to });
+      moved.push(s);
+    } else rest.push({ p, s });
+  });
+  await inheritHistory(moves);
+  return { moved, rest };
+}
+
+/** Une notion précédente gardée : jamais tombée cette fois, poids plancher, ses supports et preuves encore là. */
+async function keepFloor(p: PreviousNotion, live: (k: string) => boolean): Promise<CitedNotion> {
+  const supports = [...new Set(p.supports)].filter(live);
+  const evidence = [...supports, ...[...new Set(p.evidence)].filter((k) => isExamEvidence(k) && live(k))];
+  await q.run(
+    `UPDATE topics SET exam_count = 0, exam_weight = ?, source = CASE WHEN source = 'final' THEN 'cours' ELSE source END, supports = ? WHERE id = ?`,
+    UNSEEN_WEIGHT_MIN, evidence.length ? JSON.stringify(evidence) : null, p.id,
+  );
+  return { label: p.label, supports };
+}
+
+async function dropNotion(id: number): Promise<void> {
+  await q.run(`DELETE FROM mastery WHERE topic_id = ?`, id);
+  await q.run(`DELETE FROM topics WHERE id = ?`, id);
+}
+
+/**
+ * Les notions précédentes qu'aucune nouvelle ne reprend sûrement (`rest` de takeOver) :
+ *  - un de leurs supports est signalé sans notion (`cited` : citations de cette passe) : le thème est dit, elle
+ *    part, sauf si l'étudiant l'a travaillée ;
+ *  - rapprochement incertain, départ silencieux (`vanishedNotions`, #172 : supports toujours montrés, rien de
+ *    signalé) ou travaillée : gardée (keepFloor), et l'étape le dit ;
+ *  - sinon elle part.
+ * `shown` : tous les supports montrés. Dans la transaction de l'appelant.
+ */
+async function settleRest(rest: Remaining[], freshLabels: string[], shown: ShownSupport[], cited: string[], live: (k: string) => boolean): Promise<{ kept: CitedNotion[]; uncertain: Succession[] }> {
+  const shownKeys = new Set(shown.map((s) => s.key));
+  const signaled = uncoveredKeys(checkedSupports(shown), cited);
+  const silent = new Set(vanishedNotions(rest.map(({ p }) => ({ label: p.label, supports: p.supports })), freshLabels, shownKeys, signaled).map((x) => x.label));
+  const kept: CitedNotion[] = [];
+  const uncertain: Succession[] = [];
+  for (const { p, s } of rest) {
+    const quiet = !signaledBy(p.supports.filter((k) => shownKeys.has(k)), signaled);
+    if (!(p.worked || (quiet && (s.to.length > 0 || silent.has(p.label))))) {
+      await dropNotion(p.id);
+      continue;
+    }
+    if (s.to.length) uncertain.push(s);
+    kept.push(await keepFloor(p, live));
+  }
+  return { kept, uncertain };
+}
+
+/** Ce que l'étape de la préparation dit des notions précédentes : reprises, gardées, rapprochements incertains. */
+const settledNote = (s: Settled) => `${successionNote(s.moved)}${keptNote(s.kept.map((k) => k.label))}${uncertainNote(s.uncertain)}`;
 
 /**
  * Classe chaque exercice des vrais finals en un TYPE/MÉTHODE et en compte la fréquence → un
@@ -449,6 +596,10 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
 
   step("Enregistrement de la taxonomie…", 80);
   const supportKeys = cleaned.map((t) => citedKeys(t.supports, corpus.shown));
+  // Preuves d'annale de chaque notion (exercices rattachés), rangées avec ses supports : la préparation suivante
+  // rapproche sur elles une notion renommée ou redécoupée (takeOver).
+  const annaleKeys = cleaned.map((t) => [...new Set((Array.isArray(t.exercises) ? t.exercises : []).flatMap((x) => [...String(x ?? "").matchAll(/\bA\d+-E\d+\b/g)].map((m) => corpus.annales.keys.get(m[0])).filter((k): k is string => !!k)))]);
+  const evidence = cleaned.map((_, k) => [...supportKeys[k], ...annaleKeys[k]]);
   // Sans poids calculé, ceux du modèle ramenés à 100 ; une notion qu'il dit à 0 garde un petit poids.
   const modelWeights = balanceWeights(cleaned.map((t) => ({ unseen: Number(t.exam_weight) || 0 })));
   // Poids CALCULÉS quand le modèle a rattaché des exercices d'annale (barème, part par épreuve,
@@ -477,16 +628,19 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
        source=excluded.source, description=excluded.description, supports=excluded.supports`;
   const knownArche = new Set(p.archetypes.map((a) => a.id));
   const labels = new Set(cleaned.map((t) => t.label.trim().slice(0, 160)));
-  let kept: CitedNotion[] = [];
+  let settled: Settled = { kept: [], moved: [], uncertain: [] };
   await q.tx(async () => {
-    // L'analyse REFAIT la carte : une notion qu'elle ne rend plus (préparation précédente, source
-    // reclassée depuis, index d'une grille d'évaluation) disparaît, sauf si l'étudiant l'a travaillée,
-    // ou si ses supports sont toujours là sans qu'une notion nouvelle la reprenne (vanishedNotions) :
-    // gardée, et l'étape le dit.
-    const stale = (await q.all<{ id: number; label: string; supports: string | null }>(
-      `SELECT t.id, t.label, t.supports FROM topics t WHERE NOT EXISTS (SELECT 1 FROM mastery m WHERE m.topic_id = t.id AND m.attempts > 0)`,
-    )).filter((r) => !labels.has(r.label));
-    kept = await settleVanished(stale.map((r) => ({ id: r.id, label: r.label, supports: storedKeys(r.supports) })), labels, corpus.shown, supportKeys.flat());
+    // L'analyse REFAIT la carte : une notion qu'elle ne rend plus sous le même libellé (préparation précédente,
+    // source reclassée depuis, index d'une grille d'évaluation) est reprise par ses preuves, gardée, ou part
+    // (takeOver, settleRest) ; l'étape le dit.
+    const existing = await q.all<{ id: number; label: string; supports: string | null; worked: number | string }>(
+      `SELECT t.id AS id, t.label AS label, t.supports AS supports, CASE WHEN EXISTS (SELECT 1 FROM mastery m WHERE m.topic_id = t.id AND m.attempts > 0) THEN 1 ELSE 0 END AS worked FROM topics t ORDER BY t.id`,
+    );
+    const before = new Set(existing.map((r) => r.label));
+    const stale = existing.filter((r) => !labels.has(r.label)).map((r) => {
+      const keys = storedKeys(r.supports);
+      return { id: Number(r.id), label: r.label, supports: keys.filter((k) => !isExamEvidence(k)), evidence: keys, worked: Number(r.worked) > 0 };
+    });
     for (const [k, t] of cleaned.entries()) {
       const w = computed?.weights[k];
       await q.run(
@@ -501,17 +655,26 @@ export async function analyzeBlueprint(opts: { onStep?: (m: string, p: number) =
         w ? w.count : Math.max(0, Math.round(Number(t.exam_count) || 0)),
         topicSource(t.source, w).slice(0, 20),
         (t.description ?? "").slice(0, 400) || null,
-        supportKeys[k].length ? JSON.stringify(supportKeys[k]) : null,
+        evidence[k].length ? JSON.stringify(evidence[k]) : null,
       );
     }
+    const ids = new Map((await q.all<{ id: number; label: string }>(`SELECT id AS id, label AS label FROM topics`)).map((r) => [r.label, Number(r.id)]));
+    const fresh = cleaned.map((t, k) => {
+      const label = t.label.trim().slice(0, 160);
+      return { id: ids.get(label)!, label, keys: evidence[k], anchored: before.has(label) };
+    });
+    const shownKeys = new Set(corpus.shown.map((x) => x.key));
+    const current = new Set(corpus.annales.keys.values());
+    const live = (k: string) => shownKeys.has(k) || current.has(k);
+    const { moved, rest } = await takeOver(stale, fresh, live);
+    settled = { moved, ...(await settleRest(rest, fresh.map((f) => f.label), corpus.shown, supportKeys.flat(), live)) };
     // Les supports montrés cette fois : le contrôle de couverture les compare aux citations.
     await q.exec(`DELETE FROM program_supports`);
     for (const [k, s] of checkedSupports(corpus.shown).entries()) await q.run(`INSERT INTO program_supports (ref, kind, title, seq) VALUES (?,?,?,?)`, s.key, s.kind, s.title, k);
   });
-  if (kept.length) {
-    await balanceStoredWeights();
-    step(`Programme${keptNote(kept.map((k) => k.label))}`, 90);
-  }
+  const { kept } = settled;
+  if (kept.length) await balanceStoredWeights();
+  if (kept.length || settled.moved.length) step(`Programme${settledNote(settled)}`, 90);
   const overview = await programOverview();
   if (overview.uncovered.length) step(`Programme${uncoveredNote(overview.uncovered)}`, 95);
   step("Taxonomie prête ✓", 100);
@@ -751,13 +914,13 @@ export type AggregateResult = {
  * `clusters` impose un regroupement déjà calculé (aucun appel modèle, programme non lu) ; `dryRun`
  * calcule la partition sans rien écrire, ni table ni ligne.
  */
-export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: number) => void; clusters?: TopicCluster[]; dryRun?: boolean } = {}): Promise<AggregateResult> {
+export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: number) => void; clusters?: TopicCluster[]; dryRun?: boolean; previousPages?: Map<number, string[]> } = {}): Promise<AggregateResult> {
   if (!opts.dryRun) {
     await ensureProgramSchema();
     await ensureIndexSchema();
   }
   const step = opts.onStep ?? (() => {});
-  const exos = await q.all<{ id: number; topic: string; method: string | null; exo_type: string | null; trap: string | null; archetype: string | null; exam_title: string | null; exam_year: number | null; points: number | null }>(`SELECT id, topic, method, exo_type, trap, archetype, exam_title, exam_year, points FROM exam_exercises ORDER BY id`);
+  const exos = await q.all<{ id: number; topic: string; method: string | null; exo_type: string | null; trap: string | null; archetype: string | null; exam_title: string | null; exam_year: number | null; exam_page: number | string | null; points: number | null }>(`SELECT id, topic, method, exo_type, trap, archetype, exam_title, exam_year, exam_page, points FROM exam_exercises ORDER BY id`);
   if (!exos.length) throw new Error("Index vide : lance d'abord l'indexation exo-par-exo des finals.");
 
   // labels bruts distincts + comptes
@@ -801,15 +964,21 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
      VALUES (?,?,?,?,0,0,?,?,?)
      ON CONFLICT(label) DO UPDATE SET method=excluded.method, category=excluded.category, archetype=excluded.archetype,
        exam_weight=0, exam_count=0, source=excluded.source, description=excluded.description, supports=excluded.supports`;
-  let kept: CitedNotion[] = [];
+  let settled: Settled = { kept: [], moved: [], uncertain: [] };
   await q.tx(async () => {
-    // Citations de la passe précédente, lues avant d'être effacées : une notion qui disparaît se juge sur elles.
-    const before = new Map((await q.all<{ id: number; supports: string | null }>(`SELECT id, supports FROM topics`)).map((r) => [r.id, storedKeys(r.supports)]));
-    // table rase des types DÉRIVÉS DE L'INDEX (source='final') qui ne sont plus dans la partition
-    // (évite les types périmés d'un run précédent). Les types séries/cours sont préservés ;
-    // la maîtrise des types supprimés cascade (sur cold-start il n'y en a pas).
-    for (const r of await q.all<{ label: string }>(`SELECT label FROM topics WHERE source='final'`))
-      if (!newLabels.has(r.label)) await q.run(`DELETE FROM topics WHERE label = ?`, r.label);
+    // Citations et pages d'annale de la passe précédente, lues avant d'être effacées : une notion qui ne revient pas
+    // sous le même libellé se juge sur elles (takeOver). Pages : celles des exercices rattachés avant la
+    // réindexation (`previousPages`), et celles des épreuves gardées telles quelles.
+    const existing = await q.all<{ id: number; label: string; supports: string | null; source: string | null; worked: number | string }>(
+      `SELECT t.id AS id, t.label AS label, t.supports AS supports, t.source AS source, CASE WHEN EXISTS (SELECT 1 FROM mastery m WHERE m.topic_id = t.id AND m.attempts > 0) THEN 1 ELSE 0 END AS worked FROM topics t ORDER BY t.id`,
+    );
+    const pagesBefore = new Map<number, Set<string>>();
+    for (const [id, keys] of opts.previousPages ?? []) pagesBefore.set(id, new Set(keys));
+    for (const r of await q.all<{ topic_id: number; exam_title: string | null; exam_page: number | string | null }>(`SELECT topic_id AS topic_id, exam_title AS exam_title, exam_page AS exam_page FROM exam_exercises WHERE topic_id IS NOT NULL`)) {
+      const id = Number(r.topic_id);
+      if (pageKey(r)) pagesBefore.set(id, (pagesBefore.get(id) ?? new Set()).add(pageKey(r)));
+    }
+    const before = new Set(existing.map((r) => r.label));
     for (const a of aggs) {
       await q.run(
         upSql,
@@ -827,16 +996,6 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
       const keys = cover.supportsOf.get(a) ?? [];
       if (keys.length) await q.run(`UPDATE topics SET supports = ? WHERE label = ?`, JSON.stringify(keys), a.label);
     }
-    if (cover.cited) {
-      // Le regroupement a refait le programme : une notion jamais tombée qu'il ne rend plus (passe
-      // précédente) disparaît, sauf si l'étudiant l'a travaillée, ou si ses supports sont toujours là sans
-      // qu'une notion de ce regroupement la reprenne (même règle que l'analyse résumée) : gardée.
-      const stale = (await q.all<{ id: number; label: string }>(
-        `SELECT t.id, t.label FROM topics t WHERE t.exam_count = 0 AND NOT EXISTS (SELECT 1 FROM mastery m WHERE m.topic_id = t.id AND m.attempts > 0)`,
-      )).filter((r) => !programmeLabels.has(r.label) && !newLabels.has(r.label));
-      const cited = [...[...cover.supportsOf.values()].flat(), ...cover.programme.flatMap((c) => c.keys)];
-      kept = await settleVanished(stale.map((r) => ({ id: r.id, label: r.label, supports: before.get(r.id) ?? [] })), [...newLabels, ...programmeLabels], program!.shown, cited);
-    }
     for (const c of cover.programme) {
       const keys = c.keys;
       await q.run(
@@ -848,17 +1007,64 @@ export async function aggregateTopicsFromIndex(opts: { onStep?: (m: string, p: n
         JSON.stringify(keys),
       );
     }
+    const ids = new Map((await q.all<{ id: number; label: string }>(`SELECT id AS id, label AS label FROM topics`)).map((r) => [r.label, Number(r.id)]));
+    const pagesOf = new Map(aggs.map((a) => [a, exos.filter((e) => a.rawLabels.has(e.topic)).map(pageKey).filter(Boolean)]));
+    // Une page qui porte les exercices de plusieurs notions (avant ou maintenant) ne dit pas laquelle est laquelle.
+    const ambiguous = new Set([...ambiguousPages(pagesOf.values()), ...ambiguousPages(pagesBefore.values())]);
+    const shown = program?.shown ?? [];
+    const shownKeys = new Set(shown.map((x) => x.key));
+    const pages = new Set(exos.map(pageKey).filter(Boolean));
+    const live = (k: string) => shownKeys.has(k) || (pages.has(k) && !ambiguous.has(k));
+    const fresh: FreshNotion[] = [
+      ...aggs.map((a) => ({ id: ids.get(a.label)!, label: a.label, anchored: before.has(a.label),
+        keys: [...new Set([...pagesOf.get(a)!.filter(live), ...(cover.supportsOf.get(a) ?? [])])] })),
+      ...cover.programme.map((c) => ({ id: ids.get(c.label)!, label: c.label, anchored: before.has(c.label), keys: c.keys })),
+    ].filter((f) => f.id != null);
+    const stale: (PreviousNotion & { index: boolean })[] = existing.filter((r) => !newLabels.has(r.label) && !programmeLabels.has(r.label)).map((r) => {
+      const supports = storedKeys(r.supports).filter((k) => !isExamEvidence(k));
+      return { id: Number(r.id), label: r.label, supports, evidence: [...supports, ...(pagesBefore.get(Number(r.id)) ?? [])], worked: Number(r.worked) > 0, index: r.source === "final" };
+    });
+    // Un ancien type dont le libellé est un libellé brut que ce regroupement range sous un type nouveau : le modèle
+    // a dit lui-même que c'est le même (repli par libellé d'une passe, regroupé à la suivante).
+    const grouped = new Map<string, string>();
+    for (const r of stale) {
+      const a = aggs.find((x) => x.rawLabels.has(r.label));
+      if (a) grouped.set(r.label, a.label);
+    }
+    const { moved, rest } = await takeOver(stale, fresh, live, grouped);
+    const kept: CitedNotion[] = [];
+    const programmeRest: Remaining[] = [];
+    let uncertain: Succession[] = [];
+    for (const x of rest) {
+      // Un type de l'index (source='final') qui ne revient pas part, sauf si l'étudiant l'a travaillé, ou si une
+      // nouvelle notion lui ressemble sans certitude : gardé, et l'étape le dit.
+      if ((x.p as PreviousNotion & { index: boolean }).index) {
+        if (x.s.to.length) uncertain.push(x.s);
+        if (x.p.worked || x.s.to.length) kept.push(await keepFloor(x.p, live));
+        else await dropNotion(x.p.id);
+      } else programmeRest.push(x);
+    }
+    if (cover.cited) {
+      // Le regroupement a refait le programme : une notion jamais tombée qu'il ne rend plus (passe précédente)
+      // suit la même règle que l'analyse résumée (settleRest). Sinon, les types séries/cours sont préservés.
+      const cited = [...[...cover.supportsOf.values()].flat(), ...cover.programme.flatMap((c) => c.keys)];
+      const r = await settleRest(programmeRest, [...newLabels, ...programmeLabels], shown, cited, live);
+      kept.push(...r.kept);
+      uncertain = [...uncertain, ...r.uncertain];
+    }
+    settled = { kept, moved, uncertain };
     // Les supports montrés cette fois : le contrôle de couverture les compare aux citations.
     await q.exec(`DELETE FROM program_supports`);
     if (cover.cited) for (const [k, sup] of checkedSupports(program!.shown).entries()) await q.run(`INSERT INTO program_supports (ref, kind, title, seq) VALUES (?,?,?,?)`, sup.key, sup.kind, sup.title, k);
   });
+  const { kept } = settled;
   // dé-doublonnage « à la source » : retire les notions EMPILÉES (analyses passées, FR/EN,
   // séries/cours SANS exos) qui font DOUBLON d'une notion réellement tombée. Zéro perte de signal :
   // on ne touche qu'aux notions jamais tombées (exam_count=0) subsumées par une notion tombée. Les
   // thèmes du programme rendus par ce regroupement restent : le modèle les a distingués dans le même appel.
   const removed = await dedupeStackedTopics(new Set([...programmeLabels, ...kept.map((k) => k.label)]));
   await balanceStoredWeights();
-  if (kept.length) step(`Programme${keptNote(kept.map((k) => k.label))}`, 99);
+  if (kept.length || settled.moved.length) step(`Programme${settledNote(settled)}`, 99);
   step(`Partition : ${aggs.length} types sur ${exos.length} exos indexés${cover.programme.length ? `, ${cover.programme.length} thème(s) du programme jamais tombé(s)` : ""}${removed ? ` (+${removed} doublons empilés retirés)` : ""} ✓`, 100);
   return { count: aggs.length + cover.programme.length + kept.length - removed, exercises: exos.length, clustered, types: aggs, programme: cover.programme.map((c) => c.label), kept: kept.map((k) => k.label) };
 }
@@ -922,8 +1128,9 @@ export async function dedupeStackedTopics(keep: Set<string> = new Set()): Promis
   let removed = 0;
   for (const r of rows) {
     if ((r.exam_count ?? 0) > 0 || keep.has(r.label)) continue; // jamais toucher une notion tombée
-    const dup = fallen.some((f) => f.id !== r.id && labelOverlap(r.label, f.label) >= 0.5);
-    if (dup) { await q.run(`DELETE FROM topics WHERE id = ?`, r.id); removed++; }
+    const dup = fallen.find((f) => f.id !== r.id && labelOverlap(r.label, f.label) >= 0.5);
+    // L'historique de l'étudiant passe à la notion tombée qu'elle doublonne (inheritHistory), puis elle part.
+    if (dup) { await q.tx(() => inheritHistory([{ from: r, to: [dup] }])); removed++; }
   }
   return removed;
 }
@@ -937,6 +1144,14 @@ export type PreparationResult = { exams: number; exercises: number; types: numbe
 
 export async function rebuildBlueprintFromIndex(opts: { onStep?: (m: string, p: number) => void } = {}): Promise<PreparationResult> {
   const step = opts.onStep ?? (() => {});
+  // Les pages d'annale des notions avant la réindexation (qui réécrit l'index) : une notion renommée par le
+  // regroupement se rapproche de la nouvelle sur elles (aggregateTopicsFromIndex, takeOver).
+  const previousPages = new Map<number, string[]>();
+  try {
+    await ensureIndexSchema();
+    for (const r of await q.all<{ topic_id: number; exam_title: string | null; exam_page: number | string | null }>(`SELECT topic_id AS topic_id, exam_title AS exam_title, exam_page AS exam_page FROM exam_exercises WHERE topic_id IS NOT NULL`))
+      if (pageKey(r)) previousPages.set(Number(r.topic_id), [...(previousPages.get(Number(r.topic_id)) ?? []), pageKey(r)]);
+  } catch (e) { console.error("[program] index précédent illisible :", (e as Error).message); }
   const idx = await indexExamExercises({ onStep: (s, p) => step(s, Math.round(p * 0.65)) });
   let types: number;
   let signals: PreparationSignals;
@@ -947,7 +1162,7 @@ export async function rebuildBlueprintFromIndex(opts: { onStep?: (m: string, p: 
     signals = { kept: r.kept, unsplit: r.unsplit, uncited: r.uncited };
   } else {
     // Programme (séries, plan) lu dans le même appel de regroupement : citations et thèmes jamais tombés.
-    const agg = await aggregateTopicsFromIndex({ onStep: (s, p) => step(s, 65 + Math.round(p * 0.09)) });
+    const agg = await aggregateTopicsFromIndex({ onStep: (s, p) => step(s, 65 + Math.round(p * 0.09)), previousPages });
     types = agg.count;
     // Chemin index : chaque exercice indexé a un type (aucun « sans notion »), une épreuve se lit en images.
     signals = { kept: agg.kept, unsplit: [], uncited: [] };
@@ -1190,7 +1405,8 @@ async function uncoveredThemes(topics: { id: number; chapterId?: number | null }
     await q.ensureColumns("topics", ["supports"]);
     shown = await q.all<{ ref: string; kind: string; title: string }>(`SELECT ref AS ref, kind AS kind, title AS title FROM program_supports ORDER BY seq`);
     for (const r of await q.all<{ supports: string | null }>(`SELECT supports AS supports FROM topics WHERE supports IS NOT NULL`)) {
-      try { cited.push(...(JSON.parse(r.supports ?? "[]") as unknown[]).map(String)); } catch { /* colonne illisible : ignorée */ }
+      // Les preuves d'annale rangées avec les supports (keepFloor) ne sont pas des citations du programme.
+      try { cited.push(...(JSON.parse(r.supports ?? "[]") as unknown[]).map(String).filter((k) => !isExamEvidence(k))); } catch { /* colonne illisible : ignorée */ }
     }
   } catch (e) {
     console.error("[program] couverture du programme illisible :", (e as Error).message);

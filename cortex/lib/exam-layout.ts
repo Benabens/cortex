@@ -108,7 +108,13 @@ export async function examLayout(): Promise<ExamLayout> {
   const epfl = examTemplate(getCourse(id)) === "epfl";
   const surveyed = (await readStoredProfile())?.layout;
   if (surveyed && (!epfl || surveyed.model)) return annaleLayout(surveyed, examLanguage(id));
-  return epfl ? EPFL_LAYOUT : NEUTRAL_LAYOUT;
+  return defaultLayout();
+}
+
+/** Le gabarit du cours courant sans annale : celui de l'EPFL pour un cours de l'EPFL, neutre sinon. */
+export function defaultLayout(): ExamLayout {
+  const id = currentCourse();
+  return id === DEFAULT_COURSE || examTemplate(getCourse(id)) === "epfl" ? EPFL_LAYOUT : NEUTRAL_LAYOUT;
 }
 
 /** Langue des libellés de l'examen (celle de courseWords : l'anglais quand elle n'est pas reconnue). */

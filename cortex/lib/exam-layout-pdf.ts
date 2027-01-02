@@ -59,7 +59,8 @@ function mockMention(h: Slots, w: CoverWords): Partial<Record<"L" | "C" | "R", s
 /** Espace de réponse (`\rulelines{n}` du préambule) : lignes, cadre, blanc de même hauteur, ou rien. */
 function answerSpaceTex(layout: ExamLayout): string[] {
   // Rien à remplir, mais la fin du paragraphe : le texte qui suit (énoncé intercalé) ne se colle pas à la sous-question.
-  if (layout.answerSpace === "none") return [String.raw`\renewcommand{\rulelines}[1]{\par\smallskip}`, String.raw`\renewcommand{\ansspace}[1]{\par\smallskip}`];
+  // Tous les espaces de réponse du préambule : lignes, « Réponses » suivi d'un blanc, blanc seul.
+  if (layout.answerSpace === "none") return [String.raw`\renewcommand{\rulelines}[1]{\par\smallskip}`, String.raw`\renewcommand{\ansspace}[1]{\par\smallskip}`, String.raw`\renewcommand{\ansplain}[1]{\par\smallskip}`];
   if (layout.answerSpace === "box") return [String.raw`\renewcommand{\rulelines}[1]{\par\smallskip\noindent\fbox{\parbox[t][\dimexpr 6.7mm*#1\relax]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{\mbox{}}}\par\smallskip}`];
   if (layout.answerSpace === "blank") return [String.raw`\renewcommand{\rulelines}[1]{\par\vspace{\dimexpr 6.7mm*#1\relax}}`];
   return [];
@@ -110,7 +111,13 @@ export function layoutChrome(layout: ExamLayout, c: CourseConfig, w: CoverWords)
  * Une figure à droite (lib/exam-layout-body) ramenée à la largeur de sa colonne, jamais agrandie. Elle
  * arrive dans un `lrbox`, pas en argument : les `&` d'une matrice TikZ y gardent leur sens.
  */
-const FIT_MACRO = String.raw`\newsavebox{\cortexfigbox}\newcommand{\cortexfit}{\ifdim\wd\cortexfigbox>\linewidth\resizebox{\linewidth}{!}{\usebox{\cortexfigbox}}\else\usebox{\cortexfigbox}\fi}`;
+const FIT_MACRO = [
+  String.raw`\newsavebox{\cortexfigbox}\newcommand{\cortexfit}{\ifdim\wd\cortexfigbox>\linewidth\resizebox{\linewidth}{!}{\usebox{\cortexfigbox}}\else\usebox{\cortexfigbox}\fi}`,
+  // Largeurs du texte et de la figure, côte à côte. Une figure qu'il faudrait réduire sous 65 % pour tenir à
+  // droite (ses étiquettes deviennent illisibles, PHYS-114, 01/01/2027) passe sous le texte, à pleine largeur.
+  String.raw`\newlength{\cortextextw}\newlength{\cortexfigw}\newcommand{\cortexgap}{\hfill}`,
+  String.raw`\newcommand{\cortexcols}{\ifdim0.36\linewidth<0.65\wd\cortexfigbox\setlength{\cortextextw}{\linewidth}\setlength{\cortexfigw}{\linewidth}\renewcommand{\cortexgap}{\par\medskip\noindent}\else\setlength{\cortextextw}{0.6\linewidth}\setlength{\cortexfigw}{0.36\linewidth}\renewcommand{\cortexgap}{\hfill}\fi}`,
+].join("\n");
 
 /**
  * Titre d'exercice (`\examq{n}{concept}{points}`). Défaut : nouvelle page, « Question n -- concept

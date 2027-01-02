@@ -243,3 +243,31 @@ export async function assertNoFalsePositive(course: string): Promise<void> {
   assert.deepEqual(res.uncovered, [], `aucun faux positif : ${JSON.stringify(res.uncovered)}`);
   assert.deepEqual(plan.uncovered_themes, []);
 }
+
+/**
+ * Chemin index, thèmes dédoublés (01/01/2027) : une préparation en français, l'étudiant travaille deux notions, puis
+ * une préparation où le regroupement rend toutes les notions en anglais (mêmes exercices, mêmes séries, autres noms).
+ * Aucune notion française gardée à côté de l'anglaise, l'historique suit, les poids font 100.
+ */
+export async function assertIndexRenameFollowed(course: string): Promise<void> {
+  const first = await prepare(course, "complete");
+  const { runWithCourse } = await import("../../db/client");
+  const { q } = await import("../../db/q");
+  const { recordScore } = await import("../../lib/program");
+  await runWithCourse(course, async () => {
+    for (const [t, score] of [[THEMES[0], 8], [THEMES[4], 3]] as const) {
+      const row = await q.get<{ id: number }>(`SELECT id FROM topics WHERE label = ?`, t.fr);
+      assert.ok(row, `notion « ${t.fr} »`);
+      await recordScore(Number(row.id), score);
+    }
+  });
+  const second = await prepare(course, "english");
+  assert.equal(second.topics.length, first.topics.length, `autant de notions qu'avant : ${JSON.stringify(second.topics.map((t) => t.label))}`);
+  assert.ok(!second.topics.some((t) => [...THEMES, PDE].some((x) => x.fr === t.label)), `aucune notion française gardée en double : ${JSON.stringify(second.topics.map((t) => t.label))}`);
+  assert.deepEqual(second.res.kept, []);
+  const attempts = async (label: string) => Number((await runWithCourse(course, () => q.get<{ n: number | string }>(`SELECT m.attempts AS n FROM mastery m JOIN topics t ON t.id = m.topic_id WHERE t.label = ?`, label)))?.n ?? 0);
+  assert.equal(await attempts(THEMES[0].en), 1, "l'historique passe à la notion renommée");
+  assert.equal(await attempts(THEMES[4].en), 1);
+  const sum = second.topics.reduce((s, t) => s + Number(t.exam_weight), 0);
+  assert.ok(Math.abs(sum - 100) < 1, `les poids font 100 (${sum})`);
+}

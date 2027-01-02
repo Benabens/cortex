@@ -77,7 +77,10 @@ test("S-4 : une réparation sans danger passe toujours (le \\og sans babel est r
   const fake = fakeCompiler("fake-tectonic-s4-ok", { untrusted: true, line: 3 });
   await compileExamPdf("s4-ok").catch(() => null); // sans vrai moteur derrière, l'échec final est attendu
   assert.ok(compileCalls(fake.argsLog).length >= 2, "la réparation a été tentée puis recompilée");
-  assert.match(fs.readFileSync(abs, "utf8"), /« bonjour »/);
+  // « tapé sous T1 sort en ń : la réparation écrit les guillemets par leur macro.
+  const repaired = fs.readFileSync(abs, "utf8");
+  assert.match(repaired, /\\guillemotleft\{\}~bonjour~\\guillemotright\{\}/);
+  assert.doesNotMatch(repaired, /\\og\b|\\fg\b|[«»]/);
 });
 
 test("S-5 : tectonic sans --untrusted n'est jamais lancé sur le source", async () => {

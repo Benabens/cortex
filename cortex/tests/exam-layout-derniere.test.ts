@@ -152,7 +152,7 @@ test("cours de l'EPFL : l'énoncé final 2025 donne la mise en page, pas le corr
   assert.match(e, /\\renewcommand\{\\rulelines\}\[1\]\{\\par\\smallskip\}/);
   assert.doesNotMatch(e, /\\cortexkeytrue\\fi/, "l'énoncé ne montre pas les points des sous-questions");
   // Figure à droite, sans légende sauf quand l'exercice y renvoie (« voir Figure 1 »).
-  assert.match(e, /\\begin\{minipage\}\[t\]\{0\.6\\linewidth\}\\vspace\{0pt\}Un chariot/);
+  assert.match(e, /\\begin\{minipage\}\[t\]\{\\cortextextw\}\\vspace\{0pt\}Un chariot/);
   assert.match(e, /\\figcaption\{Figure 1\}/);
   assert.doesNotMatch(e, /la roue et la masse suspendue/, "légende sans renvoi : retirée");
   assert.match(e, /\\textbf\{Indications~:\}/);

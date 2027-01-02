@@ -22,7 +22,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { FAKE_CLAUDE_ENV, assertForgottenReported, assertIndexPath, assertNoFalsePositive, assertProgrammeNotion, createIndexedCourse, startFakeClaude } from "./helpers/programme-index";
+import { FAKE_CLAUDE_ENV, assertForgottenReported, assertIndexPath, assertIndexRenameFollowed, assertNoFalsePositive, assertProgrammeNotion, createIndexedCourse, startFakeClaude } from "./helpers/programme-index";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cortex-programme-index-"));
 process.env.CORTEX_DATA_DIR = tmp;
@@ -52,6 +52,10 @@ test("chemin index : le modèle oublie le thème de la dernière série → la s
 
 test("chemin index : le thème de la dernière série devient une notion jamais tombée, poids faible mais non nul, rien n'est signalé", async () => {
   await assertProgrammeNotion(await createIndexedCourse());
+});
+
+test("chemin index, thèmes dédoublés : toutes les notions renommées d'une préparation à l'autre → aucune gardée en double, historique repris, poids à 100", async () => {
+  await assertIndexRenameFollowed(await createIndexedCourse());
 });
 
 test("chemin index, cours en français et notions en anglais : une série couverte par une notion au libellé différent n'est pas signalée", async () => {

@@ -67,8 +67,154 @@ export function subquestionMap(statement: string, n: number): Map<string, string
   return [...map].every(([from, to]) => from === to) ? new Map() : map;
 }
 
+/**
+ * ZONES INTOUCHABLES d'un texte (PHYS-114, 01/01/2027) : un renvoi n'y est jamais réécrit. « (1.1) »
+ * d'un `\draw … circle (1.1);` devenait « circle (a) » (« Unknown function a », PDF perdu), et avant
+ * #217 « circle (3.1) » quand l'exercice passait de la place 1 à la 3 : une figure fausse, sans erreur.
+ *  - "hard" : dessin (tikzpicture, circuitikz, pgfpicture, `\tikz …;`), formule ($…$, $$…$$, \[…\],
+ *    \(…\), equation/align/gather…), code ou verbatim (verbatim, lstlisting, minted… et `\verb`),
+ *    options `[…]` d'une commande ou d'un environnement ;
+ *  - "node" : le texte d'un nœud TikZ (`node … {…}`), où seul un renvoi derrière un mot de renvoi
+ *    (« question 1.1 ») est réécrit ; ses formules restent "hard".
+ */
+type Span = { from: number; to: number; kind: "hard" | "node" | "in-node" };
+
+const DRAW_ENVS = ["tikzpicture", "circuitikz", "pgfpicture"];
+const MATH_ENVS = ["equation", "align", "alignat", "flalign", "gather", "multline", "eqnarray", "displaymath", "math", "split"];
+const CODE_ENVS = ["verbatim", "Verbatim", "BVerbatim", "lstlisting", "minted", "comment", "alltt"];
+
+/** Fin (exclue) de l'environnement `env` ouvert juste avant `from`, imbrications comprises ; la fin du texte s'il n'est pas fermé. */
+function envClose(t: string, env: string, from: number): number {
+  const re = new RegExp(String.raw`\\(begin|end)\{${escape(env)}\}`, "g");
+  re.lastIndex = from;
+  let depth = 1;
+  for (let m = re.exec(t); m; m = re.exec(t)) if ((m[1] === "begin" ? ++depth : --depth) === 0) return m.index + m[0].length;
+  return t.length;
+}
+
+/** Fin (exclue) du groupe ouvert en `open` (`{` ou `[`), `\` échappant le caractère suivant ; la fin du texte s'il n'est pas fermé. */
+function groupClose(t: string, open: number): number {
+  const [o, c] = t[open] === "[" ? ["[", "]"] : ["{", "}"];
+  let depth = 0;
+  for (let i = open; i < t.length; i++) {
+    if (t[i] === "\\") { i++; continue; }
+    if (t[i] === o) depth++;
+    else if (t[i] === c && --depth === 0) return i + 1;
+  }
+  return t.length;
+}
+
+export function protectedSpans(t: string): Span[] {
+  const out: Span[] = [];
+  const envs = new RegExp(String.raw`\\begin\{(${[...DRAW_ENVS, ...MATH_ENVS, ...CODE_ENVS].map((e) => `${e}\\*?`).join("|")})\}`, "y");
+  for (let i = 0; i < t.length; ) {
+    const c = t[i];
+    if (c === "\\") {
+      envs.lastIndex = i;
+      const env = envs.exec(t);
+      if (env) {
+        const name = env[1];
+        const to = envClose(t, name, i + env[0].length);
+        out.push({ from: i, to, kind: "hard" });
+        if (DRAW_ENVS.includes(name.replace(/\*$/, ""))) out.push(...nodeTexts(t, i, to));
+        i = to;
+        continue;
+      }
+      const two = t.slice(i, i + 2);
+      if (two === "\\[" || two === "\\(") {
+        const end = t.indexOf(two === "\\[" ? "\\]" : "\\)", i + 2);
+        const to = end < 0 ? t.length : end + 2;
+        out.push({ from: i, to, kind: "hard" });
+        i = to;
+        continue;
+      }
+      const verb = /^\\(?:verb|lstinline)\*?([^a-zA-Z\s{*])/.exec(t.slice(i, i + 12));
+      if (verb) {
+        const end = t.indexOf(verb[1], i + verb[0].length);
+        const to = end < 0 ? t.length : end + 1;
+        out.push({ from: i, to, kind: "hard" });
+        i = to;
+        continue;
+      }
+      const tikz = /^\\tikz(?![a-zA-Z])/.exec(t.slice(i, i + 6));
+      if (tikz) {
+        let to = t.indexOf(";", i);
+        const brace = /^\s*(?:\[[^\]]*\]\s*)?\{/.exec(t.slice(i + 5));
+        if (brace) to = groupClose(t, i + 5 + brace[0].length - 1) - 1;
+        to = to < 0 ? t.length : to + 1;
+        out.push({ from: i, to, kind: "hard" }, ...nodeTexts(t, i, to));
+        i = to;
+        continue;
+      }
+      // Une commande : ses options `[…]` (après son nom, ou après le `{…}` d'un \begin).
+      const cmd = /^\\(?:begin\{[^{}]*\}|[a-zA-Z@]+\*?)\s*/.exec(t.slice(i, i + 80));
+      if (cmd) {
+        let j = i + cmd[0].length;
+        while (t[j] === "[") {
+          const to = groupClose(t, j);
+          out.push({ from: j, to, kind: "hard" });
+          j = to;
+        }
+        i = Math.max(j, i + 1);
+        continue;
+      }
+      i += 2;
+      continue;
+    }
+    if (c === "$") {
+      const dbl = t[i + 1] === "$";
+      let j = i + (dbl ? 2 : 1);
+      for (; j < t.length; j++) {
+        if (t[j] === "\\") { j++; continue; }
+        if (t[j] === "$") break;
+      }
+      const to = Math.min(t.length, j + (dbl ? 2 : 1));
+      out.push({ from: i, to, kind: "hard" });
+      i = to;
+      continue;
+    }
+    i++;
+  }
+  return out;
+}
+
+/** Texte des nœuds d'un dessin (`node[…] (nom) at (x,y) {texte}`), entre `from` et `to`. */
+function nodeTexts(t: string, from: number, to: number): Span[] {
+  const out: Span[] = [];
+  const node = /\bnode\b\s*(?:\[[^\]]*\]\s*)?(?:\([^()]*\)\s*)?(?:at\s*\([^()]*\)\s*)?\{/g;
+  node.lastIndex = from;
+  for (let m = node.exec(t); m && m.index < to; m = node.exec(t)) {
+    const open = m.index + m[0].length - 1;
+    const close = Math.min(to, groupClose(t, open));
+    out.push({ from: open, to: close, kind: "node" });
+    // Les formules, codes et options du texte du nœud restent intouchables.
+    for (const s of protectedSpans(t.slice(open + 1, close - 1))) out.push({ from: open + 1 + s.from, to: open + 1 + s.to, kind: "in-node" });
+  }
+  return out;
+}
+
+/** Ce qu'autorise la position `at` : tout (prose), un renvoi derrière un mot seulement (texte d'un nœud TikZ), rien. */
+function zoneAt(spans: Span[], at: number): "free" | "node" | "hard" {
+  const inside = (k: Span["kind"]) => spans.some((s) => s.kind === k && at >= s.from && at < s.to);
+  if (inside("in-node")) return "hard";
+  if (inside("node")) return "node";
+  return inside("hard") ? "hard" : "free";
+}
+
 /** Après une étiquette en tête de ligne : pas une unité (« 1.2 kg », « 1.5~m », « 2.0\\,\\mathrm{s} ») — c'est alors une valeur. */
 const NOT_A_VALUE = String.raw`(?!\s*~?\s*(?:\\,\s*)?(?:[a-zµΩ]{1,3}|\\(?:mathrm|text|si|SI|unit)\b)(?!\p{L}))`;
+
+/**
+ * Devant « (1.2) » : ni une lettre, un chiffre ou une fermante collés (`f(1.2)`, `x^(1.2)`), ni un
+ * opérateur (`= (1.2)`) — c'est alors une valeur, pas un renvoi. Dans le doute, rien ne change.
+ */
+const NOT_AN_ARGUMENT = String.raw`(?<![\p{L}\d)\]}=+*/^_<>|'])(?<![=+*/^<>]\s+)`;
+
+/**
+ * Un résultat et la question qui le donne, sans le mot « question » (« la charge q trouvée en 2.3 », « found in
+ * 2.3 ») : PHYS-114, 01/01/2027, resté 2.3 dans l'exercice 4. Jamais devant une unité (« obtenu en 2.3 s »).
+ */
+const RESULT_IN = String.raw`(?<!\p{L})(?:(?:[Tt]rouv|[Oo]bten|[Cc]alcul|[Dd]étermin|[Éé]tabl|[Dd]émontr|[Ee]xprim)\p{L}*\s+(?:en|au)|(?:[Ff]ound|[Oo]btained|[Dd]erived|[Cc]omputed|[Cc]alculated|[Dd]etermined)\s+in)\s+`;
 
 /** `inParens` : ce qu'une citation entre parenthèses devient (« (1.2) » → « (b) » et non « (b)) »). */
 function rewrite(text: string, map: Map<string, string>, inParens: (to: string) => string = (to) => `(${to})`): string {
@@ -87,10 +233,18 @@ function rewrite(text: string, map: Map<string, string>, inParens: (to: string) 
   const cite = new RegExp(
     String.raw`(\b(?:${SUBQ_WORDS})\s*\.?\s*~?\s*)(${label}(?:${JOIN}${label})*)` +
       String.raw`|(\\textbf\{\s*|\\paragraph\{\s*|\\emph\{\s*|^[ \t]*(?:\\item(?:\[[^\]]*\])?\s*|\\noindent\s*)?)(${label})${NOT_A_VALUE}` +
-      String.raw`|${EQUATION_BEFORE}\((${alt})\)`,
+      String.raw`|${EQUATION_BEFORE}${NOT_AN_ARGUMENT}\((${alt})\)`,
     "gmu",
   );
-  t = t.replace(cite, (m, word?: string, list?: string, pre?: string, head?: string, paren?: string) => {
+  const result = new RegExp(String.raw`(${RESULT_IN})(${label})(?![.,]\d)${NOT_A_VALUE}(?!\s*(?:\\,|~|\$|%|°))`, "gu");
+  const before = protectedSpans(t);
+  t = t.replace(result, (m, lead: string, l: string, at: number) => (zoneAt(before, at + lead.length) === "free" ? `${lead}${map.get(l) ?? l}` : m));
+  const spans = protectedSpans(t);
+  t = t.replace(cite, (m, word?: string, list?: string, pre?: string, head?: string, paren?: string, ...rest: unknown[]) => {
+    const at = rest.find((x) => typeof x === "number") as number;
+    // Dessin, formule, code, options : rien ; texte d'un nœud TikZ : un renvoi derrière un mot seulement.
+    const zone = zoneAt(spans, at + (word?.length ?? pre?.length ?? 0));
+    if (zone === "hard" || (zone === "node" && list === undefined)) return m;
     if (paren !== undefined) return map.has(paren) ? inParens(map.get(paren)!) : `(${paren})`;
     if (list !== undefined) {
       const many = SUBQ_MANY.test((word ?? "").replace(/[\s.~]+$/, ""));
@@ -133,7 +287,9 @@ function drawnFigures(statement: string): number[] {
 function rewriteFigures(text: string, map: Map<number, number>): string {
   if (!text || !map.size) return text;
   const ref = new RegExp(String.raw`(?<![\p{L}\\])(${FIG_ONE})(\s*~?\s*)(${FIG_NUM}(?:${JOIN}${FIG_NUM})*)`, "giu");
-  return text.replace(ref, (m, word: string, gap: string, list: string) => {
+  const spans = protectedSpans(text);
+  return text.replace(ref, (m, word: string, gap: string, list: string, at: number) => {
+    if (zoneAt(spans, at) === "hard") return m;
     // Une liste seulement derrière un pluriel (« Figures 1 et 2 ») : « Figure 1 et 2 kg » garde son 2.
     const nums = FIG_MANY.test(word) ? list : (/^\d+/.exec(list)?.[0] ?? list);
     const rest = list.slice(nums.length);
@@ -206,7 +362,9 @@ function relabelOtherExercises(text: string, n: number, label: Exclude<SubqLabel
     const core = m !== n ? subqCore(label, k) : null;
     return core ? `${m}${label === "(a)" ? `(${core})` : `~${core})`}` : l;
   };
-  return text.replace(cite, (_m, word: string, list: string) => {
+  const spans = protectedSpans(text);
+  return text.replace(cite, (m, word: string, list: string, at: number) => {
+    if (zoneAt(spans, at + word.length) === "hard") return m;
     const many = SUBQ_MANY.test(word.replace(/[\s.~]+$/, ""));
     const cited = many ? list : (new RegExp(`^${ref}`).exec(list)?.[0] ?? list);
     return `${word}${cited.replace(new RegExp(ref, "g"), to)}${list.slice(cited.length)}`;

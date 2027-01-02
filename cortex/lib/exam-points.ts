@@ -21,7 +21,7 @@
  *   de début (`exam_page`) vaut 0 pour tous les exercices d'une même page.
  */
 import { q } from "@/db/q";
-import { readStoredProfile } from "@/lib/exam-format";
+import { modelPoints, readStoredProfile } from "@/lib/exam-format";
 import { splitPoints } from "@/lib/profiles/generic";
 
 /**
@@ -33,6 +33,9 @@ export async function annaleExercisePoints(): Promise<number[] | null> {
   const profile = await readStoredProfile();
   const total = profile?.total_points;
   if (!(typeof total === "number" && total > 0)) return null;
+  // L'annale modèle (celle de la mise en page), lue dans son PDF : les points de chacun de ses titres d'exercice.
+  const model = modelPoints(profile?.layout);
+  if (model && model.reduce((s, p) => s + p, 0) === total) return model;
   // Les annales du genre lu par la détection (finals pour un final) : jamais le barème d'un partiel.
   const genre = profile?.annales_genre;
   type Row = { exam_title: string; exam_year: number | null; points: number | null };
